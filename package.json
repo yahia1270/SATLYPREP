@@ -10,8 +10,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "qb:rw:build": "tsx scripts/build-rw-question-bank.ts",
-    "qb:rw:seed": "tsx src/db/seedReadingWritingBank.ts"
+    "qb:rw:build": "tsx scripts/index-rw-generated.ts && tsx scripts/build-rw-question-bank.ts",
+    "qb:rw:seed": "tsx scripts/index-rw-generated.ts && tsx src/db/seedReadingWritingBank.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

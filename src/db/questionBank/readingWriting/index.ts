@@ -3,12 +3,13 @@ import { crossTextConnections, textStructureAndPurpose, wordsInContext } from '.
 import { rhetoricalSynthesis, transitions } from './expressionOfIdeas.ts';
 import { centralIdeasAndDetails, commandOfEvidence, inferences } from './informationAndIdeas.ts';
 import { boundaries, formStructureAndSense } from './standardEnglishConventions.ts';
+import { GENERATED_QUESTIONS } from './generated/index.ts';
 import type { RWImportRow, RWTopicBank } from './types.ts';
 
 export * from './types.ts';
 
 /** Ordered to mirror the curriculum (domain sortOrder, then topic sortOrder). */
-export const READING_WRITING_BANK: RWTopicBank[] = [
+const HANDWRITTEN_BANK: RWTopicBank[] = [
   crossTextConnections,
   textStructureAndPurpose,
   wordsInContext,
@@ -20,6 +21,12 @@ export const READING_WRITING_BANK: RWTopicBank[] = [
   boundaries,
   formStructureAndSense,
 ];
+
+/** Hand-written seed questions plus every generated chunk, sorted by question number. */
+export const READING_WRITING_BANK: RWTopicBank[] = HANDWRITTEN_BANK.map((bank) => ({
+  ...bank,
+  questions: [...bank.questions, ...(GENERATED_QUESTIONS[bank.topicSlug] ?? [])].sort((a, b) => a.n - b.n),
+}));
 
 export const RW_SOURCE_INFO = 'SATLY Original • Reading & Writing QB';
 const LABELS = ['A', 'B', 'C', 'D'] as const;
