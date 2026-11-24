@@ -120,7 +120,15 @@ for _, r in d.iterrows():
             elif 'regular' in p:
                 k = {'pentagon': 5, 'hexagon': 6, 'octagon': 8, 'nonagon': 9, 'decagon': 10}
                 nn = next((v for kk, v in k.items() if kk in p), None) or int(re.search(r'(\d+)-sided', p).group(1)); exp = F((nn - 2) * 180, nn)
-            elif 'similar' in p: exp = n[3] / n[1] * n[2] if False else None
+            elif 'similar' in p:
+                AB, BC, DE = [val(x)[0] for x in re.findall(r'= \$?([^$,]+?)\$', p)][:3] if False else (n[0], n[1], n[2])
+                exp = BC * DE / AB
+            elif 'could be the length of the third side' in p:
+                lo, hi = abs(n[0] - n[1]), n[0] + n[1]
+                ok = [X for X in 'ABCD' if lo < val(r['choice' + X])[0] < hi]
+                res['ok' if ok == [r.correctChoice] else 'bad'] += 1 if ok == [r.correctChoice] else 0
+                if ok != [r.correctChoice]: res['bad'].append((c, 'triangle inequality: valid choices ' + str(ok)))
+                continue
             elif 'value of $x$' in p:
                 e = re.findall(r'\$\(([^)]*)\)\^\\circ\$', p)
                 def lin_(t):

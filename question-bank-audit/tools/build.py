@@ -145,11 +145,12 @@ for items, t in [(HEM, 'EM'), (HNES, 'NES'), (HNF, 'NF')]:
 
 # ------------------------------------------------------------------ PSDA + Geometry (new domains)
 import random as _random, re as _re
-import psda, geo
+import psda, geo, alg_gen
 _R = _random.Random(4242)
-for plan in (psda.PLAN, geo.PLAN):
+for plan in (alg_gen.PLAN, psda.PLAN, geo.PLAN):
     for (dom, top, pre), fams in plan.items():
-        num = 1; seen = set()
+        num = 201 if plan is alg_gen.PLAN else 1
+        seen = {re.sub(r'\s+', ' ', r['promptText']) for r in out.values() if r['topicSlug'] == top}
         for fn, n in fams:
             got = tries = 0
             while got < n and tries < 5000:
@@ -178,6 +179,34 @@ for r in out.values():
     if r['passageText'].strip():
         r['promptText'] = r['passageText'].strip() + '\n\n' + r['promptText'].strip()
         r['passageText'] = ''
+# ------------------------------------------------------------------ answer-letter balancing
+import hashlib as _h
+def _isnum(t):
+    s = t.strip()
+    if not (s.startswith('$') and s.endswith('$')) or s.count('$') != 2:
+        return False
+    s = s.strip('$').replace('\\$', '').replace('{,}', '').replace('\\%', '').replace('^\\circ', '').replace('\\pi', '').replace('\\dfrac', '\\frac').strip()
+    return bool(re.fullmatch(r'-?(\d+(\.\d+)?|\\frac\{-?\d*\}\{\d+\}|\d*\\sqrt\{\d+\})?', s)) and s not in ('', '-')
+free = [] if __import__('os').environ.get('NOBAL') else [r for r in out.values() if not all(_isnum(r['choice' + X]) for X in 'ABCD')]
+moved = 0
+for topic in sorted({r['topicSlug'] for r in out.values()}):
+    rows = [r for r in out.values() if r['topicSlug'] == topic]
+    cnt = collections.Counter(r['correctChoice'] for r in rows)
+    target = len(rows) / 4
+    for r in sorted([r for r in free if r['topicSlug'] == topic], key=lambda r: _h.md5(r['code'].encode()).hexdigest()):
+        cur = r['correctChoice']
+        if cnt[cur] <= target:
+            continue
+        need = min('ABCD', key=lambda L: cnt[L])
+        if cnt[need] >= target - 0.5:
+            break
+        for f in ('choice', 'hint'):
+            r[f + cur], r[f + need] = r[f + need], r[f + cur]
+        r['correctChoice'] = need
+        cnt[cur] -= 1; cnt[need] += 1; moved += 1
+cnt = collections.Counter(r['correctChoice'] for r in out.values())
+print('balanced: moved', moved, 'of', len(free), 'free-order questions ->', dict(sorted(cnt.items())))
+
 final = pd.DataFrame([out[c] for c in sorted(out, key=lambda c: (c.split('-')[1], int(c.split('-')[2])))], columns=COLS)
 order = ['LEIOV', 'LEITV', 'LF', 'LI', 'SOTLE', 'EM', 'NES', 'NF', 'RRP', 'PCT', 'OVD', 'TVD', 'PRB', 'INF', 'ESC', 'ARV', 'LAT', 'RTT', 'CIR']
 final['_o'] = final.code.map(lambda c: (order.index(c.split('-')[1]), int(c.split('-')[2])))

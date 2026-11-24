@@ -40,7 +40,7 @@ def N(v):
     return (f"${fr(v)}$", float(F(v)))
 
 
-def numq(fam, diff, prompt, correct, cands, expl, rng, fmt=None):
+def numq(fam, diff, prompt, correct, cands, expl, rng, fmt=None, near=True):
     """Numeric question with answer-position balancing.
     correct: value; cands: [(value, hint)]; fmt(value)->latex string (without $).
     Picks 3 distractors so the correct answer lands on a random position in ascending order."""
@@ -54,9 +54,27 @@ def numq(fam, diff, prompt, correct, cands, expl, rng, fmt=None):
             continue
         seen.add(k); pool.append((v, h))
     assert len(pool) >= 3, (fam, prompt, pool)
+    t = rng.randint(0, 3)
+    c = F(correct)
+    step = F(max(1, round(abs(float(c)) * 0.1))) if c.denominator == 1 else F(1, c.denominator) * max(1, round(abs(float(c)) * 0.1 * c.denominator))
+    def synth(side, k):
+        out_, j = [], 1
+        while len(out_) < k and j < 12:
+            v = c + side * step * j
+            j += 1
+            if round(key(v), 9) in seen or (v <= 0 < c):
+                continue
+            seen.add(round(key(v), 9))
+            out_.append((v, "This value is too " + ("small" if side < 0 else "large") + " to satisfy the conditions in the problem. Recheck each step of your calculation."))
+        return out_
     below = [p for p in pool if key(p[0]) < key(correct)]
     above = [p for p in pool if key(p[0]) > key(correct)]
-    t = rng.randint(0, 3)
+    if not near:
+        t = min(t, len(below)) if len(above) >= 3 - min(t, len(below)) else t
+    if near and len(below) < t:
+        below = below + synth(-1, t - len(below))
+    if near and len(above) < 3 - t:
+        above = above + synth(1, 3 - t - len(above))
     nb = min(max(t, 3 - len(above)), len(below))
     chosen = below[:nb] + above[:3 - nb]
     if len(chosen) < 3:

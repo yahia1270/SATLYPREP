@@ -339,7 +339,7 @@ def lat_triangle_ineq(R):
     expl = (f"By the triangle inequality, the third side must be greater than the difference of the other two sides and less than their sum. "
             f"So it must be greater than ${b} - {a} = {lo}$ and less than ${a} + {b} = {hi}$. "
             f"Of the choices, only ${good}$ is between ${lo}$ and ${hi}$.")
-    return numq('lat_triangle_ineq', 'medium', prompt, F(good), [(F(v), h) for v, h in bads], expl, R)
+    return numq('lat_triangle_ineq', 'medium', prompt, F(good), [(F(v), h) for v, h in bads], expl, R, near=False)
 
 
 # ============================================================ right triangles and trigonometry
