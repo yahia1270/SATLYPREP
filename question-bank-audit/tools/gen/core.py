@@ -38,3 +38,33 @@ def N(v):
     """numeric choice helper: (latex, sortkey)"""
     from fmt import fr
     return (f"${fr(v)}$", float(F(v)))
+
+
+def numq(fam, diff, prompt, correct, cands, expl, rng, fmt=None):
+    """Numeric question with answer-position balancing.
+    correct: value; cands: [(value, hint)]; fmt(value)->latex string (without $).
+    Picks 3 distractors so the correct answer lands on a random position in ascending order."""
+    from fmt import fr as _fr
+    fmt = fmt or (lambda v: _fr(v))
+    key = lambda v: float(v)
+    seen, pool = {round(key(correct), 9)}, []
+    for v, h in cands:
+        k = round(key(v), 9)
+        if k in seen:
+            continue
+        seen.add(k); pool.append((v, h))
+    assert len(pool) >= 3, (fam, prompt, pool)
+    below = [p for p in pool if key(p[0]) < key(correct)]
+    above = [p for p in pool if key(p[0]) > key(correct)]
+    t = rng.randint(0, 3)
+    nb = min(max(t, 3 - len(above)), len(below))
+    chosen = below[:nb] + above[:3 - nb]
+    if len(chosen) < 3:
+        chosen = pool[:3]
+    ds = [(f"${fmt(v)}$", h, key(v)) for v, h in chosen]
+    return Q(fam, diff, prompt, (f"${fmt(correct)}$", key(correct)), ds, expl)
+
+
+def textq(fam, diff, prompt, correct, wrong, expl):
+    """Text choices: correct str, wrong [(str, hint)]."""
+    return Q(fam, diff, prompt, (correct, None), [(w, h, None) for w, h in wrong], expl, order='shuffle')

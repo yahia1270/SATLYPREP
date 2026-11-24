@@ -143,6 +143,34 @@ for items, t in [(HEM, 'EM'), (HNES, 'NES'), (HNF, 'NF')]:
         else:
             log.append((code, 'ADDED', f'new original {diff} question'))
 
+# ------------------------------------------------------------------ PSDA + Geometry (new domains)
+import random as _random, re as _re
+import psda, geo
+_R = _random.Random(4242)
+for plan in (psda.PLAN, geo.PLAN):
+    for (dom, top, pre), fams in plan.items():
+        num = 1; seen = set()
+        for fn, n in fams:
+            got = tries = 0
+            while got < n and tries < 5000:
+                tries += 1
+                try:
+                    q = fn(_R)
+                except (ValueError, AssertionError, ZeroDivisionError):
+                    continue
+                k = _re.sub(r'\s+', ' ', q.prompt)
+                if k in seen:
+                    continue
+                seen.add(k); got += 1
+                code = f'M-{pre}-{num:03d}'; num += 1
+                r = {c: '' for c in COLS}
+                r.update(code=code, subjectSlug='math', domainSlug=dom, topicSlug=top, difficulty=q.diff, promptText=q.prompt,
+                         explanation=q.expl, isPublished='true', isPremium='false', sourceInfo='SATLY Original')
+                r.update(q.layout(code))
+                out[code] = r
+                log.append((code, 'ADDED', f'new {q.diff} question ({q.fam})'))
+            assert got == n, (fn.__name__, got, n)
+
 for r in out.values():
     for f in COLS:
         if isinstance(r[f], str):
@@ -151,7 +179,7 @@ for r in out.values():
         r['promptText'] = r['passageText'].strip() + '\n\n' + r['promptText'].strip()
         r['passageText'] = ''
 final = pd.DataFrame([out[c] for c in sorted(out, key=lambda c: (c.split('-')[1], int(c.split('-')[2])))], columns=COLS)
-order = ['LEIOV', 'LEITV', 'LF', 'LI', 'SOTLE', 'EM', 'NES', 'NF']
+order = ['LEIOV', 'LEITV', 'LF', 'LI', 'SOTLE', 'EM', 'NES', 'NF', 'RRP', 'PCT', 'OVD', 'TVD', 'PRB', 'INF', 'ESC', 'ARV', 'LAT', 'RTT', 'CIR']
 final['_o'] = final.code.map(lambda c: (order.index(c.split('-')[1]), int(c.split('-')[2])))
 final = final.sort_values('_o').drop(columns='_o')
 final.to_csv('final.csv', index=False, encoding='utf-8-sig', lineterminator='\r\n')
