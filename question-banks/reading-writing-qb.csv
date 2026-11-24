@@ -1,0 +1,659 @@
+﻿code,subjectSlug,domainSlug,topicSlug,difficulty,passageText,promptText,choiceA,choiceB,choiceC,choiceD,correctChoice,explanation,hintA,hintB,hintC,hintD,isPublished,isPremium,subtopic,sourceInfo
+RW-CTC-001,reading-writing,craft-and-structure,cross-text-connections,easy,"Text 1
+Some nutrition researchers argue that breakfast is the most important meal of the day, citing studies in which people who regularly eat breakfast tend to have healthier body weights than people who skip it.
+
+Text 2
+Randomized controlled trials, in which participants are assigned either to eat or to skip breakfast, have generally found little difference in weight between the two groups. Researchers note that the earlier studies were observational: people who eat breakfast may differ in other ways, such as exercising more, that account for their healthier weights.","Based on the texts, how would the author of Text 2 most likely respond to the studies cited in Text 1?",By agreeing that the studies prove that eating breakfast causes weight loss,By arguing that the studies do not establish that eating breakfast itself causes healthier body weights,By claiming that the studies exaggerated the number of people who skip breakfast,By suggesting that the studies should have focused only on exercise rather than on diet,B,"Step 1: Text 1 relies on studies showing that breakfast eaters tend to have healthier weights.
+
+Step 2: Text 2 points out that those studies were observational, so other factors (like exercise) might explain the link, and controlled trials found little effect.
+
+Step 3: The author of Text 2 would say the studies show correlation, not causation. Choice B is correct.","Text 2 challenges, rather than accepts, a causal link between breakfast and weight.",,Text 2 does not discuss how many people skip breakfast.,"Text 2 mentions exercise only as a possible confounding factor, not as the proper sole focus of research.",true,false,,SATLY Original • Reading & Writing QB
+RW-CTC-002,reading-writing,craft-and-structure,cross-text-connections,easy,"Text 1
+Many musicians believe that the violins built by Antonio Stradivari in the early 1700s produce a tone that no modern instrument can match.
+
+Text 2
+In a 2012 study led by acoustician Claudia Fritz, experienced violinists played both old Italian violins, including instruments by Stradivari, and high-quality new violins while wearing goggles that prevented them from seeing which instrument they were playing. Most players preferred a new violin, and they could not reliably identify which instruments were old.","Based on the texts, how would Fritz's team (Text 2) most likely respond to the belief described in Text 1?",By agreeing that new violins cannot match the tone of Stradivari instruments,By arguing that modern violin makers should copy Stradivari's construction techniques,By claiming that Stradivari violins are louder but less pleasant than new violins,By asserting that the belief is not supported when players cannot see which instruments they are playing,D,"Step 1: Text 1 describes a belief that Stradivari violins are unmatched.
+
+Step 2: In Text 2, players who could not see the instruments mostly preferred new violins and could not tell old from new.
+
+Step 3: The study suggests the belief does not hold up in blind testing. Choice D is correct.","The study found most players preferred a new violin, which contradicts this belief.",Text 2 says nothing about construction techniques.,Text 2 does not compare the volume of the instruments.,,true,false,,SATLY Original • Reading & Writing QB
+RW-CTC-003,reading-writing,craft-and-structure,cross-text-connections,easy,"Text 1
+Some city officials argue that converting downtown streets into pedestrian-only zones hurts local businesses, because customers who drive can no longer park near the shops they want to visit.
+
+Text 2
+A study of twelve European cities that created pedestrian-only zones found that retail sales in those zones rose by an average of 15 percent over five years, as foot traffic increased and shoppers lingered longer.","Based on the texts, how would the author of Text 2 most likely respond to the argument in Text 1?",By pointing out that evidence suggests pedestrian-only zones can increase business activity,By agreeing that a lack of nearby parking is the main factor in retail sales,By noting that cities outside Europe have not tried pedestrian-only zones,By arguing that city officials should consult business owners before making changes,A,"Step 1: Text 1 claims pedestrian-only zones hurt businesses.
+
+Step 2: Text 2 reports that retail sales rose an average of 15 percent in such zones.
+
+Step 3: Text 2's author would cite this evidence to counter Text 1's argument. Choice A is correct.",,"Text 2 shows sales rising without nearby parking, which undermines this idea.",Text 2 says nothing about cities outside Europe.,"Text 2 presents data, not a recommendation about consulting business owners.",true,false,,SATLY Original • Reading & Writing QB
+RW-CTC-004,reading-writing,craft-and-structure,cross-text-connections,medium,"Text 1
+For decades, many archaeologists held that symbolic behavior, such as painting and personal ornamentation, was unique to Homo sapiens. Neanderthals, in this view, were capable toolmakers but lacked the cognitive capacity for abstract representation.
+
+Text 2
+In 2018, researchers using uranium-thorium dating reported that red markings in three Spanish caves were at least 64,000 years old, roughly 20,000 years before modern humans are thought to have arrived in Europe. If the dates are accurate, the markings must have been made by Neanderthals.","Based on the texts, how would the researchers in Text 2 most likely respond to the view described in Text 1?",By agreeing that Neanderthals lacked the capacity for abstract representation,By arguing that the cave markings in Spain were made by modern humans,"By suggesting that their findings, if accurate, challenge the view that symbolic behavior is unique to Homo sapiens",By claiming that uranium-thorium dating cannot be used to date cave art,C,"Step 1: Text 1 describes the view that only Homo sapiens engaged in symbolic behavior.
+
+Step 2: Text 2 reports cave markings that predate modern humans in Europe and so must have been made by Neanderthals.
+
+Step 3: Those findings, if the dates hold, contradict the view in Text 1. Choice C is correct.",The findings suggest Neanderthals did produce symbolic markings.,Text 2 states the markings predate the arrival of modern humans in Europe.,,"The researchers in Text 2 used uranium-thorium dating to reach their conclusion, so they would not reject it.",true,false,,SATLY Original • Reading & Writing QB
+RW-CTC-005,reading-writing,craft-and-structure,cross-text-connections,medium,"Text 1
+Some ecologists advocate ""rewilding,"" the reintroduction of large predators such as wolves to ecosystems from which they have disappeared. Advocates often point to Yellowstone National Park, where the return of wolves in 1995 is said to have reduced elk browsing, allowing willow and aspen trees to recover along streams.
+
+Text 2
+Ecologist Dana Whitfield argues that the Yellowstone story may be oversimplified. Elk numbers also fell because of drought, hunting outside the park, and growing bear populations, and in many areas willows have not recovered even where wolves are present. Untangling the wolves' specific contribution, she argues, requires more careful study.","Based on the texts, how would Whitfield (Text 2) most likely characterize the claim about Yellowstone in Text 1?",As entirely disproven by recent evidence,As attributing to wolves an effect that may have several causes,As accurate but irrelevant to rewilding efforts elsewhere,As underestimating the number of wolves that were reintroduced,B,"Step 1: Text 1 credits wolves with reducing elk browsing and allowing trees to recover.
+
+Step 2: Whitfield lists other factors (drought, hunting, bears) that reduced elk and says the wolves' ""specific contribution"" is unclear.
+
+Step 3: She sees the claim as giving wolves sole credit for an effect with multiple causes. Choice B is correct.","Whitfield calls the story ""oversimplified"" and asks for more study; she does not say it is entirely false.",,Whitfield questions the accuracy of the claim and does not discuss other rewilding efforts.,Text 2 does not discuss how many wolves were reintroduced.,true,false,,SATLY Original • Reading & Writing QB
+RW-CTC-006,reading-writing,craft-and-structure,cross-text-connections,medium,"Text 1
+A study of a large travel agency found that call-center employees who worked from home completed 13 percent more calls than colleagues in the office, largely because they took fewer breaks and sick days. Such findings suggest that remote work generally boosts productivity.
+
+Text 2
+Results from call centers may not apply to jobs that depend on collaboration. Research on software engineers, for example, has found that remote teams communicate less often across groups, which can slow the exchange of new ideas. The effect of remote work on productivity, therefore, likely depends on the nature of the work.","Based on the texts, how would the author of Text 2 most likely respond to the conclusion in Text 1?",By cautioning that the conclusion may generalize too broadly from one kind of job,By agreeing that remote work increases productivity in all industries,By arguing that call-center employees are less productive at home than in the office,By suggesting that the travel agency study miscounted the number of calls completed,A,"Step 1: Text 1 draws a broad conclusion (""remote work generally boosts productivity"") from call-center data.
+
+Step 2: Text 2 says call-center results ""may not apply"" to collaborative jobs and that the effect ""depends on the nature of the work.""
+
+Step 3: Text 2 would warn that Text 1 overgeneralizes. Choice A is correct.",,Text 2 explicitly argues that the effect depends on the type of work.,Text 2 does not dispute the call-center findings themselves.,Text 2 does not question how the calls were counted.,true,false,,SATLY Original • Reading & Writing QB
+RW-CTC-007,reading-writing,craft-and-structure,cross-text-connections,medium,"Text 1
+Literary critics have often read Mary Shelley's novel Frankenstein (1818) primarily as a warning about the dangers of scientific ambition: Victor Frankenstein oversteps natural limits and is punished for his pride.
+
+Text 2
+Scholar Imani Brooks contends that the novel is at least equally concerned with failures of care. Victor's real transgression, she argues, is not creating life but abandoning the being he created, who becomes violent only after being repeatedly rejected by the humans he encounters.","Based on the texts, how would Brooks (Text 2) most likely respond to the reading described in Text 1?",By rejecting the idea that Frankenstein addresses science at all,By arguing that Shelley intended the novel mainly for young readers,By agreeing that Victor's ambition is his only significant error,By suggesting that the reading overlooks another important concern of the novel,D,"Step 1: Text 1 presents a reading focused on scientific ambition.
+
+Step 2: Brooks says the novel is ""at least equally"" about failures of care, especially Victor's abandonment of his creation.
+
+Step 3: She would say the traditional reading misses an equally important theme. Choice D is correct.","""At least equally concerned"" implies Brooks accepts that the novel addresses ambition; she adds another concern rather than rejecting the first.",Neither text discusses the intended audience.,"Brooks argues Victor's main transgression is abandonment, not ambition.",,true,false,,SATLY Original • Reading & Writing QB
+RW-CTC-008,reading-writing,craft-and-structure,cross-text-connections,hard,"Text 1
+Many linguists have held that languages with complex grammatical systems tend to simplify over time when they are learned by large numbers of adult second-language speakers, since adults struggle to master irregular forms. English, which lost most of its noun case endings after extensive contact with speakers of Old Norse, is often cited as an example.
+
+Text 2
+Linguist Tomás Reyes acknowledges that contact can simplify grammar but notes that the outcome depends on the type of contact. Where children grow up bilingual in two languages over many generations, he observes, complexity can actually increase, as features from one language are borrowed into the other while the language's existing features are retained.","Based on the texts, how would Reyes (Text 2) most likely respond to the view presented in Text 1?",By rejecting the idea that language contact affects grammar,By arguing that English did not in fact lose its noun case endings,By accepting that the view may hold in some situations while maintaining that it does not describe the effects of all language contact,By claiming that adult learners master irregular forms more easily than children do,C,"Step 1: Text 1 claims that contact with adult learners simplifies grammar.
+
+Step 2: Reyes ""acknowledges that contact can simplify grammar"" but argues that long-term childhood bilingualism can increase complexity.
+
+Step 3: He partially accepts the view while limiting its scope. Choice C is correct.",Reyes says contact affects grammar in different ways; he does not deny its effect.,Reyes does not dispute the example of English.,,Reyes contrasts adult contact with childhood bilingualism; he makes no claim that adults learn irregular forms more easily.,true,false,,SATLY Original • Reading & Writing QB
+RW-CTC-009,reading-writing,craft-and-structure,cross-text-connections,hard,"Text 1
+Standard economic models assume that people make choices that maximize their own material benefit. In the ""ultimatum game,"" one player proposes how to split a sum of money with a second player, who can accept or reject the offer; if the offer is rejected, neither player receives anything. The models predict that the responder should accept any offer greater than zero, since something is better than nothing.
+
+Text 2
+In experiments across many countries, responders routinely reject offers below about 20 to 30 percent of the total, sacrificing money to punish what they perceive as unfair splits. Anthropologists who ran the game in fifteen small-scale societies further found that typical offers varied widely from one society to another, tracking local norms about cooperation and sharing.","Based on the texts, how would the researchers in Text 2 most likely respond to the prediction described in Text 1?","By agreeing with it, since responders in most societies accept any offer greater than zero",By arguing that it fails to account for people's concern with fairness and the influence of social norms,"By proposing that proposers, unlike responders, behave exactly as the models predict",By suggesting that the game should be played only with very large sums of money,B,"Step 1: Text 1 predicts responders will accept any positive offer.
+
+Step 2: Text 2 shows responders reject low offers to punish unfairness, and offers vary with local norms of sharing.
+
+Step 3: Both findings show the prediction ignores fairness and social norms. Choice B is correct.",Text 2 reports that responders routinely reject low offers.,,"Text 2 says offers vary with local norms, which does not show proposers behaving exactly as predicted.",Text 2 does not discuss the size of the sums involved.,true,false,,SATLY Original • Reading & Writing QB
+RW-CTC-010,reading-writing,craft-and-structure,cross-text-connections,hard,"Text 1
+Popular histories often portray the 1953 discovery of the structure of DNA as the achievement of James Watson and Francis Crick, who built the double-helix model at the University of Cambridge.
+
+Text 2
+Other historians emphasize that the model depended on X-ray diffraction images produced by Rosalind Franklin and her student Raymond Gosling, most famously ""Photo 51,"" which Watson viewed without Franklin's knowledge. On this view, the discovery was a collective enterprise, and accounts that center on two individuals distort how science actually works.","Based on the texts, the historians in Text 2 would most likely consider the portrayal in Text 1 to be","accurate, because Watson and Crick were the ones who built the double-helix model.","irrelevant, because the structure of DNA had been fully described by other scientists years earlier.","exaggerated, because the double-helix model was later shown to be incorrect.","incomplete, because it neglects the contributions of researchers whose work made the model possible.",D,"Step 1: Text 1 credits Watson and Crick alone.
+
+Step 2: Text 2 stresses that the model depended on Franklin and Gosling's images and calls the discovery ""a collective enterprise.""
+
+Step 3: Those historians would see Text 1's portrayal as leaving out key contributors. Choice D is correct.",Text 2 argues that focusing on Watson and Crick alone distorts the story.,Text 2 does not claim the structure was described earlier by others.,Text 2 does not say the double-helix model was wrong.,,true,false,,SATLY Original • Reading & Writing QB
+RW-TSP-001,reading-writing,craft-and-structure,text-structure-and-purpose,easy,"Honeybees communicate the location of food through a movement known as the waggle dance. A forager returning to the hive moves in a figure-eight pattern, and the angle of its straight ""waggle"" run relative to vertical indicates the direction of the food relative to the sun. The duration of the waggle run, meanwhile, signals how far away the food is.",Which choice best states the main purpose of the text?,To argue that honeybees are the most intelligent insects,To compare honeybee communication with that of other species,To explain how honeybees use a dance to convey information about food,To describe how scientists first discovered the waggle dance,C,"Step 1: The first sentence introduces the waggle dance as a way bees communicate ""the location of food.""
+
+Step 2: The next two sentences explain what the angle and the duration of the dance each communicate.
+
+Step 3: The text as a whole explains how the dance conveys information about food. Choice C is correct.",The text never compares honeybee intelligence with that of other insects.,No other species is mentioned.,,"The text describes how the dance works, not how or when it was discovered.",true,false,,SATLY Original • Reading & Writing QB
+RW-TSP-002,reading-writing,craft-and-structure,text-structure-and-purpose,easy,"Many people assume that the Sahara has always been a desert. However, evidence from ancient lake sediments and from rock art depicting giraffes and hippopotamuses indicates that between roughly 11,000 and 5,000 years ago, much of the region was a green landscape of grasslands and lakes. Researchers attribute this ""Green Sahara"" period to shifts in Earth's orbit that strengthened the African monsoon.",Which choice best describes the overall structure of the text?,"It presents a common assumption, then offers evidence that contradicts it and an explanation for that evidence.",It describes a scientific debate and then declares one side correct.,It outlines a historical event and then predicts when that event will recur.,It lists several competing theories and explains why each one fails.,A,"Step 1: Sentence 1 states an assumption: the Sahara ""has always been a desert.""
+
+Step 2: Sentence 2 begins with ""However"" and gives evidence that the region was once green; sentence 3 explains why.
+
+Step 3: This matches assumption, counterevidence, explanation. Choice A is correct.",,The text does not present two sides of a scientific debate.,The text never predicts a future Green Sahara.,"Only one explanation (orbital shifts) is offered, and it is not rejected.",true,false,,SATLY Original • Reading & Writing QB
+RW-TSP-003,reading-writing,craft-and-structure,text-structure-and-purpose,easy,"The following text is from a short story. Theo is preparing for his first day at a new job.
+
+Theo laid out his clothes the night before: a pressed shirt, dark trousers, and the tie his grandfather had given him. He set two alarms, then a third. When he finally lay down, he stared at the ceiling, rehearsing the introduction he planned to give his new coworkers until the words lost their meaning.",Which choice best states the main purpose of the text?,To describe the layout of the office where Theo will work,To explain why Theo chose his particular career,To contrast Theo's personality with his grandfather's,To portray Theo's nervous anticipation before an important event,D,"Step 1: Theo prepares his clothes early, sets three alarms, and cannot sleep while rehearsing an introduction.
+
+Step 2: Each detail shows anxiety and anticipation about his first day.
+
+Step 3: The text mainly portrays his nervousness. Choice D is correct.",The office is never described.,The text does not explain why Theo chose his job.,The grandfather is mentioned only as the giver of a tie; his personality is not described.,,true,false,,SATLY Original • Reading & Writing QB
+RW-TSP-004,reading-writing,craft-and-structure,text-structure-and-purpose,medium,"Urban planners have long assumed that adding lanes to a highway reduces traffic congestion. Yet studies of highway expansions in the United States have repeatedly found that congestion returns to its previous level within a few years. Economists call this phenomenon ""induced demand"": when driving becomes easier, people choose to drive more often and for longer distances, quickly filling the new capacity.",Which choice best describes the function of the third sentence in the overall structure of the text?,It offers an alternative solution to the problem described in the first sentence.,It provides an explanation for the finding presented in the second sentence.,It questions the reliability of the studies mentioned in the second sentence.,It restates the assumption described in the first sentence.,B,"Step 1: Sentence 2 reports a finding: congestion returns after highways are widened.
+
+Step 2: Sentence 3 names this phenomenon and explains why it happens: easier driving leads people to drive more.
+
+Step 3: The third sentence explains the finding in the second sentence. Choice B is correct.",The third sentence explains why widening fails; it does not propose a different solution.,,The third sentence accepts the studies' findings rather than questioning them.,The third sentence explains why the assumption is wrong rather than restating it.,true,false,,SATLY Original • Reading & Writing QB
+RW-TSP-005,reading-writing,craft-and-structure,text-structure-and-purpose,medium,"In 1960, primatologist Jane Goodall observed chimpanzees in Tanzania stripping leaves from twigs and inserting the twigs into termite mounds to extract insects. At the time, toolmaking was widely considered a defining trait of humans. Goodall's observation therefore prompted her mentor, Louis Leakey, to remark that scientists would now have to redefine ""tool,"" redefine ""man,"" or accept chimpanzees as humans.",Which choice best describes the function of the second sentence in the overall structure of the text?,It describes the method Goodall used to collect her data.,It introduces a claim that Goodall later rejected in her own writing.,It provides context that explains why Goodall's observation was significant.,It summarizes Leakey's response to Goodall's work.,C,"Step 1: Sentence 1 describes what Goodall observed; sentence 3 describes the dramatic reaction to it.
+
+Step 2: Sentence 2 states the prevailing belief that toolmaking was uniquely human, and sentence 3 begins with ""therefore,"" linking that belief to the reaction.
+
+Step 3: The second sentence supplies the background that makes the observation important. Choice C is correct.","The second sentence describes a belief held at the time, not Goodall's research method.",The text does not mention Goodall's own writing or anything she later rejected.,,"Leakey's response appears in the third sentence, not the second.",true,false,,SATLY Original • Reading & Writing QB
+RW-TSP-006,reading-writing,craft-and-structure,text-structure-and-purpose,medium,"Some literary scholars argue that a novel's meaning is fixed by its author's intentions. Others contend that meaning emerges only through the act of reading, so that each reader effectively completes the text. Critic Lena Okafor proposes a middle course: she suggests that texts and readers act together, with neither fully determining the outcome, much as two musicians shape a performance through their interaction.",Which choice best describes the overall structure of the text?,It describes a single theory and then lists its applications.,It presents a scholarly consensus and then explains why it emerged.,It traces the historical development of a literary movement.,It summarizes two opposing views and then presents a perspective that combines elements of both.,D,"Step 1: Sentences 1 and 2 present two contrasting views: meaning comes from the author vs. meaning comes from the reader.
+
+Step 2: Sentence 3 introduces Okafor's ""middle course,"" in which texts and readers act together.
+
+Step 3: The text moves from two opposing views to a combined view. Choice D is correct.","The text presents three views, not one theory with applications.","The first two sentences show disagreement, not consensus.",The text does not describe change over time or a movement.,,true,false,,SATLY Original • Reading & Writing QB
+RW-TSP-007,reading-writing,craft-and-structure,text-structure-and-purpose,medium,"The following text is from a novel. Ines, a botanist, has returned to the greenhouse where she worked as a young woman.
+
+The glass panels were cloudier than she remembered, and someone had replaced the old iron benches with plastic ones. Still, when she breathed in, the air carried the same damp sweetness of soil and orchid bloom. For a moment she was twenty-two again, a notebook in her hand and no idea yet of all the places she would go.","Which choice best describes the function of the second sentence (""Still, when she breathed in . . . orchid bloom"") in the text as a whole?",It marks a shift from details that have changed to a detail that has remained the same.,It explains why Ines decided to return to the greenhouse.,It suggests that Ines regrets her decision to become a botanist.,It identifies the specific orchids Ines studied as a young woman.,A,"Step 1: The first sentence lists changes: cloudier glass and new benches.
+
+Step 2: The second sentence begins with ""Still"" and notes that the smell is ""the same,"" which then triggers the memory in the third sentence.
+
+Step 3: The sentence pivots from what has changed to what has not. Choice A is correct.",,The text never states why Ines returned.,"The memory is wistful, but nothing suggests she regrets her career.",No specific orchid species is identified.,true,false,,SATLY Original • Reading & Writing QB
+RW-TSP-008,reading-writing,craft-and-structure,text-structure-and-purpose,hard,"Many astronomers once believed that planetary systems resembling our own, with small rocky planets close to the star and gas giants farther out, were typical. The discovery of ""hot Jupiters,"" gas giants orbiting extremely close to their stars, complicated this view. Yet some researchers caution against concluding that our solar system is unusual: hot Jupiters are among the easiest planets to detect, so their prevalence in early surveys may reflect the limits of detection methods rather than the true distribution of planetary systems.",Which choice best describes the function of the last sentence in the overall structure of the text?,It provides additional evidence that the solar system is atypical.,It raises the possibility that a conclusion suggested by recent discoveries may be premature.,It explains why astronomers first proposed that most planetary systems resemble the solar system.,It argues that hot Jupiters are more common than any other type of planet.,B,"Step 1: Sentence 2 implies that hot Jupiters make our solar system look unusual.
+
+Step 2: Sentence 3 begins with ""Yet"" and warns against that conclusion, because hot Jupiters are easy to detect and may be overrepresented.
+
+Step 3: The last sentence suggests the conclusion may be premature. Choice B is correct.",The last sentence cautions against concluding the solar system is unusual; it does not support that conclusion.,,The origin of the earlier belief is not explained in the last sentence.,"The last sentence suggests hot Jupiters may seem more common than they are, not that they are the most common planets.",true,false,,SATLY Original • Reading & Writing QB
+RW-TSP-009,reading-writing,craft-and-structure,text-structure-and-purpose,hard,"Traditional accounts of the Industrial Revolution emphasize inventions such as the steam engine and the mechanized loom. Historian Jan de Vries, however, has argued that changes in household behavior preceded and helped enable these technological shifts. Beginning in the late 1600s, he contends, families in northwestern Europe began working longer hours and selling more of their labor on the market so that they could purchase newly available consumer goods, a development de Vries calls an ""industrious revolution.""",Which choice best states the main purpose of the text?,To describe how the steam engine transformed household labor in Europe,To argue that consumer goods were unavailable before the Industrial Revolution,To present a historian's view that a change in household behavior helped set the stage for industrialization,To compare the work habits of European families with those of families in other regions,C,"Step 1: The text opens with the traditional, invention-focused account and then pivots with ""however"" to de Vries's argument.
+
+Step 2: The remainder explains his claim that households began working more to buy goods, which preceded and enabled industrial change.
+
+Step 3: The main purpose is to present de Vries's view. Choice C is correct.","De Vries argues that household changes came before the steam engine, not that the engine caused them.","The text says families sought ""newly available"" goods, not that goods were unavailable before industrialization.",,No families outside northwestern Europe are discussed.,true,false,,SATLY Original • Reading & Writing QB
+RW-TSP-010,reading-writing,craft-and-structure,text-structure-and-purpose,hard,"The following text is from a short story. The narrator describes a dinner party hosted by Mrs. Pell.
+
+Mrs. Pell believed that conversation, like furniture, should be arranged in advance. She seated each guest beside the person she had determined would find him most agreeable, supplied each pair with a topic, and then watched from the head of the table with the satisfied air of a gardener surveying a well-pruned hedge. That the guests occasionally wished to speak of something else did not, it seemed, occur to her.",Which choice best describes the function of the final sentence in the text as a whole?,It offers a gently ironic observation that undercuts Mrs. Pell's confidence in her arrangements.,It reveals that the guests openly rebelled against Mrs. Pell's plans.,It explains the reasoning behind Mrs. Pell's seating choices.,It shifts the focus from Mrs. Pell to the narrator's own interest in gardening.,A,"Step 1: The first sentences show Mrs. Pell carefully controlling conversation and feeling ""satisfied.""
+
+Step 2: The final sentence notes, with understatement (""it seemed""), that she never considered what the guests themselves wanted.
+
+Step 3: This wry observation exposes a blind spot in her confident planning. Choice A is correct.",,"The guests only ""occasionally wished"" to change topics; there is no open rebellion.",Her reasoning is given in the second sentence; the final sentence points out what she failed to consider.,"The gardening comparison describes Mrs. Pell, and the final sentence stays focused on her.",true,false,,SATLY Original • Reading & Writing QB
+RW-WIC-001,reading-writing,craft-and-structure,words-in-context,easy,"Although many visitors assume the desert is lifeless, ecologist Ana Rivera notes that it is ______ with activity after sunset, when nocturnal animals such as kangaroo rats and kit foxes emerge to feed.",Which choice completes the text with the most logical and precise word or phrase?,empty,teeming,finished,satisfied,B,"Step 1: The word ""Although"" signals a contrast with the assumption that the desert is ""lifeless.""
+
+Step 2: The rest of the sentence describes many animals emerging to feed, so the blank must mean ""full of"" or ""crowded with"" life.
+
+Step 3: ""Teeming"" means swarming or abundantly filled, which matches that context. Choice B is correct.","""Empty"" agrees with the visitors' mistaken assumption instead of contrasting with it.",,"""Finished with activity"" would mean the activity has ended, but the text says animals emerge after sunset.","""Satisfied with activity"" describes a feeling, which does not fit a description of a place.",true,false,,SATLY Original • Reading & Writing QB
+RW-WIC-002,reading-writing,craft-and-structure,words-in-context,easy,"The architect's design for the library was intentionally ______: rather than ornate columns and carvings, it featured plain concrete walls and simple rectangular windows.",Which choice completes the text with the most logical and precise word or phrase?,elaborate,temporary,chaotic,austere,D,"Step 1: The colon tells you that the second half of the sentence explains the blank.
+
+Step 2: The design avoids ""ornate"" features and uses ""plain"" walls and ""simple"" windows, so the blank must mean plain or unadorned.
+
+Step 3: ""Austere"" means severely simple and without decoration. Choice D is correct.","""Elaborate"" means detailed and ornate, the opposite of the plain design described.",Nothing in the text suggests the building is meant to be short-lived.,"""Chaotic"" means disordered, but the text describes a simple, orderly design.",,true,false,,SATLY Original • Reading & Writing QB
+RW-WIC-003,reading-writing,craft-and-structure,words-in-context,easy,"Before publishing her findings, chemist Priya Natarajan repeated the experiment several times to ______ that the results were not due to chance or contamination.",Which choice completes the text with the most logical and precise word or phrase?,confirm,imagine,dispute,conceal,A,"Step 1: Scientists repeat experiments to check that a result is reliable.
+
+Step 2: The blank must describe making sure the results were ""not due to chance or contamination.""
+
+Step 3: ""Confirm"" means to establish the truth of something. Choice A is correct.",,Repeating an experiment produces evidence; it does not involve merely imagining an outcome.,"Natarajan wants to support her results before publishing, not argue against them.","Repeating an experiment would reveal information, not hide it.",true,false,,SATLY Original • Reading & Writing QB
+RW-WIC-004,reading-writing,craft-and-structure,words-in-context,medium,"Some critics have described the novelist's prose as ______, but her admirers argue that its brevity is precisely what gives each sentence its force: she rarely uses ten words where three will do.",Which choice completes the text with the most logical and precise word or phrase?,ornate,melodramatic,terse,archaic,C,"Step 1: The admirers praise the same quality the critics notice: ""brevity."" So the critics must be describing the prose as very short or clipped.
+
+Step 2: The final clause confirms this: she ""rarely uses ten words where three will do.""
+
+Step 3: ""Terse"" means brief to the point of seeming abrupt, which a critic might use negatively. Choice C is correct.","""Ornate"" means heavily decorated, which contradicts the emphasis on brevity.","""Melodramatic"" refers to exaggerated emotion, not to the length of sentences.",,"""Archaic"" means old-fashioned; the text is about word economy, not age.",true,false,,SATLY Original • Reading & Writing QB
+RW-WIC-005,reading-writing,craft-and-structure,words-in-context,medium,"In the 1930s, many economists regarded the idea that government spending could shorten a recession as ______; only after the policy was tested in several countries did the theory gain widespread acceptance.",Which choice completes the text with the most logical and precise word or phrase?,self-evident,dubious,obsolete,unanimous,B,"Step 1: The second clause says the theory gained acceptance ""only after"" it was tested, implying it was not accepted at first.
+
+Step 2: So the blank must describe a skeptical attitude toward the idea.
+
+Step 3: ""Dubious"" means doubtful or questionable. Choice B is correct.","If the idea were ""self-evident,"" it would not have needed testing before gaining acceptance.",,"""Obsolete"" means outdated and replaced, but the idea was new and later accepted.","""Unanimous"" describes agreement among people, not an idea, and the text indicates disagreement.",true,false,,SATLY Original • Reading & Writing QB
+RW-WIC-006,reading-writing,craft-and-structure,words-in-context,medium,"Historian Kenji Mori's account of the Meiji era does not simply ______ earlier scholarship; instead, it builds on previous studies while challenging several of their central assumptions.",Which choice completes the text with the most logical and precise word or phrase?,reiterate,obscure,fabricate,predict,A,"Step 1: The phrase ""does not simply ______; instead"" sets up a contrast with what the account actually does.
+
+Step 2: The account ""builds on"" and ""challenges"" earlier work, so the blank must describe merely repeating that work.
+
+Step 3: ""Reiterate"" means to say again. Choice A is correct.",,Nothing suggests the account hides earlier scholarship; it engages with it directly.,"""Fabricate"" means to invent falsely, which is unrelated to the contrast the text sets up.","Earlier scholarship already exists, so an account cannot ""predict"" it.",true,false,,SATLY Original • Reading & Writing QB
+RW-WIC-007,reading-writing,craft-and-structure,words-in-context,medium,"The following text is from a short story. Mireille has just received a letter from her brother.
+
+Mireille read the letter twice, then folded it with ______ care, creasing each edge as though the paper itself might break if handled carelessly.",Which choice completes the text with the most logical and precise word or phrase?,reckless,indifferent,hasty,meticulous,D,"Step 1: Mireille creases ""each edge"" as though the paper ""might break if handled carelessly.""
+
+Step 2: The blank must describe extremely precise, careful handling.
+
+Step 3: ""Meticulous"" means showing great attention to detail. Choice D is correct.","""Reckless"" means careless, the opposite of how Mireille treats the letter.","""Indifferent"" suggests she does not care, but her actions show deep concern.","""Hasty"" means rushed, but she creases every edge deliberately.",,true,false,,SATLY Original • Reading & Writing QB
+RW-WIC-008,reading-writing,craft-and-structure,words-in-context,hard,"Linguists once assumed that whistled languages, forms of speech in which words are conveyed through whistled tones, were ______ curiosities, used by only a handful of isolated communities. Recent surveys, however, have documented more than seventy such languages across five continents, suggesting that the practice is far more widespread than once believed.",Which choice completes the text with the most logical and precise word or phrase?,prevalent,sophisticated,marginal,incomprehensible,C,"Step 1: The earlier assumption was that whistled languages were ""used by only a handful of isolated communities.""
+
+Step 2: ""However"" introduces the newer finding that the practice is ""far more widespread than once believed,"" so the blank must convey rarity or minor importance.
+
+Step 3: ""Marginal"" means of minor importance or on the edges. Choice C is correct.","""Prevalent"" means widespread, which is what the recent surveys show, not what linguists once assumed.","The text discusses how common whistled languages are, not how complex they are.",,Nothing in the text suggests linguists thought whistled languages could not be understood.,true,false,,SATLY Original • Reading & Writing QB
+RW-WIC-009,reading-writing,craft-and-structure,words-in-context,hard,"Because the fossil record for early flowering plants is so ______, paleobotanists must often reconstruct entire evolutionary lineages from a few scattered specimens, a task that requires them to make inferences that later discoveries may overturn.",Which choice completes the text with the most logical and precise word or phrase?,abundant,fragmentary,contentious,recent,B,"Step 1: The word ""Because"" signals that the blank explains why scientists work ""from a few scattered specimens.""
+
+Step 2: So the blank must describe a record that is incomplete.
+
+Step 3: ""Fragmentary"" means consisting of small, disconnected parts. Choice B is correct.","An ""abundant"" record would not force scientists to rely on a few scattered specimens.",,"The inferences may be debated, but the blank describes the fossil record itself, which is a cause of the uncertainty rather than the uncertainty.",The age of the record does not explain why scientists have only a few specimens.,true,false,,SATLY Original • Reading & Writing QB
+RW-WIC-010,reading-writing,craft-and-structure,words-in-context,hard,"Economist Elinor Ostrom's research challenged the view that shared resources such as fisheries and pastures are inevitably depleted. Studying communities around the world, she found that local users often devised rules that ______ their own consumption, preserving the resources for generations without the need for outside regulation.",Which choice completes the text with the most logical and precise word or phrase?,curtailed,exacerbated,documented,celebrated,A,"Step 1: Ostrom challenged the idea that shared resources are ""inevitably depleted.""
+
+Step 2: The rules preserved resources ""for generations,"" so they must have limited how much people used.
+
+Step 3: ""Curtailed"" means reduced or restricted. Choice A is correct.",,"""Exacerbated"" means worsened; increased consumption would deplete, not preserve, resources.",Merely recording consumption would not by itself explain how the resources were preserved.,Praising consumption does not explain why the resources were preserved.,true,false,,SATLY Original • Reading & Writing QB
+RW-RSY-001,reading-writing,expression-of-ideas,rhetorical-synthesis,easy,"While researching a topic, a student has taken the following notes:
+
+• The Wright brothers' first powered airplane flight took place on December 17, 1903.
+• It occurred near Kitty Hawk, North Carolina.
+• The flight lasted 12 seconds.
+• The aircraft traveled 120 feet.
+
+The student wants to emphasize how brief the flight was.",Which choice most effectively uses relevant information from the notes to accomplish this goal?,"The Wright brothers made their first flight near Kitty Hawk, North Carolina.","The Wright brothers' first powered flight, in 1903, lasted only 12 seconds.","In 1903, the Wright brothers' aircraft traveled 120 feet.","The Wright brothers made their first powered flight on December 17, 1903.",B,"Step 1: The goal is to emphasize the brevity of the flight.
+
+Step 2: The note about duration (12 seconds) is the most relevant, and the word ""only"" emphasizes how short it was.
+
+Step 3: Choice B is correct.","This gives the location, not the length of the flight.",,This gives the distance but does not emphasize brevity.,"This gives the date, not the length of the flight.",true,false,,SATLY Original • Reading & Writing QB
+RW-RSY-002,reading-writing,expression-of-ideas,rhetorical-synthesis,easy,"While researching a topic, a student has taken the following notes:
+
+• The axolotl is a salamander native to lakes near Mexico City.
+• Unlike most salamanders, axolotls retain juvenile features, such as external gills, throughout their lives.
+• Axolotls can regenerate lost limbs and even parts of their hearts and brains.
+• Scientists study axolotls to learn how regeneration might be applied in human medicine.
+
+The student wants to explain why scientists study axolotls.",Which choice most effectively uses relevant information from the notes to accomplish this goal?,The axolotl is a salamander native to lakes near Mexico City.,"Axolotls keep juvenile features, such as external gills, as adults.","Unlike most salamanders, the axolotl retains its juvenile features throughout its life.","Because axolotls can regenerate lost limbs and even parts of their hearts and brains, scientists study them to learn how regeneration might be applied in human medicine.",D,"Step 1: The goal is to explain why scientists study axolotls.
+
+Step 2: The notes link the axolotl's regenerative ability to scientists' interest in human medicine.
+
+Step 3: Choice D states both the reason and the purpose. Choice D is correct.","This describes where axolotls live, not why scientists study them.",This describes a physical trait but does not explain scientific interest.,This compares axolotls with other salamanders but does not explain why they are studied.,,true,false,,SATLY Original • Reading & Writing QB
+RW-RSY-003,reading-writing,expression-of-ideas,rhetorical-synthesis,easy,"While researching a topic, a student has taken the following notes:
+
+• Mount Everest is 8,849 meters tall.
+• It lies on the border between Nepal and China.
+• K2 is 8,611 meters tall.
+• It lies on the border between Pakistan and China.
+
+The student wants to compare the heights of the two mountains.",Which choice most effectively uses relevant information from the notes to accomplish this goal?,"At 8,849 meters, Mount Everest is 238 meters taller than K2, which reaches 8,611 meters.",Mount Everest lies on the border between Nepal and China.,K2 lies on the border between Pakistan and China.,Both Mount Everest and K2 lie partly in China.,A,"Step 1: The goal is to compare the two mountains' heights.
+
+Step 2: Choice A gives both heights and the difference (8,849 - 8,611 = 238 meters).
+
+Step 3: Choice A is correct.",,"This gives location, not height, and mentions only one mountain.","This gives location, not height, and mentions only one mountain.","This compares locations, not heights.",true,false,,SATLY Original • Reading & Writing QB
+RW-RSY-004,reading-writing,expression-of-ideas,rhetorical-synthesis,medium,"While researching a topic, a student has taken the following notes:
+
+• Faith Ringgold (1930–2024) was an American artist.
+• She is known for ""story quilts,"" which combine painting, quilted fabric, and handwritten text.
+• Her story quilt Tar Beach (1988) depicts a girl imagining herself flying over New York City.
+• Tar Beach was later adapted into a children's book (1991).
+
+The student wants to introduce Tar Beach to an audience unfamiliar with Faith Ringgold.",Which choice most effectively uses relevant information from the notes to accomplish this goal?,Tar Beach depicts a girl imagining herself flying over New York City.,Faith Ringgold was an American artist who lived from 1930 to 2024.,"American artist Faith Ringgold's Tar Beach (1988) is a ""story quilt,"" combining painting, quilted fabric, and text, that depicts a girl imagining herself flying over New York City.",Ringgold's Tar Beach was adapted into a children's book in 1991.,C,"Step 1: An audience unfamiliar with Ringgold needs to know who she is and what kind of work Tar Beach is.
+
+Step 2: Choice C identifies Ringgold as an American artist, explains what a story quilt is, and describes what Tar Beach shows.
+
+Step 3: Choice C is correct.",This describes Tar Beach but never identifies Ringgold or what kind of artwork it is.,This introduces Ringgold but not Tar Beach.,,This assumes the audience already knows who Ringgold is and what Tar Beach is.,true,false,,SATLY Original • Reading & Writing QB
+RW-RSY-005,reading-writing,expression-of-ideas,rhetorical-synthesis,medium,"While researching a topic, a student has taken the following notes:
+
+• Alligators and crocodiles are both large reptiles.
+• Alligators have wide, U-shaped snouts.
+• Crocodiles have narrower, V-shaped snouts.
+• Alligators live mainly in freshwater, while many crocodiles tolerate saltwater.
+
+The student wants to emphasize a difference in the appearance of alligators and crocodiles.",Which choice most effectively uses relevant information from the notes to accomplish this goal?,"While alligators have wide, U-shaped snouts, crocodiles have narrower, V-shaped snouts.",Alligators and crocodiles are both large reptiles.,"Alligators live mainly in freshwater, while many crocodiles tolerate saltwater.","Crocodiles have narrower, V-shaped snouts.",A,"Step 1: The goal asks for a difference in appearance.
+
+Step 2: Snout shape is a feature of appearance, and Choice A contrasts the two animals using ""While.""
+
+Step 3: Choice A is correct.",,"This states a similarity, not a difference.","This is a difference in habitat, not appearance.","This describes only crocodiles, so it does not emphasize a difference.",true,false,,SATLY Original • Reading & Writing QB
+RW-RSY-006,reading-writing,expression-of-ideas,rhetorical-synthesis,medium,"While researching a topic, a student has taken the following notes:
+
+• A research team tracked the daily step counts and health of 2,000 adults over ten years.
+• Participants who walked at least 7,000 steps a day had a 50 to 70 percent lower risk of dying during the study than those who walked fewer steps.
+• Walking more than 10,000 steps a day was not associated with any further reduction in risk.
+• The researchers concluded that the health benefits of walking may level off at a lower step count than is commonly recommended.
+
+The student wants to present the study's conclusion and the evidence for it.",Which choice most effectively uses relevant information from the notes to accomplish this goal?,"A research team tracked the daily step counts and health of 2,000 adults over ten years.","Researchers concluded that the health benefits of walking may level off at a lower step count than is commonly recommended, since walking more than 10,000 steps a day brought no further reduction in risk.","Participants who walked at least 7,000 steps a day had a lower risk of dying during the study.",The researchers compared participants' step counts over a ten-year period.,B,"Step 1: The goal has two parts: the conclusion and the evidence for it.
+
+Step 2: Choice B states the conclusion (benefits may level off) and gives the supporting evidence (no extra benefit above 10,000 steps).
+
+Step 3: Choice B is correct.","This describes the study's method, not its conclusion.",,This gives a finding but not the conclusion that benefits level off.,"This describes the study's method, not its conclusion.",true,false,,SATLY Original • Reading & Writing QB
+RW-RSY-007,reading-writing,expression-of-ideas,rhetorical-synthesis,medium,"While researching a topic, a student has taken the following notes:
+
+• In 1886, Josephine Cochrane received a patent for a dishwasher.
+• Cochrane was a wealthy socialite from Illinois.
+• She wanted a machine that would wash dishes faster than her servants could, without chipping her fine china.
+• Her design used water pressure aimed at dishes held in wire compartments.
+
+The student wants to explain the purpose of Cochrane's invention.",Which choice most effectively uses relevant information from the notes to accomplish this goal?,"Josephine Cochrane, a wealthy socialite from Illinois, received a patent in 1886.",Cochrane's dishwasher used water pressure aimed at dishes held in wire compartments.,"In 1886, Josephine Cochrane received a patent for a dishwasher.","Josephine Cochrane designed her dishwasher to clean dishes faster than her servants could, without chipping her fine china.",D,"Step 1: The goal is to explain the purpose (why the invention was made).
+
+Step 2: The note about washing dishes faster without chipping china gives that purpose.
+
+Step 3: Choice D is correct.",This identifies Cochrane but not the purpose of her invention.,"This explains how the dishwasher worked, not why it was created.","This gives the date of the patent, not the purpose.",,true,false,,SATLY Original • Reading & Writing QB
+RW-RSY-008,reading-writing,expression-of-ideas,rhetorical-synthesis,hard,"While researching a topic, a student has taken the following notes:
+
+• Chinua Achebe's novel Things Fall Apart (1958) and Ngũgĩ wa Thiong'o's novel Weep Not, Child (1964) both depict the effects of British colonialism on African communities.
+• Things Fall Apart is set among the Igbo people of what is now Nigeria.
+• Weep Not, Child is set in Kenya during the Mau Mau uprising.
+• Both novels follow characters whose families are transformed by colonial rule.
+
+The student wants to emphasize a similarity between the two novels while acknowledging a difference.",Which choice most effectively uses relevant information from the notes to accomplish this goal?,"Things Fall Apart is set in Nigeria, while Weep Not, Child is set in Kenya.","Both Things Fall Apart and Weep Not, Child depict the effects of British colonialism on African communities.","Although Things Fall Apart is set among the Igbo of Nigeria and Weep Not, Child in Kenya during the Mau Mau uprising, both novels depict the effects of British colonialism on African communities.","Achebe's Things Fall Apart was published six years before Ngũgĩ's Weep Not, Child.",C,"Step 1: The goal requires two things: emphasizing a similarity and acknowledging a difference.
+
+Step 2: Choice C acknowledges the different settings in an ""Although"" clause and emphasizes the shared subject in the main clause.
+
+Step 3: Choice C is correct.",This states only a difference.,This states only a similarity.,,This gives a difference in publication dates but no similarity.,true,false,,SATLY Original • Reading & Writing QB
+RW-RSY-009,reading-writing,expression-of-ideas,rhetorical-synthesis,hard,"While researching a topic, a student has taken the following notes:
+
+• Scientists have long studied how animals use Earth's magnetic field to navigate.
+• Sea turtles return to the beaches where they hatched to lay their own eggs, sometimes decades later.
+• Studies suggest that turtles do so partly by remembering the unique magnetic signature of their natal beach.
+• Salmon also appear to use magnetic signatures to locate the rivers where they hatched.
+
+The student wants to make a generalization about how some animals return to their birthplaces.",Which choice most effectively uses relevant information from the notes to accomplish this goal?,"Some animals, including sea turtles and salmon, appear to find their way back to their birthplaces partly by using the unique magnetic signatures of those locations.","Sea turtles return to the beaches where they hatched, sometimes decades later.",Scientists have long studied how animals use Earth's magnetic field to navigate.,Salmon appear to use magnetic signatures to locate the rivers where they hatched.,A,"Step 1: A generalization makes a broad statement that applies to more than one case.
+
+Step 2: Choice A draws on both the turtle and salmon examples to state a general pattern about ""some animals.""
+
+Step 3: Choice A is correct.",,This describes one species and does not explain how it returns.,"This describes a field of study, not how animals return to their birthplaces.","This describes only salmon, so it is a specific example rather than a generalization.",true,false,,SATLY Original • Reading & Writing QB
+RW-RSY-010,reading-writing,expression-of-ideas,rhetorical-synthesis,hard,"While researching a topic, a student has taken the following notes:
+
+• In 2015, scientists announced the discovery of Homo naledi, an extinct species of hominin, in the Rising Star cave system in South Africa.
+• More than 1,500 fossil elements were recovered from the cave.
+• Homo naledi combined humanlike features, such as its feet, with more primitive features, such as a small brain.
+• The fossils were later dated to between about 236,000 and 335,000 years ago, meaning Homo naledi may have coexisted with early Homo sapiens.
+
+The student wants to emphasize what is surprising about the age of the fossils.",Which choice most effectively uses relevant information from the notes to accomplish this goal?,"The Homo naledi fossils discovered in South Africa are between about 236,000 and 335,000 years old.","Despite its small brain and other primitive features, Homo naledi lived as recently as about 236,000 years ago, meaning it may have coexisted with early Homo sapiens.","More than 1,500 fossil elements of Homo naledi were recovered from the Rising Star cave system.","In 2015, scientists announced the discovery of Homo naledi, an extinct hominin species.",B,"Step 1: To show what is surprising, the sentence must contrast the fossils' age with something unexpected.
+
+Step 2: Choice B contrasts the species' primitive features with its recent age and notes it may have coexisted with Homo sapiens.
+
+Step 3: Choice B is correct.",This states the age but does not explain why it is surprising.,,"This gives the number of fossils, not their age.","This gives the discovery date, not the age of the fossils.",true,false,,SATLY Original • Reading & Writing QB
+RW-TRN-001,reading-writing,expression-of-ideas,transitions,easy,"Octopuses have three hearts. Two of them pump blood through the gills, where it picks up oxygen. ______ the third heart circulates that oxygen-rich blood to the rest of the body.",Which choice completes the text with the most logical transition?,"Meanwhile,","Therefore,","For example,","Similarly,",A,"Step 1: The text describes what different hearts do at the same time.
+
+Step 2: ""Meanwhile"" introduces a simultaneous, related action.
+
+Step 3: Choice A is correct.",,The third heart's role is not a result of the first two hearts' role.,The third heart is not an example of the first two.,"The third heart does something different, so ""Similarly"" is illogical.",true,false,,SATLY Original • Reading & Writing QB
+RW-TRN-002,reading-writing,expression-of-ideas,transitions,easy,Bamboo is one of the fastest-growing plants on Earth; some species can grow nearly a meter in a single day. ______ bamboo is often promoted as a renewable building material.,Which choice completes the text with the most logical transition?,"However,","For instance,","For this reason,","In contrast,",C,"Step 1: The first sentence gives a fact: bamboo grows very quickly.
+
+Step 2: The second sentence gives a consequence: it is promoted as renewable.
+
+Step 3: ""For this reason"" signals cause and effect. Choice C is correct.",The second sentence follows from the first rather than contradicting it.,"The second sentence is a result, not an example.",,There is no contrast between the two sentences.,true,false,,SATLY Original • Reading & Writing QB
+RW-TRN-003,reading-writing,expression-of-ideas,transitions,easy,"Many people believe that bats are blind. ______ all bat species can see, and some, such as fruit bats, have excellent vision.",Which choice completes the text with the most logical transition?,"Similarly,","In fact,","As a result,","For example,",B,"Step 1: The first sentence describes a common belief; the second corrects it.
+
+Step 2: ""In fact"" introduces the truth in contrast to a misconception.
+
+Step 3: Choice B is correct.",The second sentence contradicts the first rather than extending it.,,Bats' vision is not a result of people's beliefs.,The second sentence corrects the belief; it is not an example of it.,true,false,,SATLY Original • Reading & Writing QB
+RW-TRN-004,reading-writing,expression-of-ideas,transitions,medium,"Ada Lovelace is often called the first computer programmer. In 1843, she published extensive notes on Charles Babbage's proposed Analytical Engine. ______ these notes included an algorithm for calculating Bernoulli numbers, widely regarded as the first program intended to be carried out by a machine.",Which choice completes the text with the most logical transition?,"Nevertheless,","Instead,","In comparison,","Notably,",D,"Step 1: The final sentence highlights an especially important detail about the notes just mentioned.
+
+Step 2: This detail explains why Lovelace is called the first programmer.
+
+Step 3: ""Notably"" emphasizes a significant point. Choice D is correct.",Nothing in the final sentence contrasts with the previous one.,"The algorithm was part of the notes, not a replacement for them.",The final sentence does not compare two things.,,true,false,,SATLY Original • Reading & Writing QB
+RW-TRN-005,reading-writing,expression-of-ideas,transitions,medium,"Early telescopes used glass lenses to bend light. These telescopes suffered from chromatic aberration, a blurring caused by different colors of light bending at slightly different angles. ______ Isaac Newton built a telescope that used a curved mirror rather than a lens, avoiding the problem altogether.",Which choice completes the text with the most logical transition?,"To address this issue,","Likewise,","In other words,","Even so,",A,"Step 1: The text first describes a problem (chromatic aberration).
+
+Step 2: Newton's mirror telescope is a solution to that problem.
+
+Step 3: ""To address this issue"" introduces a solution. Choice A is correct.",,Newton's telescope differs from lens telescopes; it is not a similar case.,"The final sentence presents a new development, not a restatement.","""Even so"" suggests something happened despite the problem, but Newton's design solved the problem.",true,false,,SATLY Original • Reading & Writing QB
+RW-TRN-006,reading-writing,expression-of-ideas,transitions,medium,"Coffee was first cultivated as a crop on the Arabian Peninsula, in what is now Yemen. ______ it spread to Persia, Egypt, and the Ottoman Empire, and later to Europe.",Which choice completes the text with the most logical transition?,"Conversely,","In short,","From there,","Regardless,",C,"Step 1: The text traces the spread of coffee from one place to others.
+
+Step 2: ""From there"" signals movement onward from the place just mentioned.
+
+Step 3: Choice C is correct.",There is no opposition between the two sentences.,The second sentence adds new information; it does not summarize.,,"""Regardless"" implies the spread happened despite something, but nothing is being disregarded.",true,false,,SATLY Original • Reading & Writing QB
+RW-TRN-007,reading-writing,expression-of-ideas,transitions,medium,"When the Impressionists first exhibited their work in Paris in the 1870s, many critics dismissed the paintings as unfinished sketches. ______ the movement eventually came to be regarded as one of the most important in the history of Western art.",Which choice completes the text with the most logical transition?,"Consequently,","Nonetheless,","Specifically,","Therefore,",B,"Step 1: The first sentence describes early rejection; the second describes later acclaim.
+
+Step 2: These ideas contrast: the movement became important despite early criticism.
+
+Step 3: ""Nonetheless"" signals that something happened in spite of what came before. Choice B is correct.",Critics' dismissal did not cause later acclaim.,,The second sentence does not give a more specific detail about the first.,The acclaim is not a result of the dismissal.,true,false,,SATLY Original • Reading & Writing QB
+RW-TRN-008,reading-writing,expression-of-ideas,transitions,hard,"Some economists argue that raising the minimum wage reduces employment, since businesses facing higher labor costs will hire fewer workers. A well-known 1994 study of fast-food restaurants in New Jersey and neighboring Pennsylvania, ______ found no such reduction after New Jersey raised its minimum wage.",Which choice completes the text with the most logical transition?,"for example,","therefore,","similarly,","however,",D,"Step 1: The first sentence presents a prediction: higher minimum wages reduce employment.
+
+Step 2: The study ""found no such reduction,"" which contradicts that prediction.
+
+Step 3: ""However"" signals contrast. Choice D is correct.",The study contradicts the argument rather than illustrating it.,The study's finding is not a result of the economists' argument.,The study challenges the argument rather than agreeing with it.,,true,false,,SATLY Original • Reading & Writing QB
+RW-TRN-009,reading-writing,expression-of-ideas,transitions,hard,"Many species of fig tree can be pollinated by only a single species of tiny wasp, and each of those wasp species can reproduce only inside the flowers of its partner fig. ______ the extinction of either partner would likely doom the other.",Which choice completes the text with the most logical transition?,"Thus,","Still,","By contrast,","Furthermore,",A,"Step 1: The first sentence explains that each partner depends entirely on the other.
+
+Step 2: The second sentence draws a logical conclusion from that dependence.
+
+Step 3: ""Thus"" signals a conclusion. Choice A is correct.",,"""Still"" signals a contrast, but the second sentence follows from the first.",There is no contrast between the two sentences.,"""Furthermore"" adds a separate point, but the second sentence is a consequence of the first.",true,false,,SATLY Original • Reading & Writing QB
+RW-TRN-010,reading-writing,expression-of-ideas,transitions,hard,"Historian Carmen Ruiz's early work focused on political elites: kings, generals, and government ministers. Her later books, ______ shift attention to ordinary people, drawing on diaries, letters, and court records to reconstruct everyday life.",Which choice completes the text with the most logical transition?,"accordingly,","for instance,","by contrast,","in addition,",C,"Step 1: Ruiz's early work focused on elites; her later work focuses on ordinary people.
+
+Step 2: These are opposite focuses.
+
+Step 3: ""By contrast"" signals the difference. Choice C is correct.",The later focus is not a consequence of the earlier focus.,The later books are not examples of the early work.,,"""In addition"" suggests a continuation of the same focus, but the focus changes.",true,false,,SATLY Original • Reading & Writing QB
+RW-CID-001,reading-writing,information-and-ideas,central-ideas-and-details,easy,"Sea otters feed heavily on sea urchins, which in turn feed on kelp. Along stretches of the Pacific coast where otters were hunted to near extinction, urchin populations exploded and consumed entire kelp forests, leaving barren seafloor behind. Where otters have since been reintroduced, urchin numbers have fallen and kelp forests have rebounded.",Which choice best states the main idea of the text?,Sea otters help maintain kelp forests by keeping sea urchin populations in check.,Sea urchins are the primary food source for most marine mammals.,Kelp forests grow fastest in places where the seafloor is barren.,Sea otters were reintroduced to the Pacific coast in order to increase urchin populations.,A,"Step 1: The text explains a chain: otters eat urchins, and urchins eat kelp.
+
+Step 2: Without otters, urchins destroyed kelp forests; with otters back, kelp recovered.
+
+Step 3: The main idea is that otters protect kelp by controlling urchins. Choice A is correct.",,"The text discusses only otters eating urchins, not most marine mammals.","Barren seafloor is the result of kelp loss, not a condition that helps kelp grow.",Reintroducing otters decreased urchin numbers.,true,false,,SATLY Original • Reading & Writing QB
+RW-CID-002,reading-writing,information-and-ideas,central-ideas-and-details,easy,"The following text is from a novel. Rosa is visiting her aunt's farm.
+
+Rosa had expected the farm to be quiet, but from dawn onward it was full of noise: the rooster crowing from the fence post, the clatter of milk pails, her aunt calling instructions across the yard. By noon Rosa had given up on reading the book she had brought and had joined her cousins in the barn.","Based on the text, what is true about Rosa's experience at the farm?",She found the farm even quieter than she had expected.,She spent the entire morning reading alone in the barn.,The farm turned out to be busier and noisier than she had anticipated.,Her aunt required her to help with the milking.,C,"Step 1: The text says Rosa ""had expected the farm to be quiet, but"" it was ""full of noise.""
+
+Step 2: It then lists sounds of a busy morning, and Rosa abandons her book to join her cousins.
+
+Step 3: The farm was busier and noisier than she expected. Choice C is correct.","The text directly contradicts this: the farm was ""full of noise.""",She gave up on reading and joined her cousins in the barn.,,"Her aunt calls instructions, but nothing says Rosa was required to milk.",true,false,,SATLY Original • Reading & Writing QB
+RW-CID-003,reading-writing,information-and-ideas,central-ideas-and-details,easy,"Tardigrades, microscopic animals sometimes called water bears, can survive conditions that would kill most living things. When their environment dries out, they enter a state called a tun, in which they lose almost all of the water in their bodies and their metabolism slows to less than 0.01 percent of its normal rate. In this state, tardigrades can withstand extreme cold, intense radiation, and even the vacuum of space.","According to the text, what happens when tardigrades enter the tun state?",They grow protective shells around their bodies.,They migrate to wetter environments.,They reproduce rapidly to replace lost individuals.,They lose most of their body water and greatly slow their metabolism.,D,"Step 1: The second sentence describes the tun state directly.
+
+Step 2: It says tardigrades ""lose almost all of the water in their bodies"" and their metabolism falls to ""less than 0.01 percent of its normal rate.""
+
+Step 3: Choice D restates these details. Choice D is correct.",The text does not mention shells.,Tardigrades enter the tun state instead of moving when their environment dries out.,Reproduction is not discussed.,,true,false,,SATLY Original • Reading & Writing QB
+RW-CID-004,reading-writing,information-and-ideas,central-ideas-and-details,medium,"Although Zora Neale Hurston is best known today as the author of the novel Their Eyes Were Watching God (1937), she was also a trained anthropologist. After studying anthropology at Barnard College with Franz Boas, she collected African American folktales, songs, and customs in Florida and elsewhere in the South, publishing much of this material in Mules and Men (1935). Scholars note that her fieldwork shaped her fiction, which is rich in the speech patterns and storytelling traditions she had recorded.",Which choice best states the main idea of the text?,Hurston gave up anthropology entirely once she began writing novels.,Hurston's work as an anthropologist was substantial and influenced her fiction.,Mules and Men is considered more important than Their Eyes Were Watching God.,Franz Boas was the first anthropologist to study folklore in Florida.,B,"Step 1: The text begins by noting that Hurston ""was also a trained anthropologist,"" shifting focus from her fame as a novelist.
+
+Step 2: It describes her fieldwork and says that this work ""shaped her fiction.""
+
+Step 3: The main idea is that her anthropology was significant and influenced her novels. Choice B is correct.",The text says her fieldwork shaped her fiction; it never says she gave up anthropology.,,The text does not rank the two books.,Boas is mentioned only as Hurston's teacher.,true,false,,SATLY Original • Reading & Writing QB
+RW-CID-005,reading-writing,information-and-ideas,central-ideas-and-details,medium,"The following text is from a novel. Jun has just been offered a job in a distant city.
+
+Jun read the offer letter on the bus, then again at his desk, then a third time in the kitchen while the kettle boiled. It was everything he had worked for. And yet, glancing out the window at the familiar maple, at the neighbor's bicycle leaning where it always leaned, he found he could not quite bring himself to reply.",Which choice best describes Jun's response to the job offer?,He is indifferent to the offer because the job does not interest him.,He is angry that the offer arrived later than he expected.,He accepts the offer immediately and begins planning his move.,He values the opportunity but feels reluctant to leave his familiar surroundings.,D,"Step 1: Jun rereads the letter three times, and the text calls the job ""everything he had worked for,"" so he values it.
+
+Step 2: ""And yet"" introduces hesitation: looking at familiar sights, he ""could not quite bring himself to reply.""
+
+Step 3: He is torn between the opportunity and attachment to home. Choice D is correct.","The job is ""everything he had worked for,"" so he is not indifferent.",Nothing in the text suggests anger or lateness.,"He cannot bring himself to reply, so he has not accepted.",,true,false,,SATLY Original • Reading & Writing QB
+RW-CID-006,reading-writing,information-and-ideas,central-ideas-and-details,medium,"Scientists have long sought to explain why the Moon has a much smaller iron core, relative to its size, than Earth does. The giant-impact hypothesis offers an answer: if the Moon formed from debris ejected when a Mars-sized body collided with the early Earth, most of that debris would have come from the outer, rocky layers of both bodies, while their dense iron cores merged into Earth. Computer simulations of such a collision produce a moon with roughly the iron content that is observed.",Which choice best states the main idea of the text?,The giant-impact hypothesis can account for the Moon's relatively small iron core.,The planet Mars collided with the early Earth and formed the Moon.,Earth's iron core is smaller than the cores of most other planets.,Computer simulations have shown that the Moon contains no iron.,A,"Step 1: The text opens with a question: why is the Moon's iron core so small?
+
+Step 2: It then explains how the giant-impact hypothesis answers it and notes that simulations match the observed iron content.
+
+Step 3: The main idea is that this hypothesis explains the small core. Choice A is correct.",,"The impactor was ""Mars-sized,"" not the planet Mars.","The text compares the Moon's core with Earth's, not Earth's with other planets.","Simulations produce ""roughly the iron content that is observed,"" so the Moon does contain iron.",true,false,,SATLY Original • Reading & Writing QB
+RW-CID-007,reading-writing,information-and-ideas,central-ideas-and-details,medium,"To test whether American crows can recognize individual human faces, researchers at the University of Washington wore a distinctive mask while trapping and banding several crows on campus. In the years that followed, crows scolded and mobbed anyone who walked through campus wearing that mask, while ignoring people wearing a different, neutral mask. Strikingly, the scolding birds included many crows that had never been trapped, suggesting that they had learned to associate the mask with danger by watching other crows.","According to the text, what did the researchers observe about crows that had never been trapped?",They avoided the campus entirely after the trapping.,They could not distinguish between the two masks.,They scolded people wearing the mask associated with the trapping.,They approached people wearing the neutral mask in search of food.,C,"Step 1: The last sentence focuses on crows that ""had never been trapped.""
+
+Step 2: It says the ""scolding birds included many crows that had never been trapped.""
+
+Step 3: So those crows also scolded people wearing the dangerous mask. Choice C is correct.",The crows stayed on campus and scolded people there.,"The crows scolded only people in the trapping mask, so they did distinguish the masks.",,The text says crows ignored people in the neutral mask; it does not mention food.,true,false,,SATLY Original • Reading & Writing QB
+RW-CID-008,reading-writing,information-and-ideas,central-ideas-and-details,hard,"The term ""Renaissance"" suggests a sudden rebirth of classical learning in fifteenth-century Italy after centuries of intellectual darkness. Many medievalists dispute this picture. They point to the ""Carolingian Renaissance"" of the ninth century and the ""twelfth-century Renaissance,"" periods in which scholars copied, translated, and wrote commentaries on Greek and Roman texts. For these historians, the fifteenth century did not revive a lost tradition so much as intensify one that had never entirely disappeared.",Which choice best states the main idea of the text?,Scholars in the fifteenth century showed less interest in classical texts than scholars in earlier centuries did.,Many medievalists argue that engagement with classical learning continued through the Middle Ages rather than being suddenly reborn in the fifteenth century.,The Carolingian Renaissance was more influential than the Italian Renaissance.,Historians now agree that the Middle Ages were a period of intellectual darkness.,B,"Step 1: The text introduces the common idea of a sudden ""rebirth"" and says ""Many medievalists dispute this picture.""
+
+Step 2: They cite earlier periods of classical study and conclude the fifteenth century intensified a tradition ""that had never entirely disappeared.""
+
+Step 3: The main idea is that classical learning was continuous. Choice B is correct.","The fifteenth century ""intensified"" the tradition, so interest was not lower.",,The text does not rank the influence of the different periods.,"The medievalists reject the idea of medieval ""darkness.""",true,false,,SATLY Original • Reading & Writing QB
+RW-CID-009,reading-writing,information-and-ideas,central-ideas-and-details,hard,"The following text is from a poem. The speaker addresses an old map.
+
+You promised rivers where the rivers ran,
+And named the towns as if they could not fade;
+But half your roads now end where fields began,
+And half your borders time has long unmade.
+Still I unfold you, tracing every line,
+As if the world you show were somehow mine.",Which choice best states the main idea of the text?,The speaker is frustrated by the errors in the map and intends to discard it.,The speaker relies on the map to find the way to a particular town.,The speaker regrets never having visited the places that the map shows.,"Although the map no longer reflects the present world, the speaker continues to cherish it.",D,"Step 1: Lines 1 through 4 describe how the map has become outdated: roads end in fields and borders have been ""unmade.""
+
+Step 2: Line 5 begins with ""Still"": the speaker continues to unfold the map and trace ""every line,"" a sign of affection.
+
+Step 3: The poem contrasts the map's obsolescence with the speaker's attachment to it. Choice D is correct.","The speaker keeps unfolding the map with care, not discarding it.","The map is outdated, and the speaker treats it with affection rather than as a practical guide.",The poem does not mention whether the speaker visited these places.,,true,false,,SATLY Original • Reading & Writing QB
+RW-CID-010,reading-writing,information-and-ideas,central-ideas-and-details,hard,"Economists use the term ""Dutch disease"" to describe a paradox: discovering a valuable natural resource can harm other parts of a country's economy. After the Netherlands began exporting large quantities of natural gas in the 1960s, foreign buyers' demand for Dutch currency increased its value. The stronger currency made Dutch manufactured goods more expensive for buyers abroad, and the country's manufacturing sector declined even as gas revenues surged.","According to the text, how did natural gas exports contribute to the decline of Dutch manufacturing?","By raising the value of the Dutch currency, which made Dutch manufactured goods more costly for foreign buyers",By drawing large numbers of workers away from factories and into the gas industry,By reducing foreign demand for Dutch currency,By lowering the government's revenue from exports,A,"Step 1: The text describes a sequence: gas exports increased demand for Dutch currency, raising its value.
+
+Step 2: A stronger currency made manufactured goods ""more expensive for buyers abroad,"" and manufacturing declined.
+
+Step 3: Choice A states this mechanism. Choice A is correct.",,"This could happen in some economies, but the text never mentions workers moving between industries.","The text says demand for the currency increased, not decreased.","Gas revenues ""surged,"" so revenue did not fall.",true,false,,SATLY Original • Reading & Writing QB
+RW-COE-001,reading-writing,information-and-ideas,command-of-evidence,easy,"Average Daily Screen Time of Surveyed Teenagers
+Age 13: 4.1 hours
+Age 14: 4.6 hours
+Age 15: 5.2 hours
+Age 16: 5.9 hours
+
+A student surveyed teenagers at her school about their daily screen time. Summarizing the results, she notes that the average daily screen time ______",Which choice most effectively uses data from the table to complete the statement?,"was lowest among 16-year-olds, at 5.9 hours.",was the same for every age group surveyed.,"increased with each successive age group, from 4.1 hours for 13-year-olds to 5.9 hours for 16-year-olds.",decreased between ages 14 and 15.,C,"Step 1: Read the table in order: 4.1, 4.6, 5.2, 5.9 hours.
+
+Step 2: Each value is larger than the one before it.
+
+Step 3: Choice C accurately describes this steady increase. Choice C is correct.","5.9 hours is the highest value, not the lowest.",The values differ for every age group.,,Screen time increased from 4.6 to 5.2 hours between ages 14 and 15.,true,false,Quantitative,SATLY Original • Reading & Writing QB
+RW-COE-002,reading-writing,information-and-ideas,command-of-evidence,easy,"Hummingbirds visit red flowers more often than flowers of other colors. Biologist Marisol Duarte hypothesizes that hummingbirds are attracted to the color red itself, rather than to the fact that red flowers in their habitat often happen to contain more nectar than other flowers.","Which finding, if true, would most directly support Duarte's hypothesis?","When offered artificial feeders containing identical amounts of nectar, hummingbirds visited red feeders more often than feeders of other colors.","Red flowers in the hummingbirds' habitat contain, on average, 30 percent more nectar than flowers of other colors.","In regions where red flowers are rare, hummingbirds visit flowers of many different colors.",Bees in the same habitat rarely visit red flowers.,A,"Step 1: To support the idea that color itself attracts the birds, you need evidence that rules out nectar as the cause.
+
+Step 2: In Choice A, nectar is held constant, yet hummingbirds still prefer red.
+
+Step 3: That isolates color as the attracting factor. Choice A is correct.",,"This supports the competing explanation that nectar, not color, attracts hummingbirds.",Visiting many colors when red is rare does not show a preference for red itself.,The behavior of bees says nothing about what attracts hummingbirds.,true,false,Textual,SATLY Original • Reading & Writing QB
+RW-COE-003,reading-writing,information-and-ideas,command-of-evidence,easy,"Percentage of Residents Who Use Public Transit at Least Weekly
+City A: 42%
+City B: 18%
+City C: 35%
+City D: 27%
+
+An urban planner notes that City A, which has the most extensive subway system of the four cities, also has the highest rate of weekly public transit use.",Which choice most effectively uses data from the table to support the planner's claim?,"In City B, only 18% of residents use public transit at least weekly.","In City C, 35% of residents use public transit at least weekly.",A higher percentage of residents use public transit weekly in City D than in City B.,"In City A, 42% of residents use public transit at least weekly, a higher percentage than in any of the other three cities.",D,"Step 1: The claim is specifically that City A has the highest rate of weekly transit use.
+
+Step 2: The table shows City A at 42%, above City C (35%), City D (27%), and City B (18%).
+
+Step 3: Choice D gives City A's value and compares it with all the others. Choice D is correct.","This is accurate but does not mention City A, the focus of the claim.",This is accurate but does not show that City A is the highest.,This comparison does not involve City A.,,true,false,Quantitative,SATLY Original • Reading & Writing QB
+RW-COE-004,reading-writing,information-and-ideas,command-of-evidence,medium,"Populations of a frog species in a mountain region have declined sharply over the past two decades. Some researchers claim that the decline is caused primarily by chytridiomycosis, a fungal disease, rather than by habitat loss.","Which finding, if true, would most directly weaken the researchers' claim?",Many of the frogs examined in the region carried the fungus that causes chytridiomycosis.,Frog populations declined just as sharply in parts of the region where the fungus was absent as in parts where it was present.,The fungus has been linked to amphibian declines on several continents.,The frogs' habitat in the region has remained largely unchanged during the period of decline.,B,"Step 1: If the fungus were the primary cause, declines should be worse where the fungus is present.
+
+Step 2: Choice B says declines were equally sharp where the fungus was absent, so something other than the fungus must be driving them.
+
+Step 3: This directly weakens the claim. Choice B is correct.",Finding the fungus in many frogs is consistent with the claim and would tend to support it.,,"Declines elsewhere linked to the fungus would, if anything, support the claim.","Unchanged habitat would rule out habitat loss, strengthening the claim.",true,false,Textual,SATLY Original • Reading & Writing QB
+RW-COE-005,reading-writing,information-and-ideas,command-of-evidence,medium,"Average Corn Yield (bushels per acre)
+Year 1: without cover crops 150; with cover crops 148
+Year 2: without cover crops 152; with cover crops 158
+Year 3: without cover crops 149; with cover crops 165
+
+Agricultural researchers planted cover crops, such as clover and rye, between corn seasons on some fields and left other fields bare. They concluded that the benefits of cover crops for corn yield grow over time.",Which choice most effectively uses data from the table to support the researchers' conclusion?,"In Year 1, fields with cover crops yielded slightly less corn than fields without them.",Fields without cover crops produced between 149 and 152 bushels per acre in every year.,"The yield advantage of fields with cover crops grew from Year 1 to Year 3, reaching 16 bushels per acre in Year 3.",Fields with cover crops had their highest yield in Year 2.,C,"Step 1: To show the benefit ""grows over time,"" compare the gap between the two kinds of fields each year.
+
+Step 2: The gap goes from 148 - 150 = -2 in Year 1, to 158 - 152 = +6 in Year 2, to 165 - 149 = +16 in Year 3.
+
+Step 3: Choice C describes this widening advantage. Choice C is correct.","This is accurate, but on its own it shows no benefit at all, let alone a growing one.",This describes only the fields without cover crops.,,"The cover-crop fields had their highest yield (165) in Year 3, not Year 2.",true,false,Quantitative,SATLY Original • Reading & Writing QB
+RW-COE-006,reading-writing,information-and-ideas,command-of-evidence,medium,"In Elena Varga's novel The Long Harvest, the character Arturo is portrayed as someone who values tradition even when it is inconvenient.",Which quotation from The Long Harvest most effectively illustrates the claim?,"""Though the new machines could finish the harvest in half the time, Arturo insisted on cutting the wheat by hand, as his father and grandfather had.""","""Arturo was always the first in the village to try a new recipe, and he delighted in surprising his neighbors.""","""Arturo rarely spoke at dinner, preferring to listen while his sisters argued about the weather.""","""After a poor season, Arturo sold the family's oldest plow to help pay for a tractor.""",A,"Step 1: The claim has two parts: Arturo values tradition, and he does so even when it is inconvenient.
+
+Step 2: In Choice A, he rejects faster machines to harvest by hand ""as his father and grandfather had.""
+
+Step 3: That shows tradition chosen over convenience. Choice A is correct.",,"Trying new recipes shows enthusiasm for novelty, not tradition.",His quietness at dinner is unrelated to valuing tradition.,Selling the old plow for a tractor suggests he favors modern convenience.,true,false,Textual,SATLY Original • Reading & Writing QB
+RW-COE-007,reading-writing,information-and-ideas,command-of-evidence,medium,"Primary Reason Students Visit the School Library
+Studying: 46%
+Borrowing books: 28%
+Using computers: 17%
+Attending events: 9%
+
+The school librarian argues that, given limited funds, the library should prioritize expanding its quiet study spaces over increasing its event programming.",Which choice most effectively uses data from the table to support the librarian's argument?,28% of students visit the library primarily to borrow books.,17% of students visit the library primarily to use computers.,More students visit the library primarily to borrow books than to use computers.,"46% of students visit the library primarily to study, whereas only 9% visit primarily to attend events.",D,"Step 1: The argument compares two priorities: study spaces vs. event programming.
+
+Step 2: Support would show that studying is a far more common reason to visit than events.
+
+Step 3: Choice D gives exactly this comparison (46% vs. 9%). Choice D is correct.",Borrowing books is not one of the two priorities being compared.,Using computers is not one of the two priorities being compared.,This comparison does not involve studying or events.,,true,false,Quantitative,SATLY Original • Reading & Writing QB
+RW-COE-008,reading-writing,information-and-ideas,command-of-evidence,hard,"Archaeologists studying a coastal settlement occupied for several thousand years found that, at a certain point, its inhabitants built low rock walls along the shoreline, creating terraces in the intertidal zone. Anthropologist Ruth Callahan hypothesizes that the inhabitants built these terraces to actively cultivate clams, rather than simply harvesting whatever wild clams were available.","Which finding, if true, would most directly support Callahan's hypothesis?","Clam shells were found in every layer of the settlement's refuse heaps, from the oldest to the most recent.","Clam shells from layers deposited after the walls were built are larger and more numerous than shells from earlier layers, and local ocean conditions remained stable throughout the period.",Inhabitants of neighboring settlements without rock walls also ate clams regularly.,Rock walls of similar construction were built elsewhere in the region for defense against raids.,B,"Step 1: Support would link the walls to improved clam production while ruling out other explanations.
+
+Step 2: Choice B shows clams became larger and more abundant after the walls were built, and stable ocean conditions rule out a natural cause.
+
+Step 3: This suggests the terraces boosted clam growth, consistent with cultivation. Choice B is correct.",Eating clams throughout the period does not show a change linked to the walls.,,Clam eating without walls elsewhere does not show the walls were used for cultivation.,"This suggests an alternative, defensive purpose for such walls and would weaken the hypothesis.",true,false,Textual,SATLY Original • Reading & Writing QB
+RW-COE-009,reading-writing,information-and-ideas,command-of-evidence,hard,"Bird Species Observed in Four Restored Wetlands
+Wetland 1: restored 3 years ago; 12 species
+Wetland 2: restored 9 years ago; 24 species
+Wetland 3: restored 16 years ago; 31 species
+Wetland 4: restored 25 years ago; 32 species
+
+Ecologists hypothesize that the number of bird species in a restored wetland increases with time since restoration, but only for about 15 years, after which the number levels off.",Which choice most effectively uses data from the table to support the hypothesis?,"Wetland 1, restored most recently, had the fewest bird species, 12.","Wetland 4, restored the longest ago, had the most bird species, 32.",The number of species rose by 19 between Wetland 1 (3 years) and Wetland 3 (16 years) but by only 1 between Wetland 3 and Wetland 4 (25 years).,Wetland 2 had twice as many bird species as Wetland 1.,C,"Step 1: The hypothesis has two parts: species increase for about 15 years, then level off.
+
+Step 2: From 3 to 16 years, species rose from 12 to 31 (an increase of 19); from 16 to 25 years, they rose only from 31 to 32 (an increase of 1).
+
+Step 3: Only Choice C addresses both the increase and the leveling off. Choice C is correct.",This shows an early low count but says nothing about leveling off.,This alone could suggest continuous growth; it does not show leveling off.,,"This shows early growth only, not the plateau after about 15 years.",true,false,Quantitative,SATLY Original • Reading & Writing QB
+RW-COE-010,reading-writing,information-and-ideas,command-of-evidence,hard,"A richly illustrated medieval manuscript of sermons has traditionally been described as the product of a single monastery workshop, copied by a small team of scribes over just a few years. Some historians, however, have begun to question this account.","Which finding, if true, would most directly weaken the traditional account of the manuscript?","Analysis of the parchment shows that it came from animals raised in two regions hundreds of miles apart, and the handwriting shifts between styles that were typically used several decades apart.",The ink used in the manuscript was common in many monasteries during the period.,The manuscript includes an illustration of the founder of the monastery traditionally credited with producing it.,Many other copies of the same sermons were produced during the period.,A,"Step 1: The traditional account claims one workshop and a short span of time.
+
+Step 2: Choice A suggests materials from two distant regions and handwriting styles separated by decades, which challenges both parts of the account.
+
+Step 3: This most directly weakens the traditional view. Choice A is correct.",,Common ink is consistent with production at any one monastery.,"An illustration of that monastery's founder would, if anything, support the traditional account.",Other copies of the sermons say nothing about where or when this manuscript was produced.,true,false,Textual,SATLY Original • Reading & Writing QB
+RW-INF-001,reading-writing,information-and-ideas,inferences,easy,"Plants need sunlight to carry out photosynthesis. In a dense rainforest, the tall canopy trees absorb most of the sunlight before it reaches the ground. It is therefore likely that plants growing on the forest floor ______",Which choice most logically completes the text?,receive more sunlight than the canopy trees do.,are adapted to carry out photosynthesis in low light.,do not carry out photosynthesis at all.,grow taller than the canopy trees.,B,"Step 1: Plants need sunlight, but little sunlight reaches the forest floor.
+
+Step 2: Plants that survive there must be able to make use of the small amount of light available.
+
+Step 3: Choice B is the logical conclusion. Choice B is correct.",The text says canopy trees absorb most of the sunlight first.,,The text states that plants need sunlight for photosynthesis; nothing suggests these plants skip it.,"They are on the forest floor, below the canopy.",true,false,,SATLY Original • Reading & Writing QB
+RW-INF-002,reading-writing,information-and-ideas,inferences,easy,"A bakery owner noticed that her bread sales rose sharply every Saturday. Checking her records, she found that a farmers market opens across the street every Saturday morning, drawing large crowds to the neighborhood. The owner concluded that ______",Which choice most logically completes the text?,customers prefer the bread sold at the farmers market to her own.,the bakery should close on Saturdays.,bread sales would rise even further if the farmers market closed.,the crowds drawn by the farmers market likely contribute to her Saturday increase in sales.,D,"Step 1: Sales rise on Saturdays, and Saturdays are when the market draws large crowds nearby.
+
+Step 2: The connection suggests that market visitors are also buying bread at the bakery.
+
+Step 3: Choice D is the logical conclusion. Choice D is correct.","Nothing suggests the market sells bread, and her sales go up rather than down.",Closing on her best sales day would be illogical.,"The evidence suggests the market helps her sales, so closing it would likely lower them.",,true,false,,SATLY Original • Reading & Writing QB
+RW-INF-003,reading-writing,information-and-ideas,inferences,easy,"Mercury is the planet closest to the Sun, and Venus is the second closest. Nevertheless, Venus, not Mercury, has the hottest surface of any planet in the solar system, because Venus's thick carbon dioxide atmosphere traps heat. This suggests that ______",Which choice most logically completes the text?,a planet's surface temperature depends on factors other than its distance from the Sun.,Mercury has a thicker atmosphere than Venus does.,Earth would be hotter if it were farther from the Sun.,distance from the Sun has no effect on a planet's temperature.,A,"Step 1: Venus is farther from the Sun than Mercury, yet it is hotter.
+
+Step 2: The text explains that Venus's atmosphere traps heat, so something besides distance matters.
+
+Step 3: Choice A is the logical conclusion. Choice A is correct.",,"The text credits Venus's thick atmosphere for its heat, which implies Mercury's atmosphere does not trap heat as well.",Nothing in the text supports this; it contradicts the general role of distance.,This goes too far; the text shows only that distance is not the sole factor.,true,false,,SATLY Original • Reading & Writing QB
+RW-INF-004,reading-writing,information-and-ideas,inferences,medium,"Archaeologists excavating an ancient village found dozens of stone blades made from obsidian, a volcanic glass. The nearest source of obsidian is a volcano more than 300 kilometers away, and there is no evidence that the villagers themselves traveled such distances. These findings suggest that ______",Which choice most logically completes the text?,the villagers made the blades from stone found near the village.,the volcano was much closer to the village in ancient times.,the villagers likely obtained obsidian through trade with other groups.,obsidian was common in the area surrounding the village.,C,"Step 1: The obsidian came from a source more than 300 kilometers away.
+
+Step 2: The villagers likely did not travel there themselves, so the obsidian must have reached them some other way.
+
+Step 3: Trade with other groups is the logical explanation. Choice C is correct.","The blades are made of obsidian, whose nearest source is far away.","Volcanoes do not move hundreds of kilometers, and nothing in the text suggests this.",,The text says the nearest source is more than 300 kilometers away.,true,false,,SATLY Original • Reading & Writing QB
+RW-INF-005,reading-writing,information-and-ideas,inferences,medium,"In a study, students who took lecture notes by hand performed better on conceptual questions than students who typed notes on laptops, even though the laptop users recorded more words. The researchers observed that laptop users tended to transcribe lectures nearly word for word, whereas students writing by hand, unable to keep up, summarized ideas in their own words. The researchers therefore suggest that ______",Which choice most logically completes the text?,the process of restating material in one's own words may help students understand it more deeply.,recording a larger number of words leads to better conceptual understanding.,laptops should be banned from all classrooms.,students who wrote by hand recorded more words than laptop users did.,A,"Step 1: Handwriters recorded fewer words but understood concepts better.
+
+Step 2: The key difference was that handwriters summarized ideas ""in their own words,"" while laptop users transcribed.
+
+Step 3: The logical inference is that rephrasing aids understanding. Choice A is correct.",,"Laptop users recorded more words but performed worse, so this contradicts the findings.",This policy recommendation goes far beyond what the study shows.,The text says laptop users recorded more words.,true,false,,SATLY Original • Reading & Writing QB
+RW-INF-006,reading-writing,information-and-ideas,inferences,medium,"Each fall, millions of monarch butterflies migrate thousands of kilometers to the same forests in central Mexico. The butterflies that make this journey are several generations removed from those that left Mexico the previous spring, so no individual monarch has ever made the trip before. Researchers therefore conclude that ______",Which choice most logically completes the text?,monarchs learn the route by following older butterflies that have made the trip before.,the migration route changes significantly from year to year.,most monarchs fail to reach the forests in Mexico.,the ability to navigate to the forests must be inherited rather than learned from experienced individuals.,D,"Step 1: No migrating monarch has made the trip before, so there are no experienced butterflies to learn from.
+
+Step 2: Yet they still find the same forests every year.
+
+Step 3: Their navigation ability must therefore be inherited. Choice D is correct.","The text states that no individual monarch has made the trip before, so there are no experienced guides.","They return to ""the same forests,"" which suggests the route is consistent.",The text does not discuss migration success rates.,,true,false,,SATLY Original • Reading & Writing QB
+RW-INF-007,reading-writing,information-and-ideas,inferences,medium,"A museum curator found that visitors spent an average of 27 seconds looking at each painting in a gallery. After benches were placed in front of six of the paintings, visitors spent an average of 1 minute 40 seconds at those six paintings, while the time spent at paintings without benches did not change. The curator concluded that ______",Which choice most logically completes the text?,visitors judged the six paintings with benches to be the most artistically significant in the gallery.,providing seating likely encouraged visitors to spend more time looking at paintings.,adding benches reduced the total number of people who visited the gallery.,the paintings without benches were less valuable than those with benches.,B,"Step 1: Viewing time rose sharply only at paintings that received benches; it did not change elsewhere.
+
+Step 2: The only difference between the two groups of paintings was the presence of benches.
+
+Step 3: The logical conclusion is that seating increased viewing time. Choice B is correct.",The text gives no information about visitors' artistic judgments; the change followed the benches.,,The text does not mention the total number of visitors.,The text says nothing about the paintings' value.,true,false,,SATLY Original • Reading & Writing QB
+RW-INF-008,reading-writing,information-and-ideas,inferences,hard,"Lichens are composite organisms made up of a fungus and a photosynthetic partner, usually an alga. For more than a century, biologists described each lichen as a partnership of exactly two species. In 2016, however, researchers studying two lichens long thought to be distinct species found that both contained the same fungus and the same alga. The lichen that looked different also contained a previously overlooked yeast, whose abundance corresponded to the two lichens' differing traits. This finding suggests that ______",Which choice most logically completes the text?,every lichen species consists of exactly three partner organisms.,the alga is solely responsible for a lichen's appearance.,the traditional two-partner model may overlook organisms that contribute to a lichen's characteristics.,the two lichens studied are actually a single species with no meaningful differences.,C,"Step 1: The traditional view held that each lichen is exactly two species.
+
+Step 2: The 2016 study found a third organism, a yeast, that corresponded with the lichens' differing traits.
+
+Step 3: This suggests the two-partner model can miss organisms that shape lichens. Choice C is correct.",This overgeneralizes from a study of two lichens to every lichen species.,"Both lichens had the same alga, so the alga cannot explain their differences.",,"The lichens had different traits linked to the yeast, so they do differ meaningfully.",true,false,,SATLY Original • Reading & Writing QB
+RW-INF-009,reading-writing,information-and-ideas,inferences,hard,"Ancient Roman marine structures, such as harbor walls, have survived for roughly two thousand years in seawater, while many modern concrete structures exposed to seawater deteriorate within decades. Researchers found that seawater seeping through Roman concrete reacts with the volcanic ash in the mix, slowly growing interlocking mineral crystals that strengthen the material. Modern concrete, by contrast, is designed to be chemically inert once it hardens. These findings imply that ______",Which choice most logically completes the text?,"a material's ability to react chemically with its environment can, in some cases, contribute to its durability.",modern concrete contains no volcanic ash of any kind.,Roman engineers fully understood the chemical reactions that strengthened their concrete.,seawater weakens every type of concrete over time.,A,"Step 1: Roman concrete reacts with seawater and gets stronger; modern concrete is designed to be inert and often deteriorates.
+
+Step 2: So, in this case, the capacity to react with the environment was an advantage.
+
+Step 3: Choice A states this implication. Choice A is correct.",,"The text says modern concrete is designed to be inert, not that it lacks all volcanic ash.","The text describes the chemistry discovered by modern researchers, not what Roman engineers understood.","Roman concrete is strengthened by seawater, so this is contradicted.",true,false,,SATLY Original • Reading & Writing QB
+RW-INF-010,reading-writing,information-and-ideas,inferences,hard,"Medieval European world maps known as mappae mundi often placed Jerusalem at the center and included biblical scenes and legendary creatures alongside real cities and rivers. Modern viewers sometimes dismiss these maps as simply inaccurate. Historians note, however, that the mapmakers had access to more precise geographic information, such as written itineraries used by travelers, which they chose not to incorporate. This suggests that ______",Which choice most logically completes the text?,the mapmakers were unaware of travelers' itineraries.,the primary goal of the mapmakers was likely not precise navigation but the presentation of a religious and historical worldview.,medieval travelers relied on mappae mundi to plan their journeys.,Jerusalem was the largest city in the medieval world.,B,"Step 1: The maps featured Jerusalem at the center along with biblical scenes and legendary creatures.
+
+Step 2: The mapmakers had more precise information but ""chose not to incorporate"" it, so accuracy was not their main aim.
+
+Step 3: The maps were likely meant to present a worldview rather than to guide travel. Choice B is correct.",The text says the mapmakers had access to the itineraries and chose not to use them.,,"Travelers used itineraries, which suggests the maps were not their navigation tools.",Jerusalem's central placement reflects its religious importance; the text says nothing about its size.,true,false,,SATLY Original • Reading & Writing QB
+RW-BND-001,reading-writing,standard-english-conventions,boundaries,easy,The Atacama Desert in northern Chile is one of the driest places on Earth ______ some areas of the desert receive less than one millimeter of rain per year.,Which choice completes the text so that it conforms to the conventions of Standard English?,"Earth, some",Earth; some,Earth some,"Earth, and, some",B,"Step 1: ""The Atacama Desert . . . is one of the driest places on Earth"" is an independent clause, and so is ""some areas of the desert receive less than one millimeter of rain per year.""
+
+Step 2: Two independent clauses can be joined with a semicolon.
+
+Step 3: Choice B uses a semicolon correctly. Choice B is correct.",A comma alone between two independent clauses creates a comma splice.,,"With no punctuation, the two independent clauses form a run-on sentence.","The comma after ""and"" is unnecessary and incorrect.",true,false,Linking clauses,SATLY Original • Reading & Writing QB
+RW-BND-002,reading-writing,standard-english-conventions,boundaries,easy,"Mexican painter Frida Kahlo created about 55 self-portraits ______ many of them explore themes of identity, physical pain, and Mexican culture.",Which choice completes the text so that it conforms to the conventions of Standard English?,"self-portraits, many",self-portraits many,"self-portraits, many,",self-portraits. Many,D,"Step 1: Both ""Mexican painter Frida Kahlo created about 55 self-portraits"" and ""many of them explore themes . . ."" are independent clauses.
+
+Step 2: A period correctly separates them into two sentences.
+
+Step 3: Choice D is correct.",This creates a comma splice.,This creates a run-on sentence.,"This creates a comma splice and adds an incorrect comma before ""of them.""",,true,false,Linking clauses,SATLY Original • Reading & Writing QB
+RW-BND-003,reading-writing,standard-english-conventions,boundaries,easy,"The novel's narrator, a retired sea captain named Elias Brand ______ recounts his voyages with a mixture of pride and regret.",Which choice completes the text so that it conforms to the conventions of Standard English?,"Brand,",Brand;,Brand:,Brand,A,"Step 1: The phrase ""a retired sea captain named Elias Brand"" is a supplementary description of ""The novel's narrator.""
+
+Step 2: It opens with a comma after ""narrator,"" so it must close with a matching comma.
+
+Step 3: Choice A is correct.",,"A semicolon cannot separate a subject from its verb (""narrator . . . recounts"").",A colon cannot separate a subject from its verb.,"The supplementary phrase must be closed with a comma to match the comma after ""narrator.""",true,false,Supplements,SATLY Original • Reading & Writing QB
+RW-BND-004,reading-writing,standard-english-conventions,boundaries,medium,Marine biologist Sylvia Earle has spent her career advocating for one central cause ______ the protection of the world's oceans.,Which choice completes the text so that it conforms to the conventions of Standard English?,cause; the,"cause, and the",cause: the,cause the,C,"Step 1: The first part of the sentence is an independent clause that sets up ""one central cause.""
+
+Step 2: What follows (""the protection of the world's oceans"") identifies that cause but is not an independent clause.
+
+Step 3: A colon correctly introduces an explanation after an independent clause. Choice C is correct.","A semicolon must join two independent clauses; ""the protection of the world's oceans"" is not one.","""And"" incorrectly suggests a second, separate item rather than identifying the cause.",,"Without punctuation, the sentence runs ""cause the protection"" together confusingly.",true,false,Colons,SATLY Original • Reading & Writing QB
+RW-BND-005,reading-writing,standard-english-conventions,boundaries,medium,The James Webb Space Telescope—launched in December 2021 ______ observes the universe primarily in infrared light.,Which choice completes the text so that it conforms to the conventions of Standard English?,"2021,",2021—,2021;,2021,B,"Step 1: The phrase ""launched in December 2021"" interrupts the subject (""The James Webb Space Telescope"") and verb (""observes"").
+
+Step 2: It opens with a dash, so it must close with a matching dash.
+
+Step 3: Choice B is correct.","A supplement that begins with a dash must end with a dash, not a comma.",,A semicolon cannot separate a subject from its verb.,The supplement must be closed with a matching dash.,true,false,Supplements,SATLY Original • Reading & Writing QB
+RW-BND-006,reading-writing,standard-english-conventions,boundaries,medium,"Many early films were silent ______ however, theaters often hired live musicians to accompany the images on screen.",Which choice completes the text so that it conforms to the conventions of Standard English?,"silent; however,","silent, however,","silent however,",silent; however,A,"Step 1: ""Many early films were silent"" and ""theaters often hired live musicians . . ."" are independent clauses.
+
+Step 2: When ""however"" joins two independent clauses, it needs a semicolon before it and a comma after it.
+
+Step 3: Choice A is correct.",,"Commas alone around ""however"" create a comma splice.",This creates a run-on sentence.,"""However"" needs a comma after it when it begins the second clause.",true,false,Linking clauses,SATLY Original • Reading & Writing QB
+RW-BND-007,reading-writing,standard-english-conventions,boundaries,medium,"The poet ______ Langston Hughes was a central figure of the Harlem Renaissance, the flowering of African American art and literature in the 1920s.",Which choice completes the text so that it conforms to the conventions of Standard English?,"poet, Langston Hughes,","poet, Langston Hughes",poet: Langston Hughes,poet Langston Hughes,D,"Step 1: There are many poets, so the name ""Langston Hughes"" is essential to identifying which poet the sentence means.
+
+Step 2: Essential (restrictive) information is not set off with punctuation.
+
+Step 3: Choice D is correct.","Commas would mark the name as nonessential, but it is needed to identify which poet is meant.",This adds an unnecessary comma and also separates the subject from its verb.,"A colon cannot be used between ""The poet"" and the name here.",,true,false,Supplements,SATLY Original • Reading & Writing QB
+RW-BND-008,reading-writing,standard-english-conventions,boundaries,hard,"In 1903, Maggie Lena Walker founded the St. Luke Penny Savings Bank in Richmond, Virginia ______ she became the first African American woman to charter a bank in the United States.",Which choice completes the text so that it conforms to the conventions of Standard English?,"Virginia, she",Virginia she,"Virginia; in doing so, she","Virginia, in doing so, she",C,"Step 1: Both ""Maggie Lena Walker founded . . . Virginia"" and ""she became the first . . ."" are independent clauses.
+
+Step 2: A semicolon can join them, and ""in doing so"" is a transitional phrase set off by a comma at the start of the second clause.
+
+Step 3: Choice C is correct.",A comma alone between two independent clauses creates a comma splice.,This creates a run-on sentence.,,"Commas around ""in doing so"" still leave a comma splice between the two independent clauses.",true,false,Linking clauses,SATLY Original • Reading & Writing QB
+RW-BND-009,reading-writing,standard-english-conventions,boundaries,hard,"The conference featured urban planners from three coastal cities: Lagos, Nigeria ______ Lima, Peru; and Hanoi, Vietnam.",Which choice completes the text so that it conforms to the conventions of Standard English?,"Nigeria,",Nigeria;,Nigeria:,Nigeria,B,"Step 1: The list items (""Lagos, Nigeria,"" ""Lima, Peru,"" and ""Hanoi, Vietnam"") already contain commas.
+
+Step 2: When list items contain internal commas, semicolons separate the items, as the text already does after ""Peru.""
+
+Step 3: Choice B is correct.","A comma would make it unclear where one item ends and the next begins; the list already uses a semicolon after ""Peru.""",,"A colon is used to introduce a list, not to separate its items.",Some punctuation is needed to separate the first and second items.,true,false,Items in a series,SATLY Original • Reading & Writing QB
+RW-BND-010,reading-writing,standard-english-conventions,boundaries,hard,Although the ancient city of Petra in present-day Jordan is famous for its tombs and temples carved directly into rose-colored sandstone cliffs ______ archaeologists estimate that only a small fraction of the site has been excavated.,Which choice completes the text so that it conforms to the conventions of Standard English?,"cliffs, archaeologists",cliffs; archaeologists,cliffs. Archaeologists,cliffs: archaeologists,A,"Step 1: The sentence begins with a long dependent clause (""Although . . . cliffs"") followed by an independent clause (""archaeologists estimate . . ."").
+
+Step 2: An introductory dependent clause is joined to the main clause with a comma.
+
+Step 3: Choice A is correct.",,"A semicolon must join two independent clauses, but the ""Although"" clause is dependent.","A period would leave ""Although . . . cliffs"" as a sentence fragment.","A colon must follow an independent clause; the ""Although"" clause is dependent.",true,false,Linking clauses,SATLY Original • Reading & Writing QB
+RW-FSS-001,reading-writing,standard-english-conventions,form-structure-and-sense,easy,The collection of rare manuscripts housed in the university's library ______ several letters written by the eighteenth-century poet Phillis Wheatley.,Which choice completes the text so that it conforms to the conventions of Standard English?,include,are including,includes,have included,C,"Step 1: The subject of the sentence is ""collection,"" which is singular; ""of rare manuscripts"" is a prepositional phrase.
+
+Step 2: A singular subject needs a singular verb.
+
+Step 3: ""Includes"" is singular. Choice C is correct.","""Include"" is plural; it incorrectly agrees with ""manuscripts"" rather than ""collection.""","""Are including"" is plural.",,"""Have included"" is plural.",true,false,Subject-verb agreement,SATLY Original • Reading & Writing QB
+RW-FSS-002,reading-writing,standard-english-conventions,form-structure-and-sense,easy,"Last summer, the city council ______ a plan to plant 10,000 trees along major roads by 2030.",Which choice completes the text so that it conforms to the conventions of Standard English?,approved,approves,will approve,is approving,A,"Step 1: ""Last summer"" indicates that the action happened in the past.
+
+Step 2: The simple past tense is needed.
+
+Step 3: ""Approved"" is the past tense. Choice A is correct.",,"The present tense does not match ""Last summer.""","The future tense does not match ""Last summer.""","The present progressive does not match ""Last summer.""",true,false,Verb tense,SATLY Original • Reading & Writing QB
+RW-FSS-003,reading-writing,standard-english-conventions,form-structure-and-sense,easy,The tiny frogs of the genus Brachycephalus are among the smallest vertebrates on Earth; some of ______ measure less than one centimeter long.,Which choice completes the text so that it conforms to the conventions of Standard English?,it,its,it's,them,D,"Step 1: The pronoun refers to ""frogs,"" which is plural.
+
+Step 2: After the preposition ""of,"" an object pronoun is needed.
+
+Step 3: ""Them"" is plural and an object pronoun. Choice D is correct.","""It"" is singular, but ""frogs"" is plural.","""Its"" is a singular possessive.","""It's"" means ""it is.""",,true,false,Pronoun-antecedent agreement,SATLY Original • Reading & Writing QB
+RW-FSS-004,reading-writing,standard-english-conventions,form-structure-and-sense,medium,"Barn swallows often return to the same breeding site each spring. The ______ nests, built from mud and lined with feathers, can be reused for several years.",Which choice completes the text so that it conforms to the conventions of Standard English?,bird's,birds',birds,birds's,B,"Step 1: The nests belong to the barn swallows, so a possessive is needed.
+
+Step 2: The preceding sentence refers to many swallows, so the possessive must be plural.
+
+Step 3: A plural noun ending in s takes only an apostrophe: ""birds'."" Choice B is correct.","""Bird's"" is singular possessive, but the text refers to many swallows.",,"""Birds"" is plural but not possessive.","""Birds's"" is not a standard plural possessive form.",true,false,Possessives,SATLY Original • Reading & Writing QB
+RW-FSS-005,reading-writing,standard-english-conventions,form-structure-and-sense,medium,"Having studied the migration patterns of humpback whales for more than a decade, ______",Which choice completes the text so that it conforms to the conventions of Standard English?,marine biologist Nadia Osei identified a previously unknown feeding ground in the South Atlantic.,a previously unknown feeding ground in the South Atlantic was identified by marine biologist Nadia Osei.,marine biologist Nadia Osei's research identified a previously unknown feeding ground in the South Atlantic.,the identification of a previously unknown feeding ground in the South Atlantic was made by marine biologist Nadia Osei.,A,"Step 1: The introductory phrase ""Having studied . . . for more than a decade"" describes a person.
+
+Step 2: The noun immediately after the comma must be the person who did the studying.
+
+Step 3: Only Choice A places ""marine biologist Nadia Osei"" right after the modifier. Choice A is correct.",,This suggests the feeding ground studied whale migration.,"This suggests that Osei's research, not Osei, did the studying.","This suggests ""the identification"" did the studying.",true,false,Modifiers,SATLY Original • Reading & Writing QB
+RW-FSS-006,reading-writing,standard-english-conventions,form-structure-and-sense,medium,"The results of the survey, which was conducted among more than 2,000 residents across four counties, ______ that most people support expanding the regional bus network.",Which choice completes the text so that it conforms to the conventions of Standard English?,suggests,has suggested,was suggesting,suggest,D,"Step 1: The subject is ""results,"" which is plural; the clause between the commas describes ""survey.""
+
+Step 2: A plural subject requires a plural verb.
+
+Step 3: ""Suggest"" is plural. Choice D is correct.","""Suggests"" is singular and incorrectly agrees with ""survey.""","""Has suggested"" is singular.","""Was suggesting"" is singular.",,true,false,Subject-verb agreement,SATLY Original • Reading & Writing QB
+RW-FSS-007,reading-writing,standard-english-conventions,form-structure-and-sense,medium,"The Rosetta Stone, discovered in 1799 by French soldiers in Egypt, ______ the same decree in three scripts: hieroglyphic, Demotic, and ancient Greek.",Which choice completes the text so that it conforms to the conventions of Standard English?,recording,to record,records,having recorded,C,"Step 1: The subject ""The Rosetta Stone"" needs a main verb; ""discovered in 1799 . . ."" is a supplementary phrase.
+
+Step 2: Only a finite (conjugated) verb can serve as the main verb of a sentence.
+
+Step 3: ""Records"" is a finite verb. Choice C is correct.","""Recording"" is a nonfinite verb form; it leaves the sentence without a main verb.","""To record"" is an infinitive, which cannot serve as the main verb.",,"""Having recorded"" is a participle and leaves the sentence without a main verb.",true,false,Finite and nonfinite verbs,SATLY Original • Reading & Writing QB
+RW-FSS-008,reading-writing,standard-english-conventions,form-structure-and-sense,hard,"Construction of the Panama Canal was an enormous undertaking. By the time the canal opened in 1914, workers ______ well over 200 million cubic yards of earth and rock.",Which choice completes the text so that it conforms to the conventions of Standard English?,excavate,had excavated,will have excavated,are excavating,B,"Step 1: ""By the time the canal opened in 1914"" refers to a point in the past.
+
+Step 2: The excavation was completed before that past point, which requires the past perfect tense.
+
+Step 3: ""Had excavated"" is the past perfect. Choice B is correct.",The present tense does not fit an event completed before 1914.,,"The future perfect describes an action completed before a future point, not a past one.",The present progressive does not fit a completed past action.,true,false,Verb tense,SATLY Original • Reading & Writing QB
+RW-FSS-009,reading-writing,standard-english-conventions,form-structure-and-sense,hard,"Among the most striking features of the ancient city of Great Zimbabwe ______ the Great Enclosure, a massive stone structure built without mortar.",Which choice completes the text so that it conforms to the conventions of Standard English?,is,are,were,have been,A,"Step 1: This sentence is inverted: the subject comes after the verb. The subject is ""the Great Enclosure,"" which is singular.
+
+Step 2: ""Features"" is part of the prepositional phrase ""Among the most striking features . . ."" and is not the subject.
+
+Step 3: ""Is"" is singular. Choice A is correct.",,"""Are"" is plural; it incorrectly agrees with ""features.""","""Were"" is plural.","""Have been"" is plural.",true,false,Subject-verb agreement,SATLY Original • Reading & Writing QB
+RW-FSS-010,reading-writing,standard-english-conventions,form-structure-and-sense,hard,"When the experiment produced data that contradicted every prediction, neither the lead researchers nor the lab's director ______ able to explain the unexpected results at first.",Which choice completes the text so that it conforms to the conventions of Standard English?,were,are,have been,was,D,"Step 1: With ""neither . . . nor,"" the verb agrees with the subject closer to it.
+
+Step 2: The closer subject is ""the lab's director,"" which is singular, and the sentence describes the past.
+
+Step 3: ""Was"" is singular and past tense. Choice D is correct.","""Were"" agrees with ""researchers,"" but the verb must agree with the nearer subject, ""director.""","""Are"" is plural and present tense.","""Have been"" is plural.",,true,false,Subject-verb agreement,SATLY Original • Reading & Writing QB
