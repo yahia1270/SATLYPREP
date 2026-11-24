@@ -1,0 +1,380 @@
+import type { NextFunction, Request, Response } from 'express';
+import { getClientIp } from './rateLimit.ts';
+import { createAuditedRateLimiter, logSecurityEvent } from '../helpers/securityAudit.ts';
+
+const DANGEROUS_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+const WAF_QUERY_PATTERNS: Array<{ name: string; regex: RegExp }> = [
+  { name: 'path_traversal', regex: /(\.\.[/\\]|%2e%2e[%2f%5c])/i },
+  { name: 'xss_script_tag', regex: /<\s*script\b|javascript\s*:/i },
+  {
+    name: 'sqli_probe',
+    regex: /(\bunion\s+(?:all\s+)?select\b|\b(?:sleep|benchmark|pg_sleep)\s*\(|\binformation_schema\b|;\s*(?:drop|alter|truncate)\s+table\b)/i,
+  },
+];
+
+export function isHttpsRequest(req: Request): boolean {
+  if (req.secure) return true;
+  const protoHeader = String(req.headers['x-forwarded-proto'] || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (protoHeader === 'https') return true;
+  const sslHeader = String(req.headers['x-forwarded-ssl'] || '')
+    .trim()
+    .toLowerCase();
+  return sslHeader === 'on';
+}
+
+function isLocalHostname(host: string): boolean {
+  const clean = host.split(':')[0].trim().toLowerCase();
+  return clean === 'localhost' || clean === '127.0.0.1' || clean === '0.0.0.0' || clean === '::1';
+}
+
+export function enforceHttpsInProduction(req: Request, res: Response, next: NextFunction) {
+  if (process.env.NODE_ENV !== 'production') return next();
+  if (process.env.FORCE_HTTPS === 'false') return next();
+  if (req.path === '/api/health') return next();
+
+  const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim();
+  if (!rawHost || isLocalHostname(rawHost)) return next();
+  if (isHttpsRequest(req)) return next();
+
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    return res.redirect(301, `https://${rawHost}${req.originalUrl}`);
+  }
+  return res.status(426).json({
+    error: 'HTTPS is required for API requests.',
+    code: 'HTTPS_REQUIRED',
+  });
+}
+
+export function securityHeadersMiddleware(req: Request, res: Response, next: NextFunction) {
+  let paymobOrigin = 'https://accept.paymob.com';
+  const configuredPaymobBase = process.env.PAYMOB_BASE_URL?.trim();
+  if (configuredPaymobBase) {
+    try {
+      paymobOrigin = new URL(configuredPaymobBase).origin;
+    } catch {
+      // Keep default Paymob origin
+    }
+  }
+  const paymobOrigins = Array.from(
+    new Set([
+      paymobOrigin,
+      'https://accept.paymob.com',
+      'https://ksa.paymob.com',
+      'https://uae.paymob.com',
+      'https://oman.paymob.com',
+    ])
+  );
+  const paymobJoin = paymobOrigins.join(' ');
+  const paymobPerm = paymobOrigins.map((o) => `"${o}"`).join(' ');
+
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader(
+    'Permissions-Policy',
+    `camera=(), microphone=(), geolocation=(), payment=(self ${paymobPerm})`
+  );
+  res.setHeader('X-DNS-Prefetch-Control', 'off');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+
+  // Keep HSTS strictly on HTTPS responses so local HTTP dev is unaffected
+  if (isHttpsRequest(req)) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+
+  // Baseline CSP that blocks dangerous <object>/<base> vectors while preserving iframe previews,
+  // Vite dev HMR/inline scripts, Google/Firebase auth popups, Desmos, and Paymob Checkout.
+  res.setHeader(
+    'Content-Security-Policy',
+    [
+      "object-src 'none'",
+      "base-uri 'self'",
+      `form-action 'self' ${paymobJoin}`,
+      `frame-src 'self' ${paymobJoin} https://*.firebaseapp.com https://accounts.google.com`,
+    ].join('; ')
+  );
+
+  next();
+}
+
+function getAllowedCorsOrigins(req: Request): Set<string> {
+  const allowed = new Set<string>();
+
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim();
+  if (host) {
+    allowed.add(`https://${host}`);
+    allowed.add(`http://${host}`);
+  }
+
+  const appUrl = process.env.APP_URL?.trim();
+  if (appUrl) {
+    try {
+      allowed.add(new URL(appUrl).origin);
+    } catch {
+      // Ignore malformed APP_URL
+    }
+  }
+
+  const extra = process.env.CORS_ALLOWED_ORIGIN?.trim();
+  if (extra) {
+    for (const part of extra.split(',')) {
+      const trimmed = part.trim();
+      if (!trimmed || trimmed === '*') continue;
+      try {
+        allowed.add(new URL(trimmed).origin);
+      } catch {
+        // Ignore invalid origin entry
+      }
+    }
+  }
+
+  return allowed;
+}
+
+export function corsPolicyMiddleware(req: Request, res: Response, next: NextFunction) {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  if (!origin) return next();
+
+  const allowedOrigins = getAllowedCorsOrigins(req);
+  const isAllowed = allowedOrigins.has(origin);
+
+  if (isAllowed) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Authorization, X-Requested-With'
+    );
+  }
+
+  if (req.method === 'OPTIONS') {
+    if (!isAllowed) {
+      return res.status(403).json({ error: 'Cross-origin request blocked by CORS policy.' });
+    }
+    return res.status(204).end();
+  }
+
+  next();
+}
+
+function hasDangerousKeyOrNullByte(value: unknown, depth = 0): string | null {
+  if (depth > 10 || value === null || value === undefined) return null;
+
+  if (typeof value === 'string') {
+    if (value.includes('\0')) return 'null_byte';
+    return null;
+  }
+
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length && i < 200; i += 1) {
+      const found = hasDangerousKeyOrNullByte(value[i], depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  if (typeof value === 'object') {
+    const keys = Object.getOwnPropertyNames(value);
+    for (const key of keys) {
+      if (DANGEROUS_PROTO_KEYS.has(key)) {
+        return `prototype_pollution:${key}`;
+      }
+      const nested = (value as Record<string, unknown>)[key];
+      const found = hasDangerousKeyOrNullByte(nested, depth + 1);
+      if (found) return found;
+    }
+  }
+
+  return null;
+}
+
+function findWafQueryMatch(value: unknown, depth = 0): string | null {
+  if (depth > 5 || value === null || value === undefined) return null;
+  if (typeof value === 'string') {
+    if (value.includes('\0')) return 'null_byte';
+    for (const pat of WAF_QUERY_PATTERNS) {
+      if (pat.regex.test(value)) return pat.name;
+    }
+    return null;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value.slice(0, 50)) {
+      const hit = findWafQueryMatch(item, depth + 1);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (typeof value === 'object') {
+    for (const key of Object.getOwnPropertyNames(value)) {
+      if (DANGEROUS_PROTO_KEYS.has(key)) return `prototype_pollution:${key}`;
+      const hit = findWafQueryMatch((value as Record<string, unknown>)[key], depth + 1);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+export function wafGuardMiddleware(req: Request, res: Response, next: NextFunction) {
+  const rawUrl = req.originalUrl || req.url || '';
+  if (rawUrl.length > 4096) {
+    void logSecurityEvent({
+      eventType: 'WAF_BLOCKED_REQUEST',
+      severity: 'warning',
+      req,
+      endpoint: req.path,
+      details: { reason: 'oversized_url', length: rawUrl.length },
+    });
+    return res.status(414).json({ error: 'Request URI too long.' });
+  }
+
+  if (rawUrl.includes('\0') || rawUrl.toLowerCase().includes('%00')) {
+    void logSecurityEvent({
+      eventType: 'WAF_BLOCKED_REQUEST',
+      severity: 'alert',
+      req,
+      endpoint: req.path,
+      details: { reason: 'null_byte_in_url' },
+    });
+    return res.status(400).json({ error: 'Malformed request path.' });
+  }
+
+  // Inspect decoded path + query parameters for traversal, script injection, and SQLi probes
+  let decodedPath = req.path;
+  try {
+    decodedPath = decodeURIComponent(req.path);
+  } catch {
+    decodedPath = req.path;
+  }
+  const pathHit = findWafQueryMatch(decodedPath);
+  if (pathHit) {
+    void logSecurityEvent({
+      eventType: 'WAF_BLOCKED_REQUEST',
+      severity: 'alert',
+      req,
+      endpoint: req.path,
+      details: { reason: pathHit, target: 'path', ip: getClientIp(req) },
+    });
+    return res.status(403).json({
+      error: 'Request blocked by application security firewall.',
+      code: 'WAF_BLOCKED',
+    });
+  }
+
+  const queryHit = findWafQueryMatch(req.query);
+  if (queryHit) {
+    void logSecurityEvent({
+      eventType: 'WAF_BLOCKED_REQUEST',
+      severity: 'alert',
+      req,
+      endpoint: req.path,
+      details: { reason: queryHit, target: 'query', ip: getClientIp(req) },
+    });
+    return res.status(403).json({
+      error: 'Request blocked by application security firewall.',
+      code: 'WAF_BLOCKED',
+    });
+  }
+
+  // Inspect JSON bodies for prototype-pollution keys and null bytes
+  if (req.body && typeof req.body === 'object') {
+    const bodyViolation = hasDangerousKeyOrNullByte(req.body);
+    if (bodyViolation) {
+      void logSecurityEvent({
+        eventType: 'WAF_BLOCKED_REQUEST',
+        severity: 'alert',
+        req,
+        endpoint: req.path,
+        details: { reason: bodyViolation, target: 'body', ip: getClientIp(req) },
+      });
+      return res.status(400).json({
+        error: 'Request payload contains disallowed property keys or invalid bytes.',
+        code: 'WAF_BLOCKED',
+      });
+    }
+  }
+
+  next();
+}
+
+export const globalApiDdosLimiter = createAuditedRateLimiter({
+  bucket: 'global-api-ddos',
+  windowMs: 60 * 1000,
+  maxAttempts: 240,
+  message: 'Too many requests detected from your connection. Please slow down and try again shortly.',
+});
+
+export function apiErrorHandler(
+  err: unknown,
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  if (res.headersSent) {
+    return next(err);
+  }
+
+  const errObj = err as { type?: string; status?: number; message?: string };
+  if (errObj?.type === 'entity.parse.failed' || (err instanceof SyntaxError && errObj?.status === 400)) {
+    return res.status(400).json({ error: 'Malformed JSON request payload.' });
+  }
+
+  if (errObj?.type === 'entity.too.large' || errObj?.status === 413) {
+    return res.status(413).json({ error: 'Request payload exceeds maximum allowed size.' });
+  }
+
+  const message = err instanceof Error ? err.message : 'Unexpected server error';
+  console.error(`[API_ERROR] ${req.method} ${req.originalUrl}:`, err);
+
+  void logSecurityEvent({
+    eventType: 'SERVER_ERROR',
+    severity: 'alert',
+    req,
+    endpoint: req.originalUrl || req.path,
+    details: {
+      method: req.method,
+      message: message.slice(0, 300),
+    },
+  });
+
+  return res.status(500).json({
+    error: 'An unexpected internal server error occurred. Our team has been notified.',
+  });
+}
+
+let processMonitoringRegistered = false;
+
+export function registerProcessErrorMonitoring() {
+  if (processMonitoringRegistered) return;
+  processMonitoringRegistered = true;
+
+  process.on('unhandledRejection', (reason) => {
+    const msg = reason instanceof Error ? reason.message : String(reason);
+    console.error('[PROCESS_UNHANDLED_REJECTION]', reason);
+    void logSecurityEvent({
+      eventType: 'SERVER_UNHANDLED_REJECTION',
+      severity: 'alert',
+      endpoint: 'process/unhandledRejection',
+      details: { message: msg.slice(0, 300) },
+    });
+  });
+
+  process.on('uncaughtExceptionMonitor', (error) => {
+    console.error('[PROCESS_UNCAUGHT_EXCEPTION]', error);
+    void logSecurityEvent({
+      eventType: 'SERVER_UNCAUGHT_EXCEPTION',
+      severity: 'alert',
+      endpoint: 'process/uncaughtException',
+      details: { message: (error?.message || 'Unknown error').slice(0, 300) },
+    });
+  });
+}

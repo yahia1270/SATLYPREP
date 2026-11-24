@@ -1,0 +1,990 @@
+import { Router } from 'express';
+import { and, asc, count, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { db } from '../../db/index.ts';
+import {
+  payments,
+  rushSettings,
+  studyPlans,
+  subscriptions,
+  surveyQuestions,
+  surveyResponses,
+  surveys,
+  users,
+} from '../../db/schema.ts';
+import { ensureSeeded } from '../../db/seed.ts';
+import { adminAuth } from '../../lib/firebase-admin.ts';
+import {
+  getApprovedExamDatePlans,
+  getDurationPlans,
+  getRecurringPlans,
+  getStartingPriceEgp,
+  resolveSubscriptionPlan,
+} from '../../lib/subscriptionPlans.ts';
+import { getUsernameCooldownStatus, validateDisplayName } from '../../lib/usernameValidation.ts';
+import {
+  AuthRequest,
+  requireAuth,
+  requireAuthAllowUnverified,
+} from '../../middleware/auth.ts';
+import { clearSessionCookie } from '../helpers/sessions.ts';
+import { sanitizeAccountUser } from './auth.ts';
+import {
+  computeSubscriptionEntitlement,
+  getEffectiveSubscription,
+  getRecommendedPractice,
+  getUserDailyUsage,
+  getUserFullAnalytics,
+} from '../helpers/analytics.ts';
+import {
+  cancelSubscriptionForUser,
+  createPaymentCheckoutForUser,
+  getConfiguredMonthlyPriceEgp,
+} from '../helpers/billingService.ts';
+import { evaluateDiscountCodeForPlan } from '../helpers/discounts.ts';
+import { isAdminUser } from '../helpers/dbPermissions.ts';
+import { createAuditedRateLimiter } from '../helpers/securityAudit.ts';
+import { createRateLimiter } from '../middleware/rateLimit.ts';
+import {
+  isPaymobConfigured,
+  isPaymobRecurringConfigured,
+  processPaymobWebhook,
+  recordSubscriptionHistoryEntry,
+} from '../services/paymob.ts';
+import referralsRouter from './referrals.ts';
+
+const router = Router();
+router.use('/referrals', referralsRouter);
+
+const TRIAL_DURATION_MS = 3 * 24 * 60 * 60 * 1000;
+
+const checkoutLimiter = createAuditedRateLimiter({
+  bucket: 'billing:checkout',
+  windowMs: 5 * 60_000,
+  maxAttempts: 15,
+  message: 'Too many checkout attempts. Please wait a few minutes before trying again.',
+});
+
+const billingActionLimiter = createAuditedRateLimiter({
+  bucket: 'billing:action',
+  windowMs: 60_000,
+  maxAttempts: 30,
+});
+
+const paymobWebhookLimiter = createRateLimiter({
+  bucket: 'billing:paymob-webhook',
+  windowMs: 60_000,
+  maxAttempts: 180,
+});
+
+router.get('/pricing', async (_req, res) => {
+  try {
+    await ensureSeeded();
+    const monthlyPriceEgp = await getConfiguredMonthlyPriceEgp();
+    const now = new Date();
+    res.json({
+      monthlyPriceEgp,
+      startingPriceEgp: getStartingPriceEgp(now, monthlyPriceEgp),
+      recurringPlans: [],
+      durationPlans: getDurationPlans(monthlyPriceEgp),
+      examPlans: getApprovedExamDatePlans(now, monthlyPriceEgp),
+      paymobConfigured: isPaymobConfigured(),
+      recurringConfigured: false,
+    });
+  } catch (error) {
+    console.error('Error in GET /api/account/pricing:', error);
+    res.status(500).json({ error: 'Failed to load subscription pricing.' });
+  }
+});
+
+router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const user = req.dbUser!;
+    const effectiveSub = await getEffectiveSubscription(user.id);
+    const { isPremium: premium, inGracePeriod } = computeSubscriptionEntitlement(effectiveSub);
+    const usage = await getUserDailyUsage(user.id);
+    const paymobConfigured = isPaymobConfigured();
+    const recurringConfigured = isPaymobRecurringConfigured();
+    const monthlyPriceEgp = await getConfiguredMonthlyPriceEgp();
+
+    const twoFactorEnabled = Boolean(user.twoFactorEnabled);
+    const twoFactorVerified = twoFactorEnabled ? Boolean(req.twoFactorVerified) : true;
+    const requiresTwoFactor = user.role === 'admin' && twoFactorEnabled && !twoFactorVerified;
+
+    res.json({
+      user: {
+        id: user.id,
+        uid: user.uid,
+        memberNumber: user.memberNumber,
+        email: user.email,
+        emailVerified: Boolean(user.emailVerified),
+        displayName: user.displayName,
+        usernameUpdatedAt: user.usernameUpdatedAt,
+        photoUrl: user.photoUrl,
+        role: user.role,
+        trialUsed: user.trialUsed,
+        targetScore: user.targetScore,
+        previousScore: user.previousScore,
+        gradeLevel: user.gradeLevel,
+        focusSection: user.focusSection,
+        weeklyStudyHours: user.weeklyStudyHours,
+        studyGoal: user.studyGoal,
+        dailyQuestionGoal: user.dailyQuestionGoal,
+        examDate: user.examDate,
+        onboardingCompleted: user.onboardingCompleted,
+        onboardingCompletedAt: user.onboardingCompletedAt,
+        createdAt: user.createdAt,
+      },
+      security: {
+        emailVerified: Boolean(user.emailVerified),
+        twoFactorEnabled,
+        twoFactorVerified,
+        requiresTwoFactor,
+        backupCodesRemaining: Array.isArray(user.twoFactorBackupHashesJson)
+          ? user.twoFactorBackupHashesJson.length
+          : 0,
+      },
+      subscription: effectiveSub,
+      isPremium: premium,
+      inGracePeriod,
+      usage,
+      billing: {
+        paymobConfigured,
+        recurringConfigured,
+        monthlyPriceEgp,
+      },
+    });
+  } catch (error) {
+    console.error('Error in GET /api/account/me:', error);
+    res.status(500).json({ error: 'Failed to load account.' });
+  }
+});
+
+router.patch('/me', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const currentUser = req.dbUser!;
+    const userId = currentUser.id;
+    const schema = z.object({
+      displayName: z.string().min(1).max(100).optional(),
+      targetScore: z.number().int().min(400).max(1600).optional(),
+      previousScore: z.number().int().min(400).max(1600).nullable().optional(),
+      gradeLevel: z.string().max(60).nullable().optional(),
+      focusSection: z.enum(['balanced', 'reading-writing', 'math']).nullable().optional(),
+      weeklyStudyHours: z.number().int().min(1).max(60).nullable().optional(),
+      studyGoal: z.string().min(2).max(200).optional(),
+      dailyQuestionGoal: z.number().int().min(5).max(200).optional(),
+      examDate: z.string().max(40).nullable().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid profile settings.' });
+    }
+
+    const updateData: Partial<typeof users.$inferInsert> = {};
+    if (parsed.data.displayName !== undefined) updateData.displayName = parsed.data.displayName;
+    if (parsed.data.targetScore !== undefined) updateData.targetScore = parsed.data.targetScore;
+    if (parsed.data.previousScore !== undefined) updateData.previousScore = parsed.data.previousScore;
+    if (parsed.data.gradeLevel !== undefined) updateData.gradeLevel = parsed.data.gradeLevel;
+    if (parsed.data.focusSection !== undefined) updateData.focusSection = parsed.data.focusSection;
+    if (parsed.data.weeklyStudyHours !== undefined) updateData.weeklyStudyHours = parsed.data.weeklyStudyHours;
+    if (parsed.data.studyGoal !== undefined) updateData.studyGoal = parsed.data.studyGoal;
+    if (parsed.data.dailyQuestionGoal !== undefined) updateData.dailyQuestionGoal = parsed.data.dailyQuestionGoal;
+    if (parsed.data.examDate !== undefined) updateData.examDate = parsed.data.examDate;
+
+    const isVerifiedAdmin = isAdminUser(currentUser, req.twoFactorVerified);
+    if (updateData.displayName !== undefined) {
+      const check = validateDisplayName(updateData.displayName, {
+        isAdmin: isVerifiedAdmin,
+      });
+      if (!check.valid) {
+        return res.status(400).json({ error: check.error || 'Invalid username.' });
+      }
+      if (check.normalized !== currentUser.displayName) {
+        const cooldown = getUsernameCooldownStatus(
+          currentUser.usernameUpdatedAt,
+          isVerifiedAdmin ? 'admin' : 'student'
+        );
+        if (cooldown.isLocked) {
+          return res.status(403).json({
+            error: `Username cannot be edited for 14 days (${cooldown.remainingLabel} remaining). Only an admin can update it sooner.`,
+            code: 'USERNAME_COOLDOWN',
+          });
+        }
+        updateData.displayName = check.normalized;
+        if (!isVerifiedAdmin) {
+          updateData.usernameUpdatedAt = new Date();
+        }
+      } else {
+        delete updateData.displayName;
+      }
+    }
+
+    const [updated] = await db
+      .update(users)
+      .set({ ...updateData, updatedAt: new Date() })
+      .where(eq(users.id, userId))
+      .returning();
+
+    res.json({ user: sanitizeAccountUser(updated) });
+  } catch (error) {
+    console.error('Error in PATCH /api/account/me:', error);
+    res.status(500).json({ error: 'Failed to update profile settings.' });
+  }
+});
+
+router.post('/onboarding', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const currentUser = req.dbUser!;
+    const schema = z.object({
+      displayName: z.string().min(1).max(100),
+      examDate: z.string().max(40).nullable().optional(),
+      targetScore: z.number().int().min(400).max(1600),
+      previousScore: z.number().int().min(400).max(1600).nullable().optional(),
+      gradeLevel: z.string().max(60).nullable().optional(),
+      focusSection: z.enum(['balanced', 'reading-writing', 'math']).default('balanced'),
+      dailyQuestionGoal: z.number().int().min(5).max(200).default(15),
+      weeklyStudyHours: z.number().int().min(1).max(60).default(8),
+      studyGoal: z.string().max(200).optional(),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Please complete all required survey fields with valid values.' });
+    }
+
+    const d = parsed.data;
+    const isVerifiedAdmin = isAdminUser(currentUser, req.twoFactorVerified);
+    const check = validateDisplayName(d.displayName, {
+      isAdmin: isVerifiedAdmin,
+    });
+    if (!check.valid) {
+      return res.status(400).json({ error: check.error || 'Invalid username.' });
+    }
+
+    const now = new Date();
+    const cooldown = getUsernameCooldownStatus(
+      currentUser.usernameUpdatedAt,
+      isVerifiedAdmin ? 'admin' : 'student'
+    );
+    if (check.normalized !== currentUser.displayName && cooldown.isLocked) {
+      return res.status(403).json({
+        error: `Username cannot be edited for 14 days (${cooldown.remainingLabel} remaining). Only an admin can update it sooner.`,
+        code: 'USERNAME_COOLDOWN',
+      });
+    }
+
+    const cleanExamDate = d.examDate && d.examDate.trim() ? d.examDate.trim() : null;
+    const cleanStudyGoal =
+      d.studyGoal && d.studyGoal.trim().length >= 2
+        ? d.studyGoal.trim()
+        : `Reach ${d.targetScore}+ on the Digital SAT`;
+
+    const shouldSetUsernameTimestamp =
+      !isVerifiedAdmin &&
+      (!currentUser.usernameUpdatedAt || check.normalized !== currentUser.displayName);
+
+    const [updated] = await db
+      .update(users)
+      .set({
+        displayName: check.normalized,
+        ...(shouldSetUsernameTimestamp ? { usernameUpdatedAt: now } : {}),
+        examDate: cleanExamDate,
+        targetScore: d.targetScore,
+        previousScore: d.previousScore ?? null,
+        gradeLevel: d.gradeLevel?.trim() || null,
+        focusSection: d.focusSection,
+        dailyQuestionGoal: d.dailyQuestionGoal,
+        weeklyStudyHours: d.weeklyStudyHours,
+        studyGoal: cleanStudyGoal,
+        onboardingCompleted: true,
+        onboardingCompletedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(users.id, currentUser.id))
+      .returning();
+
+    // Sync study planner defaults with the student's onboarding preferences
+    await db
+      .insert(studyPlans)
+      .values({
+        userId: currentUser.id,
+        title: 'My Digital SAT Study Plan',
+        targetDate: cleanExamDate,
+        weeklyHours: d.weeklyStudyHours,
+        focusSubject: d.focusSection,
+        tasksJson: [],
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: studyPlans.userId,
+        set: {
+          targetDate: cleanExamDate,
+          weeklyHours: d.weeklyStudyHours,
+          focusSubject: d.focusSection,
+          updatedAt: now,
+        },
+      });
+
+    res.json({ user: sanitizeAccountUser(updated) });
+  } catch (error) {
+    console.error('Error in POST /api/account/onboarding:', error);
+    res.status(500).json({ error: 'Failed to save student survey.' });
+  }
+});
+
+router.post('/onboarding/dismiss', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const currentUser = req.dbUser!;
+    if (currentUser.role !== 'admin') {
+      return res.status(403).json({ error: 'Students must complete the setup survey.' });
+    }
+    if (!isAdminUser(currentUser, req.twoFactorVerified)) {
+      return res.status(403).json({
+        error: 'Two-factor authentication verification required for administrator access.',
+        code: 'TWO_FACTOR_REQUIRED',
+      });
+    }
+    const now = new Date();
+    const [updated] = await db
+      .update(users)
+      .set({
+        onboardingCompleted: true,
+        onboardingCompletedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(users.id, currentUser.id))
+      .returning();
+
+    res.json({ user: sanitizeAccountUser(updated) });
+  } catch (error) {
+    console.error('Error in POST /api/account/onboarding/dismiss:', error);
+    res.status(500).json({ error: 'Failed to dismiss onboarding survey.' });
+  }
+});
+
+router.delete('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
+  try {
+    const user = req.dbUser!;
+
+    await db.delete(users).where(eq(users.id, user.id));
+    clearSessionCookie(res, req);
+
+    try {
+      await adminAuth.deleteUser(user.uid);
+    } catch (fbErr) {
+      console.warn('Best-effort Firebase user deletion failed (client will sign out):', fbErr);
+    }
+
+    res.json({ deleted: true });
+  } catch (error) {
+    console.error('Error in DELETE /api/account/me:', error);
+    res.status(500).json({ error: 'Failed to delete account.' });
+  }
+});
+
+router.get('/analytics', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const userId = req.dbUser!.id;
+    const subjectSlug = req.query.subject ? String(req.query.subject) : undefined;
+    const analytics = await getUserFullAnalytics(userId, subjectSlug);
+    const recommendations = await getRecommendedPractice(userId);
+    res.json({
+      analytics,
+      recommendations,
+    });
+  } catch (error) {
+    console.error('Error in GET /api/account/analytics:', error);
+    res.status(500).json({ error: 'Failed to load analytics.' });
+  }
+});
+
+router.get('/study-plan', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const userId = req.dbUser!.id;
+    const [plan] = await db
+      .select()
+      .from(studyPlans)
+      .where(eq(studyPlans.userId, userId))
+      .limit(1);
+    res.json({ plan });
+  } catch (error) {
+    console.error('Error in GET /api/account/study-plan:', error);
+    res.status(500).json({ error: 'Failed to load study plan.' });
+  }
+});
+
+router.put('/study-plan', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const userId = req.dbUser!.id;
+    const schema = z.object({
+      title: z.string().min(2).max(160).optional(),
+      targetDate: z.string().max(40).nullable().optional(),
+      weeklyHours: z.number().int().min(1).max(60).optional(),
+      focusSubject: z.enum(['balanced', 'math', 'reading-writing']).optional(),
+      tasksJson: z
+        .array(
+          z.object({
+            id: z.string(),
+            title: z.string().min(1).max(200),
+            subject: z.enum(['balanced', 'math', 'reading-writing']),
+            completed: z.boolean(),
+            dueDay: z.string(),
+          })
+        )
+        .optional(),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid study plan payload.' });
+    }
+
+    const now = new Date();
+    const planUpdateSet: Partial<typeof studyPlans.$inferInsert> = {
+      updatedAt: now,
+    };
+    if (parsed.data.title !== undefined) planUpdateSet.title = parsed.data.title;
+    if (parsed.data.targetDate !== undefined) planUpdateSet.targetDate = parsed.data.targetDate;
+    if (parsed.data.weeklyHours !== undefined) planUpdateSet.weeklyHours = parsed.data.weeklyHours;
+    if (parsed.data.focusSubject !== undefined) planUpdateSet.focusSubject = parsed.data.focusSubject;
+    if (parsed.data.tasksJson !== undefined) planUpdateSet.tasksJson = parsed.data.tasksJson;
+
+    const [updated] = await db
+      .insert(studyPlans)
+      .values({
+        userId,
+        title: parsed.data.title || 'My Digital SAT Study Plan',
+        targetDate: parsed.data.targetDate ?? null,
+        weeklyHours: parsed.data.weeklyHours ?? 8,
+        focusSubject: parsed.data.focusSubject ?? 'balanced',
+        tasksJson: parsed.data.tasksJson ?? [],
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: studyPlans.userId,
+        set: planUpdateSet,
+      })
+      .returning();
+
+    res.json({ plan: updated });
+  } catch (error) {
+    console.error('Error in PUT /api/account/study-plan:', error);
+    res.status(500).json({ error: 'Failed to save study plan.' });
+  }
+});
+
+// Billing & Subscription endpoints (Real Paymob checkout when configured; never simulates fake payments)
+router.get('/billing', requireAuth, billingActionLimiter, async (req: AuthRequest, res) => {
+  try {
+    const userId = req.dbUser!.id;
+    const effectiveSub = await getEffectiveSubscription(userId);
+    const { isPremium: premium, inGracePeriod } = computeSubscriptionEntitlement(effectiveSub);
+    const history = await db
+      .select()
+      .from(payments)
+      .where(eq(payments.userId, userId))
+      .orderBy(desc(payments.createdAt), desc(payments.id));
+
+    const monthlyPriceEgp = await getConfiguredMonthlyPriceEgp();
+
+    res.json({
+      subscription: effectiveSub,
+      isPremium: premium,
+      inGracePeriod,
+      payments: history,
+      paymobConfigured: isPaymobConfigured(),
+      recurringConfigured: isPaymobRecurringConfigured(),
+      monthlyPriceEgp,
+    });
+  } catch (error) {
+    console.error('Error in GET /api/account/billing:', error);
+    res.status(500).json({ error: 'Failed to load billing information.' });
+  }
+});
+
+// Self-serve 3-Day Free Trial activation (1 per user)
+router.post('/trial/start', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = req.dbUser!;
+    const currentSub = await getEffectiveSubscription(user.id);
+    const currentlyPremium =
+      currentSub.plan === 'premium' &&
+      (currentSub.status === 'active' || currentSub.status === 'trialing') &&
+      (!currentSub.currentPeriodEnd ||
+        new Date(currentSub.currentPeriodEnd).getTime() > Date.now());
+
+    if (currentlyPremium) {
+      return res.status(400).json({ error: 'Your account already has active Premium access.' });
+    }
+
+    if (user.trialUsed) {
+      return res
+        .status(409)
+        .json({ error: 'Your 3-day free trial has already been used on this account.' });
+    }
+
+    const now = new Date();
+    const periodEnd = new Date(now.getTime() + TRIAL_DURATION_MS);
+
+    let updatedSub;
+    try {
+      updatedSub = await db.transaction(async (tx) => {
+        const [claimed] = await tx
+          .update(users)
+          .set({ trialUsed: true, updatedAt: now })
+          .where(and(eq(users.id, user.id), eq(users.trialUsed, false)))
+          .returning({ id: users.id });
+
+        if (!claimed) {
+          throw new Error('TRIAL_ALREADY_USED');
+        }
+
+        const [subRow] = await tx
+          .insert(subscriptions)
+          .values({
+            userId: user.id,
+            plan: 'premium',
+            planId: 'trial',
+            billingType: 'one_time',
+            status: 'trialing',
+            provider: 'trial',
+            autoRenew: false,
+            currentPeriodStart: now,
+            currentPeriodEnd: periodEnd,
+            cancelAtPeriodEnd: false,
+            cancelledAt: null,
+            gracePeriodEndsAt: null,
+            updatedAt: now,
+          })
+          .onConflictDoUpdate({
+            target: subscriptions.userId,
+            set: {
+              plan: 'premium',
+              planId: 'trial',
+              billingType: 'one_time',
+              status: 'trialing',
+              provider: 'trial',
+              autoRenew: false,
+              currentPeriodStart: now,
+              currentPeriodEnd: periodEnd,
+              cancelAtPeriodEnd: false,
+              cancelledAt: null,
+              gracePeriodEndsAt: null,
+              updatedAt: now,
+            },
+          })
+          .returning();
+
+        if (subRow) {
+          await recordSubscriptionHistoryEntry(tx, {
+            userId: user.id,
+            subscriptionId: subRow.id,
+            planId: 'trial',
+            billingType: 'one_time',
+            status: 'trialing',
+            eventType: 'trial_started',
+            startsAt: now,
+            expiresAt: periodEnd,
+          });
+        }
+
+        return subRow;
+      });
+    } catch (txErr) {
+      if (txErr instanceof Error && txErr.message === 'TRIAL_ALREADY_USED') {
+        return res
+          .status(409)
+          .json({ error: 'Your 3-day free trial has already been used on this account.' });
+      }
+      throw txErr;
+    }
+
+    res.json({
+      subscription: updatedSub,
+      isPremium: true,
+      trialUsed: true,
+    });
+  } catch (error) {
+    console.error('Error in POST /api/account/trial/start:', error);
+    res.status(500).json({ error: 'Failed to activate 3-day free trial.' });
+  }
+});
+
+router.post('/billing/validate-discount', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const schema = z.object({
+      code: z.string().trim().min(1).max(40),
+      planKey: z.string().trim().min(1).max(40).default('1m'),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Please enter a valid discount code and plan.' });
+    }
+
+    const monthlyPriceEgp = await getConfiguredMonthlyPriceEgp();
+    const resolvedPlan = resolveSubscriptionPlan(
+      parsed.data.planKey,
+      new Date(),
+      monthlyPriceEgp
+    );
+    if (!resolvedPlan) {
+      return res.status(400).json({
+        error:
+          'Invalid subscription plan. Please choose 1, 3, 6, or 12 months, or an officially approved upcoming SAT exam date.',
+      });
+    }
+
+    const evalResult = await evaluateDiscountCodeForPlan({
+      codeRaw: parsed.data.code,
+      userId: req.dbUser!.id,
+      plan: resolvedPlan,
+    });
+    if (!evalResult.ok) {
+      return res.status(evalResult.status).json({ error: evalResult.error });
+    }
+
+    res.json({
+      discount: {
+        id: evalResult.discount.id,
+        code: evalResult.discount.code,
+        description: evalResult.discount.description,
+        discountType: evalResult.discount.discountType,
+        discountValue: evalResult.discount.discountValue,
+        maxDiscountEgp: evalResult.discount.maxDiscountEgp,
+        applicableScope: evalResult.discount.applicableScope,
+      },
+      pricing: evalResult.pricing,
+    });
+  } catch (error) {
+    console.error('Error in POST /api/account/billing/validate-discount:', error);
+    res.status(500).json({ error: 'Failed to validate discount code.' });
+  }
+});
+
+const checkoutSchema = z.object({
+  planKey: z.string().trim().min(1).max(40).default('1m'),
+  planId: z.string().trim().min(1).max(40).optional(),
+  billingType: z.enum(['one_time', 'recurring']).optional(),
+  discountCode: z.string().trim().max(40).optional(),
+  idempotencyKey: z.string().trim().max(100).optional(),
+});
+
+router.post('/billing/checkout', requireAuth, checkoutLimiter, async (req: AuthRequest, res) => {
+  try {
+    const parsedBody = checkoutSchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      return res.status(400).json({ error: 'Invalid checkout request payload.' });
+    }
+
+    const planId = parsedBody.data.planId || parsedBody.data.planKey || '1m';
+    const user = req.dbUser!;
+
+    const result = await createPaymentCheckoutForUser({
+      req,
+      user: {
+        id: user.id,
+        email: user.email,
+        displayName: user.displayName,
+      },
+      planId,
+      billingType: parsedBody.data.billingType,
+      discountCode: parsedBody.data.discountCode,
+      idempotencyKey: parsedBody.data.idempotencyKey,
+      endpointLabel: 'POST /api/account/billing/checkout',
+    });
+
+    if (!result.ok) {
+      return res.status(result.status).json({
+        error: result.error,
+        ...(result.code ? { code: result.code } : {}),
+      });
+    }
+
+    if (result.activatedDirectly) {
+      return res.json({
+        activatedDirectly: true,
+        message: result.message,
+        paymentId: result.paymentId,
+      });
+    }
+
+    return res.json({
+      paymentId: result.paymentId,
+      specialReference: result.specialReference,
+      checkoutUrl: result.checkoutUrl,
+      billingType: result.billingType,
+    });
+  } catch (error) {
+    console.error('Error in POST /api/account/billing/checkout:', error);
+    res.status(500).json({ error: 'Failed to initiate Paymob checkout.' });
+  }
+});
+
+// Legacy alias kept for Paymob accounts still pointing to /api/account/billing/paymob/callback
+router.post('/billing/paymob/callback', paymobWebhookLimiter, async (req, res) => {
+  try {
+    const queryHmac = typeof req.query.hmac === 'string' ? req.query.hmac : '';
+    const body =
+      req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = await processPaymobWebhook({
+      body,
+      queryHmac,
+      req,
+      endpoint: 'POST /api/account/billing/paymob/callback',
+    });
+    return res.status(result.httpStatus).json(result.body);
+  } catch (error) {
+    console.error('Error in POST /api/account/billing/paymob/callback:', error);
+    res.status(500).json({ error: 'Paymob callback processing failed.' });
+  }
+});
+
+// Paymob Transaction Response Redirect (NEVER activates Premium; client checks server status)
+router.get('/billing/paymob/response', (req, res) => {
+  const success = String(req.query.success || '').toLowerCase() === 'true';
+  res.redirect(success ? '/?billing=pending_verification' : '/?billing=canceled');
+});
+
+router.post('/billing/cancel', requireAuth, billingActionLimiter, async (req: AuthRequest, res) => {
+  try {
+    const userId = req.dbUser!.id;
+    const result = await cancelSubscriptionForUser({
+      userId,
+      req,
+      endpointLabel: 'POST /api/account/billing/cancel',
+    });
+
+    if (!result.ok) {
+      return res.status(result.status).json({ error: result.error });
+    }
+
+    res.json({
+      subscription: result.subscription,
+      alreadyScheduled: result.alreadyScheduled,
+      remoteCanceled: result.remoteCanceled,
+    });
+  } catch (error) {
+    console.error('Error in POST /api/account/billing/cancel:', error);
+    res.status(500).json({ error: 'Failed to cancel subscription.' });
+  }
+});
+
+// Active Custom Surveys for Students & Users
+router.get('/surveys', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const currentUser = req.dbUser!;
+    const activeSurveys = await db
+      .select()
+      .from(surveys)
+      .where(eq(surveys.isActive, true))
+      .orderBy(desc(surveys.createdAt), desc(surveys.id));
+
+    const eligibleSurveys = activeSurveys.filter(
+      (s) => s.targetAudience === 'all' || currentUser.role === 'student' || currentUser.role === 'admin'
+    );
+
+    if (eligibleSurveys.length === 0) {
+      return res.json({ surveys: [], pendingPopupSurvey: null });
+    }
+
+    const sIds = eligibleSurveys.map((s) => s.id);
+    const qs = await db
+      .select()
+      .from(surveyQuestions)
+      .where(inArray(surveyQuestions.surveyId, sIds))
+      .orderBy(asc(surveyQuestions.sortOrder), asc(surveyQuestions.id));
+
+    const myResponses = await db
+      .select()
+      .from(surveyResponses)
+      .where(
+        and(
+          eq(surveyResponses.userId, currentUser.id),
+          inArray(surveyResponses.surveyId, sIds)
+        )
+      );
+
+    const respMap = new Map(myResponses.map((r) => [r.surveyId, r]));
+
+    const formatted = eligibleSurveys.map((s) => {
+      const resp = respMap.get(s.id) ?? null;
+      return {
+        id: s.id,
+        title: s.title,
+        description: s.description,
+        targetAudience: s.targetAudience === 'all' ? 'all' : 'students',
+        isActive: s.isActive,
+        showAsPopup: s.showAsPopup,
+        allowEdit: s.allowEdit,
+        createdAt: s.createdAt.toISOString(),
+        questions: qs
+          .filter((q) => q.surveyId === s.id)
+          .map((q) => ({
+            ...q,
+            optionsJson: Array.isArray(q.optionsJson) ? q.optionsJson : [],
+          })),
+        myResponse: resp
+          ? {
+              id: resp.id,
+              answersJson: resp.answersJson || {},
+              submittedAt: resp.submittedAt.toISOString(),
+              updatedAt: resp.updatedAt.toISOString(),
+            }
+          : null,
+      };
+    });
+
+    const pendingPopupSurvey =
+      formatted.find(
+        (s) =>
+          s.showAsPopup &&
+          !s.myResponse &&
+          (s.targetAudience === 'all' || currentUser.role === 'student')
+      ) ?? null;
+
+    res.json({ surveys: formatted, pendingPopupSurvey });
+  } catch (error) {
+    console.error('Error in GET /api/account/surveys:', error);
+    res.status(500).json({ error: 'Failed to load surveys.' });
+  }
+});
+
+router.post('/surveys/:id/submit', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const currentUser = req.dbUser!;
+    const surveyId = Number(req.params.id);
+    if (!Number.isInteger(surveyId) || surveyId <= 0) {
+      return res.status(400).json({ error: 'Invalid survey ID.' });
+    }
+
+    const [survey] = await db.select().from(surveys).where(eq(surveys.id, surveyId)).limit(1);
+    if (!survey || (!survey.isActive && !isAdminUser(currentUser, req.twoFactorVerified))) {
+      return res.status(404).json({ error: 'Survey not found or no longer active.' });
+    }
+
+    if (survey.targetAudience === 'students' && currentUser.role !== 'student' && currentUser.role !== 'admin') {
+      return res.status(403).json({ error: 'This survey is not assigned to your account.' });
+    }
+
+    const [existingResp] = await db
+      .select()
+      .from(surveyResponses)
+      .where(
+        and(eq(surveyResponses.surveyId, surveyId), eq(surveyResponses.userId, currentUser.id))
+      )
+      .limit(1);
+
+    if (existingResp && !survey.allowEdit) {
+      return res.status(409).json({ error: 'You have already submitted this survey.' });
+    }
+
+    const qs = await db
+      .select()
+      .from(surveyQuestions)
+      .where(eq(surveyQuestions.surveyId, surveyId))
+      .orderBy(asc(surveyQuestions.sortOrder), asc(surveyQuestions.id));
+
+    const rawAnswers =
+      req.body && typeof req.body.answers === 'object' && req.body.answers !== null
+        ? (req.body.answers as Record<string, unknown>)
+        : {};
+
+    const cleanedAnswers: Record<string, string | string[] | number> = {};
+
+    for (const q of qs) {
+      const key = String(q.id);
+      const val = rawAnswers[key];
+
+      const allowedOptions = Array.isArray(q.optionsJson)
+        ? q.optionsJson.map((o) => String(o).trim()).filter(Boolean)
+        : [];
+
+      if (q.questionType === 'multiple_choice') {
+        const arr = Array.isArray(val)
+          ? Array.from(new Set(val.map((v) => String(v).trim()).filter(Boolean)))
+          : [];
+        if (q.isRequired && arr.length === 0) {
+          return res.status(400).json({ error: `Please answer: "${q.questionText}"` });
+        }
+        if (allowedOptions.length > 0 && arr.some((item) => !allowedOptions.includes(item))) {
+          return res.status(400).json({ error: `Invalid option selected for: "${q.questionText}"` });
+        }
+        if (arr.length > 0) cleanedAnswers[key] = arr;
+      } else if (q.questionType === 'single_choice') {
+        const text = typeof val === 'string' || typeof val === 'number' ? String(val).trim() : '';
+        if (q.isRequired && text.length === 0) {
+          return res.status(400).json({ error: `Please answer: "${q.questionText}"` });
+        }
+        if (text.length > 0) {
+          if (allowedOptions.length > 0 && !allowedOptions.includes(text)) {
+            return res.status(400).json({ error: `Invalid option selected for: "${q.questionText}"` });
+          }
+          cleanedAnswers[key] = text.slice(0, 400);
+        }
+      } else if (q.questionType === 'rating') {
+        const num = val !== null && val !== undefined && String(val).trim() !== '' ? Number(val) : NaN;
+        if (q.isRequired && (!Number.isFinite(num) || num < 1 || num > 5)) {
+          return res.status(400).json({ error: `Please select a 1–5 rating for: "${q.questionText}"` });
+        }
+        if (Number.isFinite(num) && num >= 1 && num <= 5) {
+          cleanedAnswers[key] = Math.round(num);
+        }
+      } else if (q.questionType === 'number') {
+        const hasInput = val !== null && val !== undefined && String(val).trim() !== '';
+        const num = hasInput ? Number(val) : NaN;
+        if (q.isRequired && !Number.isFinite(num)) {
+          return res.status(400).json({ error: `Please enter a valid number for: "${q.questionText}"` });
+        }
+        if (hasInput && !Number.isFinite(num)) {
+          return res.status(400).json({ error: `Invalid number for: "${q.questionText}"` });
+        }
+        if (Number.isFinite(num)) {
+          cleanedAnswers[key] = num;
+        }
+      } else {
+        const text = typeof val === 'string' || typeof val === 'number' ? String(val).trim() : '';
+        if (q.isRequired && text.length === 0) {
+          return res.status(400).json({ error: `Please answer: "${q.questionText}"` });
+        }
+        if (text.length > 0) {
+          cleanedAnswers[key] = text.slice(0, 4000);
+        }
+      }
+    }
+
+    const now = new Date();
+    const [saved] = await db
+      .insert(surveyResponses)
+      .values({
+        surveyId,
+        userId: currentUser.id,
+        answersJson: cleanedAnswers,
+        submittedAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [surveyResponses.surveyId, surveyResponses.userId],
+        set: {
+          answersJson: cleanedAnswers,
+          updatedAt: now,
+        },
+      })
+      .returning();
+
+    res.json({
+      response: {
+        id: saved.id,
+        answersJson: saved.answersJson,
+        submittedAt: saved.submittedAt.toISOString(),
+        updatedAt: saved.updatedAt.toISOString(),
+      },
+    });
+  } catch (error) {
+    console.error('Error in POST /api/account/surveys/:id/submit:', error);
+    res.status(500).json({ error: 'Failed to submit survey response.' });
+  }
+});
+
+export default router;

@@ -1,0 +1,509 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Bookmark,
+  BookOpen,
+  Calendar,
+  Clock,
+  Crown,
+  FileCheck2,
+  Flame,
+  LogIn,
+  Target,
+  TrendingUp,
+  Zap,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext.tsx';
+import type { NavRoute } from '../components/SidebarLayout.tsx';
+import { DailyQuestionsSection } from '../components/DailyQuestions.tsx';
+import { formatExamDateDisplay } from '../lib/satDates.ts';
+
+interface DashboardAnalytics {
+  analytics: {
+    totalAttempted: number;
+    uniqueCompleted: number;
+    overallAccuracy: number | null;
+    savedQuestions: number;
+    avgSolvingTimeSec: number | null;
+    studyStreak: number;
+    subjectSummaries: Array<{
+      slug: 'reading-writing' | 'math';
+      name: string;
+      totalQuestions: number;
+      uniqueSolved: number;
+      completionPct: number;
+      accuracyPct: number | null;
+    }>;
+    recentActivity: Array<{
+      type: 'practice' | 'rush' | 'exam';
+      id: number;
+      title: string;
+      detail: string;
+      date: string;
+      status: string;
+    }>;
+  };
+  recommendations: {
+    weakTopics: Array<{
+      topicId: number;
+      topicName: string;
+      attempts: number;
+      accuracyPct: number | null;
+    }>;
+    recentIncorrectQuestions: Array<{
+      id: number;
+      code: string;
+      promptText: string;
+      difficulty: string;
+    }>;
+  };
+}
+
+interface PublicOverview {
+  subjects: Array<{
+    slug: 'reading-writing' | 'math';
+    name: string;
+    totalQuestions: number;
+    uniqueSolved: number;
+    completionPct: number;
+    accuracyPct: number | null;
+  }>;
+}
+
+export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) => void }) {
+  const { profile, apiFetch, signInWithGoogle, usage, isPremium, subscription, inGracePeriod } =
+    useAuth();
+  const [dashboardData, setDashboardData] = useState<DashboardAnalytics | null>(null);
+  const [publicOverview, setPublicOverview] = useState<PublicOverview | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    if (profile) {
+      apiFetch<DashboardAnalytics>('/api/account/analytics')
+        .then((res) => {
+          if (active) setDashboardData(res);
+        })
+        .catch(console.error)
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    } else {
+      apiFetch<PublicOverview>('/api/question-bank/overview')
+        .then((res) => {
+          if (active) setPublicOverview(res);
+        })
+        .catch(console.error)
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [apiFetch, profile]);
+
+  const subjects = dashboardData?.analytics.subjectSummaries || publicOverview?.subjects || [];
+  const rw = subjects.find((s) => s.slug === 'reading-writing');
+  const math = subjects.find((s) => s.slug === 'math');
+
+  return (
+    <div className="space-y-8">
+      {/* Welcome Header */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-7">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Digital SAT Preparation Platform
+            </p>
+            <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-slate-900 dark:text-white mt-1 text-balance">
+              {profile ? `Welcome back, ${profile.displayName}` : 'Prepare Smarter for the Digital SAT'}
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5">
+              {profile
+                ? `${profile.studyGoal} · Target Score: ${profile.targetScore}${
+                    profile.previousScore ? ` (Last: ${profile.previousScore})` : ''
+                  }`
+                : 'Practice with official-aligned Question Banks, timed FLASH drills, and adaptive Full-Length Tests.'}
+            </p>
+          </div>
+
+          {profile ? (
+            <div className="flex flex-wrap items-center gap-4 shrink-0">
+              {profile.examDate && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-4 py-3">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Next SAT Exam</div>
+                  <div className="flex items-center gap-1.5 text-sm font-display font-bold tabular-nums mt-1 text-slate-900 dark:text-white">
+                    <Calendar className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                    <span>{formatExamDateDisplay(profile.examDate)}</span>
+                  </div>
+                </div>
+              )}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-4 py-3">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Study Streak</div>
+                <div className="flex items-center gap-1.5 text-lg font-display font-bold tabular-nums mt-0.5">
+                  <Flame className="h-4 w-4 text-orange-500" />
+                  <span>{dashboardData?.analytics.studyStreak ?? 0} days</span>
+                </div>
+              </div>
+              {isPremium ? (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('settings')}
+                  className="text-left rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/60 dark:bg-amber-950/30 px-4 py-3 hover:bg-amber-50 dark:hover:bg-amber-950/50 transition-colors"
+                >
+                  <div className="flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-300 font-semibold">
+                    <Crown className="h-3.5 w-3.5 text-amber-500" />
+                    <span>
+                      {subscription?.autoRenew && !subscription?.cancelAtPeriodEnd
+                        ? 'Pro Auto-Renew'
+                        : subscription?.status === 'trialing'
+                        ? '3-Day Pro Trial'
+                        : 'SatlyPrep Pro'}
+                    </span>
+                  </div>
+                  <div className="text-sm font-semibold tabular-nums mt-1 text-slate-900 dark:text-white">
+                    {subscription?.currentPeriodEnd
+                      ? `${subscription.autoRenew && !subscription.cancelAtPeriodEnd ? 'Renews' : 'Ends'} ${new Date(
+                          subscription.currentPeriodEnd
+                        ).toLocaleDateString()}`
+                      : 'Active'}
+                  </div>
+                </button>
+              ) : usage ? (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-4 py-3">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Today’s Free Quota</div>
+                  <div className="text-sm font-semibold tabular-nums mt-1">
+                    {usage.dailyQuestionAttempts}/{usage.dailyQuestionLimit} Qs ·{' '}
+                    {usage.dailyRushSessions}/{usage.dailyRushLimit} FLASH
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <button
+              onClick={signInWithGoogle}
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+            >
+              <LogIn className="h-4 w-4" />
+              <span>Sign in with Google to Track Progress</span>
+            </button>
+          )}
+        </div>
+      </section>
+
+      {profile && inGracePeriod && subscription?.gracePeriodEndsAt && (
+        <section className="rounded-2xl border border-amber-200 dark:border-amber-900/70 bg-amber-50 dark:bg-amber-950/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div className="text-xs sm:text-sm text-amber-900 dark:text-amber-200">
+              <p className="font-semibold">Recurring Subscription Payment Past Due</p>
+              <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
+                Your Premium grace period remains active until{' '}
+                {new Date(subscription.gracePeriodEndsAt).toLocaleString()}. Update or renew your plan before expiration.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('settings')}
+            className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shrink-0"
+          >
+            Manage Billing
+          </button>
+        </section>
+      )}
+
+      {profile && !isPremium && subscription?.status === 'suspended' && (
+        <section className="rounded-2xl border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs sm:text-sm text-rose-900 dark:text-rose-200">
+            <p className="font-semibold">Recurring Subscription Suspended</p>
+            <p className="text-xs text-rose-700 dark:text-rose-300 mt-0.5">
+              Your previous recurring renewal could not be collected. Resubscribe anytime to restore unlimited access.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('subscribe')}
+            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shrink-0"
+          >
+            View Plans
+          </button>
+        </section>
+      )}
+
+      {/* Daily Questions (Random RW + Math from QB with Real Student Stats) */}
+      <DailyQuestionsSection />
+
+      {/* Quick Actions */}
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <button
+          onClick={() => onNavigate('question-bank')}
+          className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-blue-400 dark:hover:border-blue-600 transition-colors group"
+        >
+          <div className="flex items-center justify-between mb-3">
+            <BookOpen className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+            <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-blue-600 transition-colors" />
+          </div>
+          <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
+            Open Question Bank
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Practice Reading &amp; Writing and Math across all 29 Digital SAT skills.
+          </p>
+        </button>
+
+        <button
+          onClick={() => onNavigate('rush')}
+          className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-amber-400 dark:hover:border-amber-500 transition-colors group"
+        >
+          <div className="flex items-center justify-between mb-3">
+            <Zap className="h-5 w-5 text-amber-500" />
+            <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-amber-500 transition-colors" />
+          </div>
+          <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
+            Start FLASH
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Timed high-speed drills (15s–60s/question) to sharpen pacing and accuracy.
+          </p>
+        </button>
+
+        <button
+          onClick={() => onNavigate('tests')}
+          className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-purple-400 dark:hover:border-purple-500 transition-colors group"
+        >
+          <div className="flex items-center justify-between mb-3">
+            <FileCheck2 className="h-5 w-5 text-purple-600 dark:text-purple-400" />
+            <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-purple-500 transition-colors" />
+          </div>
+          <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
+            Start Full-Length Test
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Official 98-question, 134-minute adaptive Digital SAT simulation.
+          </p>
+        </button>
+      </section>
+
+      {/* Subject Completion + Core Analytics */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Question Bank Subject Progress */}
+        <div className="lg:col-span-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
+              Question Bank Completion
+            </h2>
+            <button
+              onClick={() => onNavigate('question-bank')}
+              className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+            >
+              Open Bank
+            </button>
+          </div>
+
+          <div className="space-y-4">
+            {/* Reading & Writing */}
+            <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40">
+              <div className="flex items-center justify-between mb-2">
+                <button
+                  onClick={() => onNavigate('question-bank-rw')}
+                  className="text-sm font-semibold text-slate-900 dark:text-white hover:text-purple-600 dark:hover:text-purple-400"
+                >
+                  Reading &amp; Writing
+                </button>
+                <span className="text-xs font-mono text-slate-600 dark:text-slate-300 tabular-nums">
+                  {rw ? `${rw.uniqueSolved}/${rw.totalQuestions} (${rw.completionPct}%)` : '—'}
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-fuchsia-500 to-purple-600"
+                  style={{ width: `${rw?.completionPct ?? 0}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Math */}
+            <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40">
+              <div className="flex items-center justify-between mb-2">
+                <button
+                  onClick={() => onNavigate('question-bank-math')}
+                  className="text-sm font-semibold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400"
+                >
+                  Math
+                </button>
+                <span className="text-xs font-mono text-slate-600 dark:text-slate-300 tabular-nums">
+                  {math ? `${math.uniqueSolved}/${math.totalQuestions} (${math.completionPct}%)` : '—'}
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-sky-500 to-blue-600"
+                  style={{ width: `${math?.completionPct ?? 0}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 4 Key Metrics */}
+        <div className="lg:col-span-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+          <div className="flex items-center justify-between mb-5">
+            <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
+              Performance Snapshot
+            </h2>
+            <button
+              onClick={() => onNavigate('progress')}
+              className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+            >
+              Detailed Progress
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800">
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <span>Total Attempts</span>
+                <TrendingUp className="h-4 w-4 text-blue-500" />
+              </div>
+              <div className="text-2xl font-display font-bold tabular-nums mt-2">
+                {loading ? '—' : dashboardData?.analytics.totalAttempted ?? 0}
+              </div>
+            </div>
+            <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800">
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <span>Accuracy</span>
+                <Target className="h-4 w-4 text-emerald-500" />
+              </div>
+              <div className="text-2xl font-display font-bold tabular-nums mt-2">
+                {dashboardData?.analytics.overallAccuracy !== null &&
+                dashboardData?.analytics.overallAccuracy !== undefined
+                  ? `${dashboardData.analytics.overallAccuracy}%`
+                  : '—'}
+              </div>
+            </div>
+            <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800">
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <span>Saved Questions</span>
+                <Bookmark className="h-4 w-4 text-amber-500" />
+              </div>
+              <div className="text-2xl font-display font-bold tabular-nums mt-2">
+                {loading ? '—' : dashboardData?.analytics.savedQuestions ?? 0}
+              </div>
+            </div>
+            <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800">
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <span>Avg Solving Time</span>
+                <Clock className="h-4 w-4 text-purple-500" />
+              </div>
+              <div className="text-2xl font-display font-bold tabular-nums mt-2">
+                {dashboardData?.analytics.avgSolvingTimeSec
+                  ? `${dashboardData.analytics.avgSolvingTimeSec}s`
+                  : '—'}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Recommended Practice & Recent Activity (Real Student Data Only) */}
+      {profile && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+            <h2 className="text-base font-display font-bold text-slate-900 dark:text-white mb-4">
+              Recommended Focus Areas
+            </h2>
+            {dashboardData?.recommendations.weakTopics &&
+            dashboardData.recommendations.weakTopics.length > 0 ? (
+              <div className="space-y-3">
+                {dashboardData.recommendations.weakTopics.map((wt) => (
+                  <div
+                    key={wt.topicId}
+                    className="flex items-center justify-between rounded-xl border border-slate-200/80 dark:border-slate-800 px-4 py-3"
+                  >
+                    <div className="min-w-0 pr-3">
+                      <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                        {wt.topicName}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        {wt.attempts} attempts
+                      </p>
+                    </div>
+                    <span
+                      className={`text-sm font-bold tabular-nums shrink-0 ${
+                        (wt.accuracyPct ?? 0) >= 70
+                          ? 'text-emerald-600'
+                          : (wt.accuracyPct ?? 0) >= 50
+                          ? 'text-amber-600'
+                          : 'text-rose-600'
+                      }`}
+                    >
+                      {wt.accuracyPct}%
+                    </span>
+                  </div>
+                ))}
+                {dashboardData.recommendations.recentIncorrectQuestions.length > 0 && (
+                  <button
+                    onClick={() => onNavigate('saved')}
+                    className="w-full mt-2 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    Review {dashboardData.recommendations.recentIncorrectQuestions.length} Recent Mistakes
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center">
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  Complete a few Question Bank or FLASH items to generate personalized weak-topic recommendations.
+                </p>
+                <button
+                  onClick={() => onNavigate('question-bank')}
+                  className="mt-3 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold"
+                >
+                  Start Practicing
+                </button>
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+            <h2 className="text-base font-display font-bold text-slate-900 dark:text-white mb-4">
+              Recent Activity
+            </h2>
+            {dashboardData?.analytics.recentActivity &&
+            dashboardData.analytics.recentActivity.length > 0 ? (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {dashboardData.analytics.recentActivity.map((act) => (
+                  <div
+                    key={`${act.type}-${act.id}`}
+                    className="py-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-slate-900 dark:text-slate-100 capitalize truncate">
+                        {act.title}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        {act.detail}
+                      </p>
+                    </div>
+                    <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
+                      {new Date(act.date).toLocaleDateString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center">
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  Your recent practice sessions, FLASH sprints, and full-length exams will appear here.
+                </p>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

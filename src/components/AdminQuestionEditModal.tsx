@@ -1,0 +1,714 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, Lightbulb, Loader2, Pencil, X } from 'lucide-react';
+import { useAuth } from '../context/AuthContext.tsx';
+import { MathText } from './MathText.tsx';
+
+export interface CurriculumData {
+  subjects: Array<{ id: number; slug: string; name: string }>;
+  domains: Array<{ id: number; subjectId: number; slug: string; name: string }>;
+  topics: Array<{
+    id: number;
+    subjectId: number;
+    domainId: number;
+    slug: string;
+    name: string;
+    description: string;
+    sortOrder: number;
+  }>;
+}
+
+export interface EditableAdminQuestion {
+  id: number;
+  code: string;
+  subjectId: number;
+  domainId: number;
+  topicId: number;
+  subjectName: string;
+  domainName: string;
+  topicName: string;
+  subtopic?: string | null;
+  difficulty: 'easy' | 'medium' | 'hard' | 'boss';
+  passageText: string | null;
+  promptText: string;
+  diagramUrl: string | null;
+  correctChoice: 'A' | 'B' | 'C' | 'D';
+  explanation: string;
+  sourceInfo: string;
+  isPublished: boolean;
+  isPremium: boolean;
+  choices: Array<{
+    label: 'A' | 'B' | 'C' | 'D';
+    choiceText: string;
+    wrongExplanation: string | null;
+  }>;
+}
+
+interface AdminQuestionEditModalProps {
+  questionId?: number | null;
+  initialQuestion?: Partial<EditableAdminQuestion> | null;
+  curriculum?: CurriculumData | null;
+  onClose: () => void;
+  onSaved: (question: EditableAdminQuestion) => void;
+}
+
+interface ChoiceDraft {
+  label: 'A' | 'B' | 'C' | 'D';
+  choiceText: string;
+  wrongExplanation: string;
+}
+
+function isSafeClientUrl(val: string): boolean {
+  const trimmed = val.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+const LABELS: Array<'A' | 'B' | 'C' | 'D'> = ['A', 'B', 'C', 'D'];
+
+export function AdminQuestionEditModal({
+  questionId,
+  initialQuestion,
+  curriculum: propCurriculum,
+  onClose,
+  onSaved,
+}: AdminQuestionEditModalProps) {
+  const { apiFetch } = useAuth();
+  const [curriculum, setCurriculum] = useState<CurriculumData | null>(propCurriculum ?? null);
+  const [loading, setLoading] = useState(Boolean(questionId) || !propCurriculum);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [code, setCode] = useState(initialQuestion?.code || '');
+  const [subjectId, setSubjectId] = useState<number>(initialQuestion?.subjectId || 0);
+  const [domainId, setDomainId] = useState<number>(initialQuestion?.domainId || 0);
+  const [topicId, setTopicId] = useState<number>(initialQuestion?.topicId || 0);
+  const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard' | 'boss'>(
+    initialQuestion?.difficulty || 'medium'
+  );
+  const [correctChoice, setCorrectChoice] = useState<'A' | 'B' | 'C' | 'D'>(
+    initialQuestion?.correctChoice || 'A'
+  );
+  const [isPublished, setIsPublished] = useState<boolean>(initialQuestion?.isPublished ?? true);
+  const [isPremium, setIsPremium] = useState<boolean>(initialQuestion?.isPremium ?? false);
+  const [sourceInfo, setSourceInfo] = useState<string>(
+    initialQuestion?.sourceInfo || 'SATLY Original'
+  );
+  const [diagramUrl, setDiagramUrl] = useState<string>(initialQuestion?.diagramUrl || '');
+  const [diagramPreviewFailed, setDiagramPreviewFailed] = useState(false);
+  const [passageText, setPassageText] = useState<string>(initialQuestion?.passageText || '');
+  const [promptText, setPromptText] = useState<string>(initialQuestion?.promptText || '');
+  const [explanation, setExplanation] = useState<string>(initialQuestion?.explanation || '');
+  const [choices, setChoices] = useState<ChoiceDraft[]>(() =>
+    LABELS.map((lbl) => {
+      const found = initialQuestion?.choices?.find((c) => c.label === lbl);
+      return {
+        label: lbl,
+        choiceText: found?.choiceText || '',
+        wrongExplanation: found?.wrongExplanation || '',
+      };
+    })
+  );
+
+  useEffect(() => {
+    if (propCurriculum) {
+      setCurriculum(propCurriculum);
+    }
+  }, [propCurriculum]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadData = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const [curRes, qRes] = await Promise.all([
+          propCurriculum
+            ? Promise.resolve(propCurriculum)
+            : apiFetch<CurriculumData>('/api/admin/curriculum'),
+          questionId
+            ? apiFetch<{ question: EditableAdminQuestion }>(`/api/admin/questions/${questionId}`)
+            : Promise.resolve(null),
+        ]);
+
+        if (cancelled) return;
+        setCurriculum(curRes);
+
+        if (qRes?.question) {
+          const q = qRes.question;
+          setCode(q.code);
+          setSubjectId(q.subjectId);
+          setDomainId(q.domainId);
+          setTopicId(q.topicId);
+          setDifficulty(q.difficulty);
+          setCorrectChoice(q.correctChoice);
+          setIsPublished(q.isPublished);
+          setIsPremium(q.isPremium);
+          setSourceInfo(q.sourceInfo || 'SATLY Original');
+          setDiagramUrl(q.diagramUrl || '');
+          setDiagramPreviewFailed(false);
+          setPassageText(q.passageText || '');
+          setPromptText(q.promptText);
+          setExplanation(q.explanation);
+          setChoices(
+            LABELS.map((lbl) => {
+              const found = q.choices.find((c) => c.label === lbl);
+              return {
+                label: lbl,
+                choiceText: found?.choiceText || '',
+                wrongExplanation: found?.wrongExplanation || '',
+              };
+            })
+          );
+        } else if (!questionId && curRes.subjects.length > 0) {
+          const fallbackSubj = initialQuestion?.subjectId || curRes.subjects[0].id;
+          const fallbackDom =
+            initialQuestion?.domainId ||
+            curRes.domains.find((d) => d.subjectId === fallbackSubj)?.id ||
+            0;
+          const fallbackTop =
+            initialQuestion?.topicId ||
+            curRes.topics.find((t) => t.domainId === fallbackDom)?.id ||
+            curRes.topics.find((t) => t.subjectId === fallbackSubj)?.id ||
+            0;
+          setSubjectId((prev) => prev || fallbackSubj);
+          setDomainId((prev) => prev || fallbackDom);
+          setTopicId((prev) => prev || fallbackTop);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Failed to load question details.');
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadData();
+    return () => {
+      cancelled = true;
+    };
+  }, [apiFetch, initialQuestion, propCurriculum, questionId]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose, saving]);
+
+  const subjectDomains = useMemo(
+    () => (curriculum ? curriculum.domains.filter((d) => d.subjectId === subjectId) : []),
+    [curriculum, subjectId]
+  );
+
+  const filteredTopics = useMemo(() => {
+    if (!curriculum) return [];
+    const byDomain = curriculum.topics.filter(
+      (t) => t.subjectId === subjectId && (domainId ? t.domainId === domainId : true)
+    );
+    if (byDomain.length > 0) return byDomain;
+    return curriculum.topics.filter((t) => t.subjectId === subjectId);
+  }, [curriculum, domainId, subjectId]);
+
+  const safePreviewDiagram = useMemo(() => {
+    const trimmed = diagramUrl.trim();
+    if (!trimmed || !isSafeClientUrl(trimmed)) return null;
+    return trimmed;
+  }, [diagramUrl]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+
+    const trimmedCode = code.trim();
+    const trimmedPrompt = promptText.trim();
+    const trimmedExplanation = explanation.trim();
+    const trimmedDiagram = diagramUrl.trim();
+
+    if (trimmedCode.length < 2) {
+      setError('Question code must be at least 2 characters.');
+      return;
+    }
+    if (!subjectId || !domainId || !topicId) {
+      setError('Select a subject, domain, and topic.');
+      return;
+    }
+    if (trimmedPrompt.length < 3) {
+      setError('Prompt text must be at least 3 characters.');
+      return;
+    }
+    if (trimmedExplanation.length < 3) {
+      setError('Explanation must be at least 3 characters.');
+      return;
+    }
+    if (trimmedDiagram && !isSafeClientUrl(trimmedDiagram)) {
+      setError('Diagram URL must be an http(s) URL or a relative path starting with /.');
+      return;
+    }
+    if (choices.some((c) => c.choiceText.trim().length === 0)) {
+      setError('All four answer choices (A–D) must have text.');
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    try {
+      const payload = {
+        code: trimmedCode,
+        subjectId,
+        domainId,
+        topicId,
+        difficulty,
+        passageText: passageText.trim() || null,
+        promptText: trimmedPrompt,
+        diagramUrl: trimmedDiagram || null,
+        correctChoice,
+        explanation: trimmedExplanation,
+        sourceInfo: sourceInfo.trim() || 'SATLY Original',
+        isPublished,
+        isPremium,
+        choices: choices.map((c) => ({
+          label: c.label,
+          choiceText: c.choiceText.trim(),
+          wrongExplanation:
+            c.label === correctChoice ? null : c.wrongExplanation.trim() || null,
+        })),
+      };
+
+      const res = questionId
+        ? await apiFetch<{ question: EditableAdminQuestion }>(`/api/admin/questions/${questionId}`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+          })
+        : await apiFetch<{ question: EditableAdminQuestion }>('/api/admin/questions', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+
+      onSaved(res.question);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save question.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={() => !saving && onClose()}
+      role="dialog"
+      aria-modal="true"
+      aria-label={questionId ? `Edit question ${code || ''}` : 'New question'}
+    >
+      <form
+        onSubmit={handleSubmit}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100"
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Pencil className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0" />
+            <h2 className="text-base sm:text-lg font-display font-bold truncate">
+              {questionId ? `Edit Question${code ? ` · ${code}` : ''}` : 'New Question'}
+            </h2>
+          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onClose}
+            aria-label="Close question editor"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 disabled:opacity-40"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-6 space-y-4">
+          {error && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/40 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {loading || !curriculum ? (
+            <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
+              <span>Loading question editor...</span>
+            </div>
+          ) : (
+            <>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Code
+                  </label>
+                  <input
+                    required
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Subject
+                  </label>
+                  <select
+                    value={subjectId}
+                    onChange={(e) => {
+                      const nextSubjId = Number(e.target.value);
+                      const nextDom = curriculum.domains.find((d) => d.subjectId === nextSubjId);
+                      const nextTop = curriculum.topics.find((t) =>
+                        nextDom ? t.domainId === nextDom.id : t.subjectId === nextSubjId
+                      );
+                      setSubjectId(nextSubjId);
+                      setDomainId(nextDom?.id || 0);
+                      setTopicId(nextTop?.id || 0);
+                    }}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  >
+                    {curriculum.subjects.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Domain
+                  </label>
+                  <select
+                    value={domainId}
+                    onChange={(e) => {
+                      const nextDomId = Number(e.target.value);
+                      const nextTop = curriculum.topics.find((t) => t.domainId === nextDomId);
+                      setDomainId(nextDomId);
+                      if (nextTop) setTopicId(nextTop.id);
+                    }}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  >
+                    {subjectDomains.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Topic
+                  </label>
+                  <select
+                    value={topicId}
+                    onChange={(e) => {
+                      const nextTopId = Number(e.target.value);
+                      const matched = curriculum.topics.find((t) => t.id === nextTopId);
+                      setTopicId(nextTopId);
+                      if (matched) setDomainId(matched.domainId);
+                    }}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  >
+                    {filteredTopics.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Difficulty
+                  </label>
+                  <select
+                    value={difficulty}
+                    onChange={(e) =>
+                      setDifficulty(e.target.value as 'easy' | 'medium' | 'hard' | 'boss')
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  >
+                    <option value="easy">Easy</option>
+                    <option value="medium">Medium</option>
+                    <option value="hard">Hard</option>
+                    <option value="boss">Boss</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Correct Choice
+                  </label>
+                  <select
+                    value={correctChoice}
+                    onChange={(e) => setCorrectChoice(e.target.value as 'A' | 'B' | 'C' | 'D')}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  >
+                    {LABELS.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Source Info
+                  </label>
+                  <input
+                    value={sourceInfo}
+                    onChange={(e) => setSourceInfo(e.target.value)}
+                    placeholder="SATLY Original"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                </div>
+                <div className="flex items-end gap-4 pb-2">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isPublished}
+                      onChange={(e) => setIsPublished(e.target.checked)}
+                    />
+                    <span>Published</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isPremium}
+                      onChange={(e) => setIsPremium(e.target.checked)}
+                    />
+                    <span>Premium</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="text-xs">
+                <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Diagram / Figure URL (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={diagramUrl}
+                  onChange={(e) => {
+                    setDiagramUrl(e.target.value);
+                    setDiagramPreviewFailed(false);
+                  }}
+                  placeholder="https://... or /images/..."
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                />
+                {diagramUrl.trim() && !safePreviewDiagram && (
+                  <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+                    Must be an http(s) URL or a relative path starting with /.
+                  </p>
+                )}
+                {safePreviewDiagram && !diagramPreviewFailed && (
+                  <div className="mt-2 rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 bg-slate-50 dark:bg-slate-950">
+                    <img
+                      src={safePreviewDiagram}
+                      alt="Diagram preview"
+                      onError={() => setDiagramPreviewFailed(true)}
+                      className="max-h-40 mx-auto object-contain"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="text-xs">
+                <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Passage Text (Optional · Supports LaTeX)
+                </label>
+                <textarea
+                  rows={2}
+                  value={passageText}
+                  onChange={(e) => setPassageText(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+                {passageText.trim() && (
+                  <div className="mt-1.5 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 text-slate-700 dark:text-slate-300">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1.5">
+                      Preview:
+                    </span>
+                    <MathText text={passageText} />
+                  </div>
+                )}
+              </div>
+
+              <div className="text-xs">
+                <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Prompt Text (Supports $...$, $$...$$, \(...\), \[...\], and \frac...)
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  value={promptText}
+                  onChange={(e) => setPromptText(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+                {promptText.trim() && (
+                  <div className="mt-1.5 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 text-slate-700 dark:text-slate-300">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1.5">
+                      Preview:
+                    </span>
+                    <MathText text={promptText} />
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">
+                    Answer Choices &amp; Wrong-Choice Hints
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Hints appear when a student picks an incorrect option in Practice
+                  </span>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  {choices.map((c, idx) => {
+                    const isCorrectOpt = c.label === correctChoice;
+                    return (
+                      <div
+                        key={c.label}
+                        className={`rounded-xl border p-3 space-y-2 ${
+                          isCorrectOpt
+                            ? 'border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/30 dark:bg-emerald-950/15'
+                            : 'border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <label className="font-semibold text-slate-700 dark:text-slate-200">
+                            Choice {c.label}
+                          </label>
+                          {isCorrectOpt && (
+                            <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                              Correct Answer
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          required
+                          value={c.choiceText}
+                          onChange={(e) =>
+                            setChoices((prev) =>
+                              prev.map((x, i) =>
+                                i === idx ? { ...x, choiceText: e.target.value } : x
+                              )
+                            )
+                          }
+                          placeholder={`Choice ${c.label} text...`}
+                          className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                        />
+                        {c.choiceText.trim() && (
+                          <div className="px-2 py-1 rounded bg-white dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 text-slate-700 dark:text-slate-300">
+                            <MathText text={c.choiceText} />
+                          </div>
+                        )}
+
+                        {isCorrectOpt ? (
+                          <p className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80">
+                            Correct choice — no wrong-answer hint needed.
+                          </p>
+                        ) : (
+                          <div className="space-y-1 pt-1 border-t border-slate-200/70 dark:border-slate-800">
+                            <label className="flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                              <Lightbulb className="h-3 w-3 shrink-0" />
+                              <span>Hint if student selects {c.label} (Optional · Supports LaTeX)</span>
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={c.wrongExplanation}
+                              onChange={(e) =>
+                                setChoices((prev) =>
+                                  prev.map((x, i) =>
+                                    i === idx ? { ...x, wrongExplanation: e.target.value } : x
+                                  )
+                                )
+                              }
+                              placeholder={`Explain why ${c.label} is a common trap or nudge the student...`}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                            />
+                            {c.wrongExplanation.trim() && (
+                              <div className="px-2.5 py-1.5 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/50 text-slate-700 dark:text-slate-300">
+                                <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 mr-1">
+                                  Hint Preview:
+                                </span>
+                                <MathText text={c.wrongExplanation} />
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="text-xs">
+                <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Explanation (Supports $...$, $$...$$, \(...\), \[...\], and \frac...)
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={explanation}
+                  onChange={(e) => setExplanation(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+                <div className="mt-1.5 p-2.5 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 space-y-1">
+                  <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    Explanation Preview
+                  </div>
+                  {explanation.trim() ? (
+                    <MathText text={explanation} />
+                  ) : (
+                    <span className="text-slate-400 dark:text-slate-500 italic">
+                      Live LaTeX explanation preview will appear here as you type...
+                    </span>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="flex items-center justify-end gap-2 px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 shrink-0">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onClose}
+            className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap shrink-0"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={loading || !curriculum || saving}
+            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+          >
+            {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            <span>{saving ? 'Saving...' : 'Save Question'}</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

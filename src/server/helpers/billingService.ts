@@ -1,0 +1,616 @@
+import crypto from 'crypto';
+import type { Request } from 'express';
+import { and, count, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { db } from '../../db/index.ts';
+import {
+  checkoutOrders,
+  discountCodes,
+  discountRedemptions,
+  payments,
+  rushSettings,
+  subscriptions,
+} from '../../db/schema.ts';
+import {
+  normalizeMonthlyPriceEgp,
+  resolveSubscriptionPlan,
+  type BillingType,
+} from '../../lib/subscriptionPlans.ts';
+import { getEffectiveSubscription } from './analytics.ts';
+import { evaluateDiscountCodeForPlan } from './discounts.ts';
+import { logSecurityEvent } from './securityAudit.ts';
+import {
+  cancelPaymobRemoteSubscription,
+  createPaymobUnifiedIntention,
+  ensurePaymobSubscriptionPlan,
+  PaymobApiError,
+  recordSubscriptionHistoryEntry,
+  resolvePublicAppOrigin,
+  validatePaymobEnv,
+} from '../services/paymob.ts';
+
+export async function getConfiguredMonthlyPriceEgp(): Promise<number> {
+  const [settings] = await db
+    .select({ monthlyPriceEgp: rushSettings.monthlyPriceEgp })
+    .from(rushSettings)
+    .limit(1);
+  return normalizeMonthlyPriceEgp(settings?.monthlyPriceEgp);
+}
+
+export interface CreateCheckoutParams {
+  req: Request;
+  user: {
+    id: number;
+    email: string;
+    displayName: string;
+  };
+  planId: string;
+  billingType?: BillingType;
+  discountCode?: string;
+  idempotencyKey?: string;
+  endpointLabel: string;
+}
+
+export type CreateCheckoutResult =
+  | {
+      ok: true;
+      activatedDirectly: true;
+      message: string;
+      paymentId: number | null;
+    }
+  | {
+      ok: true;
+      activatedDirectly: false;
+      paymentId: number;
+      specialReference: string;
+      checkoutUrl: string;
+      clientSecret: string;
+      billingType: BillingType;
+      planId: string;
+      amountCents: number;
+      currency: string;
+    }
+  | {
+      ok: false;
+      status: number;
+      error: string;
+      code?: string;
+    };
+
+export async function createPaymentCheckoutForUser(
+  params: CreateCheckoutParams
+): Promise<CreateCheckoutResult> {
+  const { user, planId, billingType, discountCode } = params;
+  const monthlyPriceEgp = await getConfiguredMonthlyPriceEgp();
+  const now = new Date();
+
+  if (billingType === 'recurring') {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Recurring subscriptions are currently disabled. Please select a one-time pass.',
+      code: 'RECURRING_DISABLED',
+    };
+  }
+
+  const resolvedPlan = resolveSubscriptionPlan(planId, now, monthlyPriceEgp, billingType);
+  if (!resolvedPlan) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Invalid subscription plan. Please choose a valid plan option.',
+      code: 'INVALID_PLAN',
+    };
+  }
+
+  let finalAmountCents = resolvedPlan.amountCents;
+  let finalPriceEgp = resolvedPlan.priceEgp;
+  let discountAmountEgp = 0;
+  let appliedDiscount: typeof discountCodes.$inferSelect | null = null;
+
+  if (discountCode && discountCode.trim()) {
+    if (resolvedPlan.billingType === 'recurring') {
+      return {
+        ok: false,
+        status: 400,
+        error:
+          'Promo codes currently apply to One-Time passes only. Switch to One-Time Payment to redeem a discount code.',
+        code: 'DISCOUNT_ONE_TIME_ONLY',
+      };
+    }
+
+    const evalResult = await evaluateDiscountCodeForPlan({
+      codeRaw: discountCode,
+      userId: user.id,
+      plan: resolvedPlan,
+    });
+    if (!evalResult.ok) {
+      return { ok: false, status: evalResult.status, error: evalResult.error };
+    }
+    appliedDiscount = evalResult.discount;
+    finalAmountCents = evalResult.pricing.finalAmountCents;
+    finalPriceEgp = evalResult.pricing.finalPriceEgp;
+    discountAmountEgp = evalResult.pricing.discountAmountEgp;
+  }
+
+  // Direct 100% off promo activation without external payment gateway
+  if (finalAmountCents === 0 && appliedDiscount) {
+    const periodEnd =
+      resolvedPlan.kind === 'exam'
+        ? resolvedPlan.expiresAt
+        : new Date(now.getTime() + resolvedPlan.durationDays * 24 * 60 * 60 * 1000);
+
+    let createdPaymentId: number | null = null;
+    try {
+      await db.transaction(async (tx) => {
+        const [incremented] = await tx
+          .update(discountCodes)
+          .set({
+            usedCount: sql`${discountCodes.usedCount} + 1`,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(discountCodes.id, appliedDiscount!.id),
+              eq(discountCodes.isActive, true),
+              or(isNull(discountCodes.maxUses), lt(discountCodes.usedCount, discountCodes.maxUses))
+            )
+          )
+          .returning({ id: discountCodes.id });
+
+        if (!incremented) {
+          throw new Error('DISCOUNT_LIMIT_REACHED');
+        }
+
+        if (
+          appliedDiscount!.maxUsesPerUser !== null &&
+          appliedDiscount!.maxUsesPerUser !== undefined &&
+          appliedDiscount!.maxUsesPerUser > 0
+        ) {
+          const [{ value: userUsed }] = await tx
+            .select({ value: count() })
+            .from(discountRedemptions)
+            .where(
+              and(
+                eq(discountRedemptions.discountCodeId, appliedDiscount!.id),
+                eq(discountRedemptions.userId, user.id),
+                eq(discountRedemptions.status, 'redeemed')
+              )
+            );
+          if (Number(userUsed) >= appliedDiscount!.maxUsesPerUser) {
+            throw new Error('DISCOUNT_USER_LIMIT_REACHED');
+          }
+        }
+
+        const [updatedSub] = await tx
+          .insert(subscriptions)
+          .values({
+            userId: user.id,
+            plan: 'premium',
+            planId: resolvedPlan.key,
+            billingType: 'one_time',
+            status: 'active',
+            provider: 'discount',
+            autoRenew: false,
+            currentPeriodStart: now,
+            currentPeriodEnd: periodEnd,
+            cancelAtPeriodEnd: false,
+            cancelledAt: null,
+            gracePeriodEndsAt: null,
+            updatedAt: now,
+          })
+          .onConflictDoUpdate({
+            target: subscriptions.userId,
+            set: {
+              plan: 'premium',
+              planId: resolvedPlan.key,
+              billingType: 'one_time',
+              status: 'active',
+              provider: 'discount',
+              autoRenew: false,
+              currentPeriodStart: now,
+              currentPeriodEnd: periodEnd,
+              cancelAtPeriodEnd: false,
+              cancelledAt: null,
+              gracePeriodEndsAt: null,
+              updatedAt: now,
+            },
+          })
+          .returning();
+
+        const promoRef = `promo-${appliedDiscount!.code}-${user.id}-${Date.now()}`;
+        const [promoPayment] = await tx
+          .insert(payments)
+          .values({
+            userId: user.id,
+            subscriptionId: updatedSub?.id ?? null,
+            planId: resolvedPlan.key,
+            billingType: 'one_time',
+            amountCents: 0,
+            currency: 'EGP',
+            status: 'succeeded',
+            paymentMethod: 'promo',
+            description: `${resolvedPlan.label} (100% Discount: ${appliedDiscount!.code})`,
+            externalInvoiceId: promoRef,
+            specialReference: promoRef,
+            paidAt: now,
+          })
+          .returning();
+        createdPaymentId = promoPayment?.id ?? null;
+
+        await tx.insert(discountRedemptions).values({
+          discountCodeId: appliedDiscount!.id,
+          userId: user.id,
+          codeUsed: appliedDiscount!.code,
+          planKey: resolvedPlan.key,
+          originalPriceEgp: resolvedPlan.priceEgp,
+          discountAmountEgp,
+          finalPriceEgp: 0,
+          merchantOrderId: promoRef,
+          status: 'redeemed',
+          redeemedAt: now,
+        });
+
+        if (updatedSub) {
+          await recordSubscriptionHistoryEntry(tx, {
+            userId: user.id,
+            subscriptionId: updatedSub.id,
+            paymentId: createdPaymentId,
+            planId: resolvedPlan.key,
+            billingType: 'one_time',
+            status: 'active',
+            eventType: 'activated',
+            startsAt: now,
+            expiresAt: periodEnd,
+            details: { provider: 'discount', code: appliedDiscount!.code },
+          });
+        }
+      });
+    } catch (txErr) {
+      if (txErr instanceof Error && txErr.message === 'DISCOUNT_LIMIT_REACHED') {
+        return {
+          ok: false,
+          status: 400,
+          error: 'This discount code has reached its usage limit.',
+        };
+      }
+      if (txErr instanceof Error && txErr.message === 'DISCOUNT_USER_LIMIT_REACHED') {
+        return {
+          ok: false,
+          status: 400,
+          error: 'You have already redeemed this discount code the maximum allowed times.',
+        };
+      }
+      throw txErr;
+    }
+
+    return {
+      ok: true,
+      activatedDirectly: true,
+      message: `${resolvedPlan.label} activated with 100% discount code ${appliedDiscount.code}!`,
+      paymentId: createdPaymentId,
+    };
+  }
+
+  const env = validatePaymobEnv();
+  if (!env.unifiedCheckoutConfigured) {
+    return {
+      ok: false,
+      status: 503,
+      error:
+        'Online Paymob Unified Checkout is not configured yet. Set PAYMOB_PUBLIC_KEY, PAYMOB_SECRET_KEY, PAYMOB_HMAC_SECRET, PAYMOB_INTEGRATION_ID, and PAYMOB_BASE_URL.',
+      code: 'PAYMOB_NOT_CONFIGURED',
+    };
+  }
+
+  if (resolvedPlan.billingType === 'recurring' && !env.recurringConfigured) {
+    return {
+      ok: false,
+      status: 503,
+      error:
+        'Recurring Paymob billing requires PAYMOB_API_KEY, PAYMOB_INTEGRATION_ID, PAYMOB_SECRET_KEY, PAYMOB_PUBLIC_KEY, PAYMOB_HMAC_SECRET, and PAYMOB_BASE_URL.',
+      code: 'PAYMOB_RECURRING_NOT_CONFIGURED',
+    };
+  }
+
+  const ts = Date.now();
+  const nonce = crypto.randomBytes(5).toString('hex');
+  const specialReference =
+    resolvedPlan.billingType === 'recurring'
+      ? `satlyr-${user.id}-${resolvedPlan.durationDays}-${ts}${nonce}`
+      : resolvedPlan.kind === 'exam' && resolvedPlan.examDate
+      ? `satlye-${user.id}-${resolvedPlan.examDate.replace(/-/g, '')}-${ts}${nonce}`
+      : `satlyd-${user.id}-${resolvedPlan.durationDays}-${ts}${nonce}`;
+
+  const itemDescription = appliedDiscount
+    ? `${resolvedPlan.description} (Promo: ${appliedDiscount.code})`
+    : resolvedPlan.description;
+
+  const appOrigin = resolvePublicAppOrigin(params.req);
+  const notificationUrl = `${appOrigin}/api/webhooks/paymob`;
+
+  // Server-side Idempotency: Reuse recent unexpired pending checkout session for identical user, plan & amount
+  const activePendingCutoff = new Date(now.getTime() - 15 * 60_000);
+  const [existingPending] = await db
+    .select()
+    .from(payments)
+    .where(
+      and(
+        eq(payments.userId, user.id),
+        eq(payments.planId, resolvedPlan.key),
+        eq(payments.amountCents, finalAmountCents),
+        eq(payments.status, 'pending'),
+        sql`${payments.createdAt} > ${activePendingCutoff}`
+      )
+    )
+    .orderBy(desc(payments.id))
+    .limit(1);
+
+  if (
+    existingPending &&
+    existingPending.paymobIntentionId &&
+    existingPending.externalInvoiceId
+  ) {
+    const publicKey = process.env.PAYMOB_PUBLIC_KEY?.trim() || '';
+    const checkoutUrl = `${env.baseUrl}/unifiedcheckout/?publicKey=${encodeURIComponent(
+      publicKey
+    )}&clientSecret=${encodeURIComponent(existingPending.externalInvoiceId)}`;
+
+    return {
+      ok: true,
+      activatedDirectly: false,
+      paymentId: existingPending.id,
+      specialReference: existingPending.specialReference || '',
+      checkoutUrl,
+      clientSecret: existingPending.externalInvoiceId,
+      billingType: resolvedPlan.billingType,
+      planId: resolvedPlan.key,
+      amountCents: finalAmountCents,
+      currency: env.currency,
+    };
+  }
+
+  // Create server-authored pending payment row first so redirection_url carries the exact numeric payment ID (without query params Paymob might append '?' to)
+  const [pendingPayment] = await db
+    .insert(payments)
+    .values({
+      userId: user.id,
+      planId: resolvedPlan.key,
+      billingType: resolvedPlan.billingType,
+      amountCents: finalAmountCents,
+      currency: env.currency,
+      status: 'pending',
+      paymentMethod: 'paymob',
+      description: itemDescription,
+      specialReference,
+    })
+    .returning();
+
+  const redirectionUrl = `${appOrigin}/payment-result/${pendingPayment.id}`;
+
+  try {
+    let paymobPlanId: string | undefined;
+    if (resolvedPlan.billingType === 'recurring') {
+      const ensured = await ensurePaymobSubscriptionPlan({
+        plan: resolvedPlan,
+        amountCents: finalAmountCents,
+        currency: env.currency,
+        webhookUrl: notificationUrl,
+      });
+      paymobPlanId = ensured.paymobPlanId;
+    }
+
+    const intention = await createPaymobUnifiedIntention({
+      amountCents: finalAmountCents,
+      currency: env.currency,
+      itemName: resolvedPlan.label,
+      itemDescription,
+      userEmail: user.email,
+      userDisplayName: user.displayName,
+      specialReference,
+      notificationUrl,
+      redirectionUrl,
+      billingType: resolvedPlan.billingType,
+      subscriptionPlanId: paymobPlanId,
+      extras: {
+        paymentId: pendingPayment.id,
+        userId: user.id,
+        planId: resolvedPlan.key,
+        billingType: resolvedPlan.billingType,
+        ...(paymobPlanId ? { subscription_plan_id: paymobPlanId } : {}),
+      },
+    });
+
+    await db
+      .update(payments)
+      .set({
+        paymobIntentionId: intention.intentionId || null,
+        paymobOrderId: intention.paymobOrderId || null,
+        externalInvoiceId: intention.clientSecret || null,
+        updatedAt: new Date(),
+      })
+      .where(eq(payments.id, pendingPayment.id));
+
+    await db.insert(checkoutOrders).values({
+      merchantOrderId: specialReference,
+      paymobOrderId: intention.paymobOrderId,
+      userId: user.id,
+      planKey: resolvedPlan.key,
+      planKind: resolvedPlan.kind,
+      planLabel: resolvedPlan.label,
+      durationDays: resolvedPlan.durationDays,
+      examDate: resolvedPlan.examDate ?? null,
+      expectedAmountCents: finalAmountCents,
+      currency: env.currency,
+      discountCodeId: appliedDiscount?.id ?? null,
+      discountCodeUsed: appliedDiscount?.code ?? null,
+      discountAmountEgp,
+      status: 'pending',
+    });
+
+    if (appliedDiscount) {
+      await db.insert(discountRedemptions).values({
+        discountCodeId: appliedDiscount.id,
+        userId: user.id,
+        codeUsed: appliedDiscount.code,
+        planKey: resolvedPlan.key,
+        originalPriceEgp: resolvedPlan.priceEgp,
+        discountAmountEgp,
+        finalPriceEgp,
+        merchantOrderId: specialReference,
+        status: 'pending',
+        redeemedAt: null,
+      });
+    }
+
+    if (paymobPlanId) {
+      // Save pending Paymob Plan ID reference on subscription metadata only if user does not have a conflicting active recurring plan
+      await db
+        .update(subscriptions)
+        .set({
+          paymobPlanId,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(subscriptions.userId, user.id), eq(subscriptions.plan, 'free')));
+    }
+
+    void logSecurityEvent({
+      eventType: 'CHECKOUT_INITIATED',
+      severity: 'info',
+      req: params.req,
+      userId: user.id,
+      endpoint: params.endpointLabel,
+      details: {
+        paymentId: pendingPayment.id,
+        specialReference,
+        planId: resolvedPlan.key,
+        billingType: resolvedPlan.billingType,
+        expectedAmountCents: finalAmountCents,
+        currency: env.currency,
+      },
+    });
+
+    return {
+      ok: true,
+      activatedDirectly: false,
+      paymentId: pendingPayment.id,
+      specialReference,
+      checkoutUrl: intention.checkoutUrl,
+      clientSecret: intention.clientSecret,
+      billingType: resolvedPlan.billingType,
+      planId: resolvedPlan.key,
+      amountCents: finalAmountCents,
+      currency: env.currency,
+    };
+  } catch (err) {
+    // Mark pending payment failed cleanly if intention creation fails
+    await db
+      .update(payments)
+      .set({
+        status: 'failed',
+        updatedAt: new Date(),
+      })
+      .where(eq(payments.id, pendingPayment.id));
+
+    if (err instanceof PaymobApiError) {
+      return {
+        ok: false,
+        status: err.status,
+        error: err.message,
+        code: err.code,
+      };
+    }
+    throw err;
+  }
+}
+
+export async function cancelSubscriptionForUser(params: {
+  userId: number;
+  req?: Request;
+  endpointLabel: string;
+}) {
+  const sub = await getEffectiveSubscription(params.userId);
+  if (
+    sub.plan !== 'premium' ||
+    (sub.status !== 'active' && sub.status !== 'trialing' && sub.status !== 'past_due')
+  ) {
+    return {
+      ok: false as const,
+      status: 400,
+      error: 'No active Premium subscription to cancel.',
+    };
+  }
+
+  if (sub.cancelAtPeriodEnd && !sub.autoRenew) {
+    return {
+      ok: true as const,
+      subscription: sub,
+      alreadyScheduled: true,
+      remoteCanceled: false,
+    };
+  }
+
+  let remoteCanceled = false;
+  if (sub.billingType === 'recurring' && sub.paymobSubscriptionId) {
+    const remoteRes = await cancelPaymobRemoteSubscription(sub.paymobSubscriptionId);
+    if (!remoteRes.ok) {
+      return {
+        ok: false as const,
+        status: 502,
+        error: `Unable to cancel recurring billing with Paymob: ${remoteRes.detail || 'Unknown error'}`,
+      };
+    }
+    remoteCanceled = true;
+  }
+
+  const now = new Date();
+  const [updated] = await db
+    .update(subscriptions)
+    .set({
+      autoRenew: false,
+      cancelAtPeriodEnd: true,
+      cancelledAt: now,
+      updatedAt: now,
+    })
+    .where(eq(subscriptions.userId, params.userId))
+    .returning();
+
+  if (updated) {
+    await recordSubscriptionHistoryEntry(db, {
+      userId: params.userId,
+      subscriptionId: updated.id,
+      planId: updated.planId || updated.provider || 'premium',
+      billingType: updated.billingType === 'recurring' ? 'recurring' : 'one_time',
+      status: updated.status,
+      eventType: 'cancel_scheduled',
+      startsAt: updated.currentPeriodStart,
+      expiresAt: updated.currentPeriodEnd,
+      details: {
+        provider: updated.provider,
+        remoteCanceled,
+        paymobSubscriptionId: updated.paymobSubscriptionId,
+      },
+    });
+  }
+
+  void logSecurityEvent({
+    eventType: 'SUBSCRIPTION_CANCEL_SCHEDULED',
+    severity: 'info',
+    req: params.req,
+    userId: params.userId,
+    endpoint: params.endpointLabel,
+    details: {
+      provider: sub.provider,
+      billingType: sub.billingType,
+      remoteCanceled,
+      currentPeriodEnd: sub.currentPeriodEnd,
+    },
+  });
+
+  const effective = await getEffectiveSubscription(params.userId);
+  return {
+    ok: true as const,
+    subscription: effective,
+    alreadyScheduled: false,
+    remoteCanceled,
+  };
+}

@@ -1,0 +1,109 @@
+import { count, eq } from 'drizzle-orm';
+import { db } from './index.ts';
+import {
+  domains,
+  rushSettings,
+  subjects,
+  topics,
+} from './schema.ts';
+import { DIGITAL_SAT_CURRICULUM } from './curriculum.ts';
+
+let seedPromise: Promise<void> | null = null;
+
+export async function ensureSeeded(): Promise<void> {
+  if (!seedPromise) {
+    seedPromise = runSeed().catch((err) => {
+      seedPromise = null;
+      throw err;
+    });
+  }
+  return seedPromise;
+}
+
+async function runSeed(): Promise<void> {
+  const [{ value: existingSubjectCount }] = await db
+    .select({ value: count() })
+    .from(subjects);
+
+  const [{ value: existingRushCount }] = await db
+    .select({ value: count() })
+    .from(rushSettings);
+
+  if (existingSubjectCount >= DIGITAL_SAT_CURRICULUM.length && existingRushCount > 0) {
+    return;
+  }
+
+  // 1. Ensure Core Digital SAT Curriculum (Subjects -> Domains -> Topics)
+  for (const subjDef of DIGITAL_SAT_CURRICULUM) {
+    let [subj] = await db
+      .select()
+      .from(subjects)
+      .where(eq(subjects.slug, subjDef.slug))
+      .limit(1);
+
+    if (!subj) {
+      [subj] = await db
+        .insert(subjects)
+        .values({
+          slug: subjDef.slug,
+          name: subjDef.name,
+          description: subjDef.description,
+          sortOrder: subjDef.sortOrder,
+        })
+        .returning();
+    }
+
+    for (const domDef of subjDef.domains) {
+      let [dom] = await db
+        .select()
+        .from(domains)
+        .where(eq(domains.slug, domDef.slug))
+        .limit(1);
+
+      if (!dom) {
+        [dom] = await db
+          .insert(domains)
+          .values({
+            subjectId: subj.id,
+            slug: domDef.slug,
+            name: domDef.name,
+            description: domDef.description,
+            sortOrder: domDef.sortOrder,
+          })
+          .returning();
+      }
+
+      for (const topDef of domDef.topics) {
+        const [top] = await db
+          .select()
+          .from(topics)
+          .where(eq(topics.slug, topDef.slug))
+          .limit(1);
+
+        if (!top) {
+          await db.insert(topics).values({
+            subjectId: subj.id,
+            domainId: dom.id,
+            slug: topDef.slug,
+            name: topDef.name,
+            description: topDef.description,
+            sortOrder: topDef.sortOrder,
+          });
+        }
+      }
+    }
+  }
+
+  // 2. Ensure Default Rush / Quota Settings
+  if (existingRushCount === 0) {
+    await db.insert(rushSettings).values({
+      enabled: true,
+      allowedTimePresetsJson: [15, 30, 45, 60],
+      defaultQuestions: 10,
+      freeDailyLimit: 3,
+      freeDailyQuestionLimit: 25,
+      freeBookmarkLimit: 15,
+      monthlyPriceEgp: 250,
+    });
+  }
+}

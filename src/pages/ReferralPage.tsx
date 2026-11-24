@@ -1,0 +1,648 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Check,
+  Clock,
+  Copy,
+  Crown,
+  Gift,
+  Link2,
+  LogIn,
+  RefreshCw,
+  Share2,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext.tsx';
+import type { NavRoute } from '../components/SidebarLayout.tsx';
+import {
+  REFERRAL_REWARD_DAYS,
+  buildReferralInviteUrl,
+  normalizeReferralCode,
+} from '../lib/referrals.ts';
+
+interface ReferralSignupRow {
+  id: number;
+  displayName: string;
+  maskedEmail: string;
+  codeUsed: string;
+  rewardDaysGranted: number;
+  status: string;
+  createdAt: string;
+}
+
+interface ReferralDashboardData {
+  activeCode: string | null;
+  codeCreatedAt: string | null;
+  rewardDaysPerSignup: number;
+  totalSignups: number;
+  totalDaysEarned: number;
+  alreadyReferred: boolean;
+  canClaimReferral: boolean;
+  referredBy: {
+    codeUsed: string;
+    joinedAt: string;
+  } | null;
+  subscription: {
+    plan: 'free' | 'premium';
+    status: string;
+    provider: string;
+    currentPeriodEnd?: string | null;
+  };
+  signups: ReferralSignupRow[];
+}
+
+interface ReferralPageProps {
+  onNavigate?: (route: NavRoute) => void;
+}
+
+function formatRemainingTime(endIso?: string | null): string | null {
+  if (!endIso) return null;
+  const diffMs = new Date(endIso).getTime() - Date.now();
+  if (diffMs <= 0) return 'Expired';
+  const totalHours = Math.ceil(diffMs / (1000 * 60 * 60));
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  if (days > 0) {
+    return hours > 0 ? `${days}d ${hours}h left` : `${days}d left`;
+  }
+  return `${totalHours}h left`;
+}
+
+export function ReferralPage({ onNavigate }: ReferralPageProps) {
+  const {
+    profile,
+    isPremium,
+    subscription,
+    pendingReferralCode,
+    apiFetch,
+    refreshAccount,
+    signInWithGoogle,
+  } = useAuth();
+
+  const [data, setData] = useState<ReferralDashboardData | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [copiedType, setCopiedType] = useState<'link' | 'code' | null>(null);
+  const [claimCodeInput, setClaimCodeInput] = useState('');
+  const [claiming, setClaiming] = useState(false);
+  const [pendingInviteInfo, setPendingInviteInfo] = useState<{
+    code: string;
+    referrerDisplayName: string;
+  } | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadReferrals = useCallback(async () => {
+    if (!profile) {
+      setData(null);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiFetch<ReferralDashboardData>('/api/account/referrals');
+      setData(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load referral information.');
+    } finally {
+      setLoading(false);
+    }
+  }, [apiFetch, profile]);
+
+  useEffect(() => {
+    loadReferrals();
+  }, [loadReferrals]);
+
+  useEffect(() => {
+    if (!pendingReferralCode || profile) {
+      setPendingInviteInfo(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/account/referrals/validate/${encodeURIComponent(pendingReferralCode)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload) => {
+        if (!cancelled && payload?.valid) {
+          setPendingInviteInfo({
+            code: payload.code,
+            referrerDisplayName: payload.referrerDisplayName || 'a SatlyPrep student',
+          });
+        }
+      })
+      .catch(() => {
+        // Ignore validation failure for preview banner
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingReferralCode, profile]);
+
+  const handleGenerateLink = async (regenerate = false) => {
+    setGenerating(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await apiFetch<{ activeCode: string }>('/api/account/referrals/generate', {
+        method: 'POST',
+        body: JSON.stringify({ regenerate }),
+      });
+      await loadReferrals();
+      setFeedback(
+        regenerate
+          ? `New unique invite link generated (${res.activeCode}).`
+          : 'Your unique invite link is ready to share.'
+      );
+      setTimeout(() => setFeedback(null), 3500);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not generate invite link.');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleCopy = async (text: string, type: 'link' | 'code') => {
+    try {
+      await navigator.clipboard?.writeText(text);
+      setCopiedType(type);
+      setTimeout(() => setCopiedType(null), 2000);
+    } catch {
+      setError('Could not copy to clipboard. Please copy manually.');
+    }
+  };
+
+  const handleShare = async (inviteUrl: string) => {
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({
+          title: 'Join me on SatlyPrep',
+          text: 'Practice Digital SAT questions, FLASH drills, and adaptive tests on SatlyPrep.',
+          url: inviteUrl,
+        });
+        return;
+      } catch {
+        // Fall through to copy on cancel or unsupported share target
+      }
+    }
+    await handleCopy(inviteUrl, 'link');
+  };
+
+  const handleClaimManualCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = normalizeReferralCode(claimCodeInput);
+    if (!clean) {
+      setError('Please enter an invite code.');
+      return;
+    }
+    setClaiming(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await apiFetch<{
+        claimed: boolean;
+        rewardDaysGranted: number;
+        referrerDisplayName: string;
+      }>('/api/account/referrals/claim', {
+        method: 'POST',
+        body: JSON.stringify({ code: clean }),
+      });
+      setClaimCodeInput('');
+      await Promise.all([loadReferrals(), refreshAccount()]);
+      setFeedback(
+        `Invite code applied! ${res.referrerDisplayName} earned +${res.rewardDaysGranted} days of SatlyPrep Pro.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not apply invite code.');
+    } finally {
+      setClaiming(false);
+    }
+  };
+
+  if (!profile) {
+    return (
+      <div className="max-w-2xl mx-auto mt-6 space-y-5">
+        {pendingInviteInfo && (
+          <div className="rounded-2xl border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/30 p-5 space-y-1.5">
+            <p className="text-xs font-semibold text-blue-700 dark:text-blue-300">
+              Pending Referral Invite · Code {pendingInviteInfo.code}
+            </p>
+            <p className="text-sm text-slate-800 dark:text-slate-100">
+              You were invited by{' '}
+              <span className="font-semibold">{pendingInviteInfo.referrerDisplayName}</span>. Sign in with Google to create your SatlyPrep account and credit them +{REFERRAL_REWARD_DAYS} days of Premium access.
+            </p>
+          </div>
+        )}
+
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 sm:p-10 text-center space-y-4">
+          <div className="h-12 w-12 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-100 dark:border-blue-900/60 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto">
+            <Gift className="h-6 w-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-2xl font-display font-bold text-slate-900 dark:text-white text-balance">
+              Invite Friends &amp; Earn Extra Premium Days
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
+              Sign in with Google to generate your unique invite link, track successful signups, and earn +{REFERRAL_REWARD_DAYS} days of SatlyPrep Pro for every friend who joins.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={signInWithGoogle}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors"
+          >
+            <LogIn className="h-4 w-4" />
+            <span>Sign in with Google</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const activeSub = data?.subscription || subscription;
+  const periodEnd = activeSub?.currentPeriodEnd || null;
+  const remainingLabel = formatRemainingTime(periodEnd);
+  const rewardDaysPerSignup = data?.rewardDaysPerSignup ?? REFERRAL_REWARD_DAYS;
+  const inviteUrl = data?.activeCode ? buildReferralInviteUrl(data.activeCode) : '';
+
+  const membershipSummary = isPremium
+    ? periodEnd
+      ? `Pro (${remainingLabel || 'Active'})`
+      : 'Pro (Unlimited)'
+    : 'Free Plan';
+
+  return (
+    <div className="max-w-5xl space-y-6 pb-8">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Invite &amp; Earn Membership Rewards
+          </p>
+          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-slate-900 dark:text-white mt-1 text-balance">
+            Referral Program
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+            Generate a unique invite link and earn{' '}
+            <span className="font-semibold text-slate-900 dark:text-white">
+              +{rewardDaysPerSignup} extra days of Premium access
+            </span>{' '}
+            for each new student who signs up.
+          </p>
+        </div>
+
+        {onNavigate && (
+          <button
+            type="button"
+            onClick={() => onNavigate(isPremium ? 'settings' : 'subscribe')}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+          >
+            <Crown className="h-3.5 w-3.5 text-amber-500" />
+            <span>{isPremium ? 'View Membership' : 'Explore Pro Plans'}</span>
+          </button>
+        )}
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 text-sm text-rose-700 dark:text-rose-300">
+          {error}
+        </div>
+      )}
+
+      {feedback && (
+        <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/30 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
+          {feedback}
+        </div>
+      )}
+
+      {/* 3-Column KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+            <span>Successful Signups</span>
+            <Users className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+          </div>
+          <div className="text-2xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-2">
+            {loading && !data ? '—' : data?.totalSignups ?? 0}
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Verified new accounts via your link
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+            <span>Premium Days Earned</span>
+            <Gift className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+          </div>
+          <div className="text-2xl font-display font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-2">
+            {loading && !data ? '—' : `+${data?.totalDaysEarned ?? 0} days`}
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+            +{rewardDaysPerSignup} days per qualifying signup
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+            <span>Current Membership</span>
+            <Clock className="h-4 w-4 text-amber-500" />
+          </div>
+          <div className="text-2xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-2 truncate">
+            {membershipSummary}
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums truncate">
+            {isPremium && periodEnd
+              ? `Valid through ${new Date(periodEnd).toLocaleDateString()}`
+              : isPremium
+              ? 'Unlimited Pro access active'
+              : 'Earn days automatically on first signup'}
+          </p>
+        </div>
+      </div>
+
+      {/* Invite Link Generator Card */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Link2 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+              <span>Your Unique Invite Link</span>
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Share this link with friends preparing for the Digital SAT. Rewards stack directly onto any active Premium time.
+            </p>
+          </div>
+
+          {data?.activeCode && (
+            <button
+              type="button"
+              disabled={generating}
+              onClick={() => handleGenerateLink(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${generating ? 'animate-spin' : ''}`} />
+              <span>{generating ? 'Generating...' : 'Generate New Link'}</span>
+            </button>
+          )}
+        </div>
+
+        {loading && !data ? (
+          <div className="h-12 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
+        ) : !data?.activeCode ? (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-2">
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              You have not generated an invite link yet. Create your personal link in one click to start inviting friends.
+            </p>
+            <button
+              type="button"
+              disabled={generating}
+              onClick={() => handleGenerateLink(false)}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+            >
+              <Gift className="h-4 w-4" />
+              <span>{generating ? 'Generating Link...' : 'Generate Unique Invite Link'}</span>
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <input
+                type="text"
+                readOnly
+                value={inviteUrl}
+                onFocus={(e) => e.currentTarget.select()}
+                aria-label="Your unique referral invite link"
+                className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono text-xs sm:text-sm text-slate-800 dark:text-slate-100 select-all"
+              />
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleCopy(inviteUrl, 'link')}
+                  className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                >
+                  {copiedType === 'link' ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" />
+                      <span>Copied Link</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Copy Link</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleShare(inviteUrl)}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  <span>Share</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+              <span>
+                Invite Code:{' '}
+                <span className="font-mono font-bold text-slate-900 dark:text-white">
+                  {data.activeCode}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => handleCopy(data.activeCode!, 'code')}
+                className="text-blue-600 dark:text-blue-400 hover:underline font-semibold"
+              >
+                {copiedType === 'code' ? 'Code copied' : 'Copy code'}
+              </button>
+              {data.codeCreatedAt && (
+                <span>· Active since {new Date(data.codeCreatedAt).toLocaleDateString()}</span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 3-Step Horizontal Breakdown separated by hairline divider */}
+        <div className="pt-4 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+          <div>
+            <p className="font-semibold text-slate-900 dark:text-white">
+              01. Generate your invite link
+            </p>
+            <p className="text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+              Create your personal link above and send it via WhatsApp, Discord, or email.
+            </p>
+          </div>
+          <div>
+            <p className="font-semibold text-slate-900 dark:text-white">
+              02. Friend signs up
+            </p>
+            <p className="text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+              Your friend opens your link and signs in with Google to create a new SatlyPrep account.
+            </p>
+          </div>
+          <div>
+            <p className="font-semibold text-slate-900 dark:text-white">
+              03. Earn +{rewardDaysPerSignup} Premium days
+            </p>
+            <p className="text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+              Extra Pro days are automatically credited and added onto any existing membership period.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Eligible New-User Manual Code Entry */}
+      {data?.canClaimReferral && (
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
+          <div>
+            <h2 className="text-sm font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <UserPlus className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+              <span>Were You Invited by a Friend?</span>
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Since your account was created within the last 24 hours, you can apply a friend&apos;s invite code below if you didn&apos;t sign up directly from their link.
+            </p>
+          </div>
+
+          <form onSubmit={handleClaimManualCode} className="flex flex-col sm:flex-row gap-2.5">
+            <input
+              type="text"
+              placeholder="e.g. SATLY-7K4M9P"
+              value={claimCodeInput}
+              onChange={(e) => setClaimCodeInput(e.target.value)}
+              maxLength={32}
+              className="sm:max-w-xs px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-sm uppercase"
+            />
+            <button
+              type="submit"
+              disabled={claiming || !claimCodeInput.trim()}
+              className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity whitespace-nowrap"
+            >
+              {claiming ? 'Applying...' : 'Apply Invite Code'}
+            </button>
+          </form>
+        </section>
+      )}
+
+      {data?.alreadyReferred && data.referredBy && (
+        <div className="text-xs text-slate-500 dark:text-slate-400 px-1">
+          Account attributed via invite code{' '}
+          <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+            {data.referredBy.codeUsed}
+          </span>{' '}
+          on {new Date(data.referredBy.joinedAt).toLocaleDateString()}.
+        </div>
+      )}
+
+      {/* Tracked Successful Signups Table */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
+              Successful Signups ({data?.totalSignups ?? 0})
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Track every friend who joined through your invite link and the Premium days credited.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={loadReferrals}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
+
+        {loading && !data ? (
+          <div className="p-6 space-y-3">
+            {[1, 2, 3].map((row) => (
+              <div
+                key={row}
+                className="h-10 rounded-lg bg-slate-100 dark:bg-slate-800 animate-pulse"
+              />
+            ))}
+          </div>
+        ) : !data || data.signups.length === 0 ? (
+          <div className="p-8 text-center space-y-3">
+            <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+              No referral signups tracked yet
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+              Once a friend signs up using your unique link, their signup and your +{rewardDaysPerSignup}-day Premium reward will appear here immediately.
+            </p>
+            {data?.activeCode ? (
+              <button
+                type="button"
+                onClick={() => handleCopy(inviteUrl, 'link')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>{copiedType === 'link' ? 'Copied Invite Link' : 'Copy Invite Link'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={generating}
+                onClick={() => handleGenerateLink(false)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+              >
+                <Gift className="h-3.5 w-3.5" />
+                <span>Generate Unique Invite Link</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/40">
+                  <th className="py-2.5 px-6 text-left font-medium">Invited Friend</th>
+                  <th className="py-2.5 px-4 text-left font-medium">Invite Code</th>
+                  <th className="py-2.5 px-4 text-left font-medium">Signed Up</th>
+                  <th className="py-2.5 px-4 text-left font-medium">Status</th>
+                  <th className="py-2.5 px-6 text-right font-medium">Premium Reward</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {data.signups.map((row) => (
+                  <tr
+                    key={row.id}
+                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                  >
+                    <td className="py-3 px-6">
+                      <div className="font-semibold text-slate-900 dark:text-white">
+                        {row.displayName}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                        {row.maskedEmail}
+                      </div>
+                    </td>
+                    <td className="py-3 px-4 font-mono text-slate-600 dark:text-slate-300">
+                      {row.codeUsed}
+                    </td>
+                    <td className="py-3 px-4 tabular-nums text-slate-600 dark:text-slate-300">
+                      {new Date(row.createdAt).toLocaleDateString()}
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                        Credited
+                      </span>
+                    </td>
+                    <td className="py-3 px-6 text-right font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                      +{row.rewardDaysGranted} days
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

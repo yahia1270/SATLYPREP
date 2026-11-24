@@ -1,0 +1,2821 @@
+import { Router } from 'express';
+import { and, asc, count, desc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { db } from '../../db/index.ts';
+import {
+  answerChoices,
+  bannedAccounts,
+  checkoutOrders,
+  discountCodes,
+  discountRedemptions,
+  domains,
+  examAttempts,
+  examModules,
+  examQuestions,
+  exams,
+  payments,
+  questions,
+  reportedQuestions,
+  rushSessions,
+  rushSettings,
+  securityAuditLogs,
+  subjects,
+  subscriptions,
+  topics,
+  users,
+} from '../../db/schema.ts';
+import { ensureSeeded } from '../../db/seed.ts';
+import { backfillMemberNumbers, isPermanentAdminEmail } from '../../db/users.ts';
+import { isValidDiscountCodeFormat, normalizeDiscountCode } from '../../lib/discountCodes.ts';
+import { adminAuth } from '../../lib/firebase-admin.ts';
+import { validateDisplayName } from '../../lib/usernameValidation.ts';
+import { AuthRequest, requireAdmin, requireAuth } from '../../middleware/auth.ts';
+import { expireStaleSubscriptions } from '../helpers/analytics.ts';
+import { parsePositiveIntId } from '../helpers/dbPermissions.ts';
+import {
+  createAuditedRateLimiter,
+  logSecurityEvent,
+} from '../helpers/securityAudit.ts';
+import {
+  cancelPaymobRemoteSubscription,
+  recordSubscriptionHistoryEntry,
+  refundPaymobTransaction,
+} from '../services/paymob.ts';
+import adminSurveysRouter from './adminSurveys.ts';
+import { adminStudentGradesRouter } from './studentGrades.ts';
+import { sanitizeAccountUser } from './auth.ts';
+
+const router = Router();
+
+const MAX_ADMIN_QUESTION_PAGE_LIMIT = 200;
+const MAX_ADMIN_BULK_BATCH = 200;
+
+const adminBulkLimiter = createAuditedRateLimiter({
+  bucket: 'admin:bulk',
+  windowMs: 5 * 60_000,
+  maxAttempts: 10,
+  message: 'Too many bulk question operations. Please wait a few minutes.',
+});
+
+router.use(requireAuth, requireAdmin);
+router.use('/surveys', adminSurveysRouter);
+router.use('/student-grades', adminStudentGradesRouter);
+
+router.get('/overview', async (_req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    await backfillMemberNumbers();
+    await expireStaleSubscriptions();
+    const [{ value: userCount }] = await db.select({ value: count() }).from(users);
+    const [{ value: premiumCount }] = await db
+      .select({ value: count() })
+      .from(subscriptions)
+      .where(
+        and(
+          eq(subscriptions.plan, 'premium'),
+          inArray(subscriptions.status, ['active', 'trialing'])
+        )
+      );
+    const [{ value: questionCount }] = await db.select({ value: count() }).from(questions);
+    const [{ value: publishedQuestionCount }] = await db
+      .select({ value: count() })
+      .from(questions)
+      .where(eq(questions.isPublished, true));
+    const [{ value: openReports }] = await db
+      .select({ value: count() })
+      .from(reportedQuestions)
+      .where(eq(reportedQuestions.status, 'open'));
+    const [{ value: examAttemptCount }] = await db.select({ value: count() }).from(examAttempts);
+    const [{ value: rushSessionCount }] = await db.select({ value: count() }).from(rushSessions);
+
+    const [revRow] = await db
+      .select({ totalCents: sql<number>`coalesce(sum(${payments.amountCents}), 0)` })
+      .from(payments)
+      .where(eq(payments.status, 'succeeded'));
+
+    res.json({
+      totalUsers: Number(userCount),
+      premiumSubscribers: Number(premiumCount),
+      totalQuestions: Number(questionCount),
+      publishedQuestions: Number(publishedQuestionCount),
+      openReports: Number(openReports),
+      examAttempts: Number(examAttemptCount),
+      rushSessions: Number(rushSessionCount),
+      totalRevenueCents: Number(revRow?.totalCents ?? 0),
+    });
+  } catch (error) {
+    console.error('Error in GET /api/admin/overview:', error);
+    res.status(500).json({ error: 'Failed to load admin overview.' });
+  }
+});
+
+router.get('/curriculum', async (_req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const allSubjects = await db.select().from(subjects).orderBy(subjects.sortOrder);
+    const allDomains = await db.select().from(domains).orderBy(domains.sortOrder);
+    const allTopics = await db.select().from(topics).orderBy(topics.sortOrder);
+    res.json({ subjects: allSubjects, domains: allDomains, topics: allTopics });
+  } catch (error) {
+    console.error('Error in GET /api/admin/curriculum:', error);
+    res.status(500).json({ error: 'Failed to load curriculum.' });
+  }
+});
+
+router.post('/curriculum/topics', async (req: AuthRequest, res) => {
+  try {
+    const schema = z.object({
+      subjectId: z.number().int().positive(),
+      domainId: z.number().int().positive(),
+      name: z.string().min(2).max(150),
+      description: z.string().max(500).default(''),
+      sortOrder: z.number().int().default(10),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid topic payload.' });
+
+    const [domain] = await db
+      .select({ id: domains.id, subjectId: domains.subjectId })
+      .from(domains)
+      .where(eq(domains.id, parsed.data.domainId))
+      .limit(1);
+    if (!domain || domain.subjectId !== parsed.data.subjectId) {
+      return res.status(400).json({ error: 'Selected domain does not belong to the chosen subject.' });
+    }
+
+    const slug = `${parsed.data.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '')}-${Date.now().toString().slice(-4)}`;
+
+    const [created] = await db
+      .insert(topics)
+      .values({
+        subjectId: parsed.data.subjectId,
+        domainId: parsed.data.domainId,
+        slug,
+        name: parsed.data.name,
+        description: parsed.data.description,
+        sortOrder: parsed.data.sortOrder,
+      })
+      .returning();
+
+    res.json({ topic: created });
+  } catch (error) {
+    console.error('Error creating topic:', error);
+    res.status(500).json({ error: 'Failed to create topic.' });
+  }
+});
+
+router.patch('/curriculum/topics/:id', async (req: AuthRequest, res) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid topic ID.' });
+
+    const schema = z.object({
+      name: z.string().min(2).max(150).optional(),
+      description: z.string().max(500).optional(),
+      domainId: z.number().int().positive().optional(),
+      sortOrder: z.number().int().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid topic update.' });
+
+    const [existingTopic] = await db
+      .select({ id: topics.id, subjectId: topics.subjectId })
+      .from(topics)
+      .where(eq(topics.id, id))
+      .limit(1);
+    if (!existingTopic) return res.status(404).json({ error: 'Topic not found.' });
+
+    if (parsed.data.domainId !== undefined) {
+      const [domain] = await db
+        .select({ id: domains.id, subjectId: domains.subjectId })
+        .from(domains)
+        .where(eq(domains.id, parsed.data.domainId))
+        .limit(1);
+      if (!domain || domain.subjectId !== existingTopic.subjectId) {
+        return res.status(400).json({ error: 'Domain does not belong to this topic subject.' });
+      }
+    }
+
+    const updateSet: Partial<typeof topics.$inferInsert> = {};
+    if (parsed.data.name !== undefined) updateSet.name = parsed.data.name;
+    if (parsed.data.description !== undefined) updateSet.description = parsed.data.description;
+    if (parsed.data.domainId !== undefined) updateSet.domainId = parsed.data.domainId;
+    if (parsed.data.sortOrder !== undefined) updateSet.sortOrder = parsed.data.sortOrder;
+
+    const [updated] = await db
+      .update(topics)
+      .set(updateSet)
+      .where(eq(topics.id, id))
+      .returning();
+    res.json({ topic: updated });
+  } catch (error) {
+    console.error('Error updating topic:', error);
+    res.status(500).json({ error: 'Failed to update topic.' });
+  }
+});
+
+// Question Management (Paginated)
+const adminQuestionsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(10000).default(1),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_ADMIN_QUESTION_PAGE_LIMIT)
+    .default(100),
+  search: z.string().max(120).optional(),
+});
+
+router.get('/questions', async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const parsedQuery = adminQuestionsQuerySchema.safeParse(req.query);
+    if (!parsedQuery.success) {
+      return res.status(400).json({
+        error: `Invalid pagination parameters. Page must be >= 1 and limit between 1 and ${MAX_ADMIN_QUESTION_PAGE_LIMIT}.`,
+      });
+    }
+
+    const { page, limit, search } = parsedQuery.data;
+    const trimmedSearch = search?.trim() || '';
+    const searchPattern = trimmedSearch ? `%${trimmedSearch}%` : null;
+
+    const searchWhere = searchPattern
+      ? or(
+          ilike(questions.code, searchPattern),
+          ilike(questions.promptText, searchPattern),
+          ilike(topics.name, searchPattern),
+          ilike(subjects.name, searchPattern)
+        )
+      : undefined;
+
+    const [{ value: totalRaw }] = await db
+      .select({ value: count() })
+      .from(questions)
+      .innerJoin(subjects, eq(questions.subjectId, subjects.id))
+      .innerJoin(domains, eq(questions.domainId, domains.id))
+      .innerJoin(topics, eq(questions.topicId, topics.id))
+      .where(searchWhere);
+
+    const total = Number(totalRaw);
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const safePage = Math.min(page, totalPages);
+    const offset = (safePage - 1) * limit;
+
+    const rows = await db
+      .select({
+        question: questions,
+        subjectName: subjects.name,
+        domainName: domains.name,
+        topicName: topics.name,
+      })
+      .from(questions)
+      .innerJoin(subjects, eq(questions.subjectId, subjects.id))
+      .innerJoin(domains, eq(questions.domainId, domains.id))
+      .innerJoin(topics, eq(questions.topicId, topics.id))
+      .where(searchWhere)
+      .orderBy(desc(questions.id))
+      .limit(limit)
+      .offset(offset);
+
+    const qIds = rows.map((r) => r.question.id);
+    const choicesRows =
+      qIds.length > 0
+        ? await db.select().from(answerChoices).where(inArray(answerChoices.questionId, qIds))
+        : [];
+
+    res.json({
+      questions: rows.map((r) => ({
+        ...r.question,
+        subjectName: r.subjectName,
+        domainName: r.domainName,
+        topicName: r.topicName,
+        choices: choicesRows
+          .filter((c) => c.questionId === r.question.id)
+          .sort((a, b) => a.label.localeCompare(b.label)),
+      })),
+      total,
+      page: safePage,
+      limit,
+      totalPages,
+    });
+  } catch (error) {
+    console.error('Error in GET /api/admin/questions:', error);
+    res.status(500).json({ error: 'Failed to load questions.' });
+  }
+});
+
+function isSafeDiagramUrl(val: string | null | undefined): boolean {
+  if (val === null || val === undefined) return true;
+  const trimmed = val.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+async function getEnrichedAdminQuestion(questionId: number) {
+  const [row] = await db
+    .select({
+      question: questions,
+      subjectName: subjects.name,
+      domainName: domains.name,
+      topicName: topics.name,
+    })
+    .from(questions)
+    .innerJoin(subjects, eq(questions.subjectId, subjects.id))
+    .innerJoin(domains, eq(questions.domainId, domains.id))
+    .innerJoin(topics, eq(questions.topicId, topics.id))
+    .where(eq(questions.id, questionId))
+    .limit(1);
+
+  if (!row) return null;
+
+  const choicesRows = await db
+    .select()
+    .from(answerChoices)
+    .where(eq(answerChoices.questionId, questionId));
+
+  return {
+    ...row.question,
+    subjectName: row.subjectName,
+    domainName: row.domainName,
+    topicName: row.topicName,
+    choices: choicesRows.sort((a, b) => a.label.localeCompare(b.label)),
+  };
+}
+
+function escapeCsvCell(value: unknown): string {
+  const str = value === null || value === undefined ? '' : String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+router.get('/questions/export', adminBulkLimiter, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const rows = await db
+      .select({
+        question: questions,
+        subjectSlug: subjects.slug,
+        domainSlug: domains.slug,
+        topicSlug: topics.slug,
+      })
+      .from(questions)
+      .innerJoin(subjects, eq(questions.subjectId, subjects.id))
+      .innerJoin(domains, eq(questions.domainId, domains.id))
+      .innerJoin(topics, eq(questions.topicId, topics.id))
+      .orderBy(
+        asc(subjects.sortOrder),
+        asc(domains.sortOrder),
+        asc(topics.sortOrder),
+        asc(questions.id)
+      );
+
+    const choicesRows = rows.length > 0 ? await db.select().from(answerChoices) : [];
+    const choicesByQId = new Map<
+      number,
+      Record<string, { choiceText: string; wrongExplanation: string | null }>
+    >();
+    for (const c of choicesRows) {
+      let entry = choicesByQId.get(c.questionId);
+      if (!entry) {
+        entry = {};
+        choicesByQId.set(c.questionId, entry);
+      }
+      entry[c.label] = {
+        choiceText: c.choiceText,
+        wrongExplanation: c.wrongExplanation,
+      };
+    }
+
+    const headers = [
+      'code',
+      'subjectSlug',
+      'domainSlug',
+      'topicSlug',
+      'difficulty',
+      'passageText',
+      'promptText',
+      'choiceA',
+      'choiceB',
+      'choiceC',
+      'choiceD',
+      'correctChoice',
+      'explanation',
+      'hintA',
+      'hintB',
+      'hintC',
+      'hintD',
+      'isPublished',
+      'isPremium',
+      'diagramUrl',
+      'subtopic',
+      'sourceInfo',
+    ];
+
+    const lines = [headers.join(',')];
+    for (const r of rows) {
+      const q = r.question;
+      const choiceMap = choicesByQId.get(q.id) || {};
+      const rowValues = [
+        q.code,
+        r.subjectSlug,
+        r.domainSlug,
+        r.topicSlug,
+        q.difficulty,
+        q.passageText ?? '',
+        q.promptText,
+        choiceMap.A?.choiceText ?? '',
+        choiceMap.B?.choiceText ?? '',
+        choiceMap.C?.choiceText ?? '',
+        choiceMap.D?.choiceText ?? '',
+        q.correctChoice,
+        q.explanation,
+        choiceMap.A?.wrongExplanation ?? '',
+        choiceMap.B?.wrongExplanation ?? '',
+        choiceMap.C?.wrongExplanation ?? '',
+        choiceMap.D?.wrongExplanation ?? '',
+        q.isPublished ? 'true' : 'false',
+        q.isPremium ? 'true' : 'false',
+        q.diagramUrl ?? '',
+        q.subtopic ?? '',
+        q.sourceInfo ?? '',
+      ];
+      lines.push(rowValues.map(escapeCsvCell).join(','));
+    }
+
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    await logSecurityEvent({
+      eventType: 'ADMIN_QUESTIONS_EXPORT',
+      severity: 'info',
+      req,
+      endpoint: 'GET /api/admin/questions/export',
+      questionCount: rows.length,
+    });
+    res.json({
+      csv: `\uFEFF${lines.join('\r\n')}`,
+      count: rows.length,
+      filename: `satlyprep_all_questions_${dateStamp}.csv`,
+    });
+  } catch (error) {
+    console.error('Error in GET /api/admin/questions/export:', error);
+    res.status(500).json({ error: 'Failed to export questions CSV.' });
+  }
+});
+
+router.get('/questions/:id', async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid question ID.' });
+    }
+    const enriched = await getEnrichedAdminQuestion(id);
+    if (!enriched) {
+      return res.status(404).json({ error: 'Question not found.' });
+    }
+    res.json({ question: enriched });
+  } catch (error) {
+    console.error('Error in GET /api/admin/questions/:id:', error);
+    res.status(500).json({ error: 'Failed to load question.' });
+  }
+});
+
+const questionPayloadSchema = z.object({
+  code: z.string().trim().min(2).max(60),
+  subjectId: z.number().int().positive(),
+  domainId: z.number().int().positive(),
+  topicId: z.number().int().positive(),
+  subtopic: z.string().nullable().optional(),
+  difficulty: z.enum(['easy', 'medium', 'hard', 'boss']),
+  passageText: z.string().nullable().optional(),
+  promptText: z.string().min(3),
+  diagramUrl: z
+    .string()
+    .max(2048)
+    .refine(isSafeDiagramUrl, {
+      message: 'Diagram URL must be an http(s) URL or a relative path starting with /.',
+    })
+    .nullable()
+    .optional(),
+  correctChoice: z.enum(['A', 'B', 'C', 'D']),
+  explanation: z.string().min(3),
+  sourceInfo: z.string().max(200).default('SATLY Original'),
+  isPublished: z.boolean().default(true),
+  isPremium: z.boolean().default(false),
+  choices: z
+    .array(
+      z.object({
+        label: z.enum(['A', 'B', 'C', 'D']),
+        choiceText: z.string().min(1),
+        wrongExplanation: z.string().nullable().optional(),
+      })
+    )
+    .length(4),
+});
+
+router.post('/questions', async (req: AuthRequest, res) => {
+  try {
+    const parsed = questionPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const msg = parsed.error.issues[0]?.message || 'Invalid question fields.';
+      return res.status(400).json({ error: msg });
+    }
+    const d = parsed.data;
+    const [domainRow] = await db
+      .select({ id: domains.id, subjectId: domains.subjectId })
+      .from(domains)
+      .where(eq(domains.id, d.domainId))
+      .limit(1);
+    if (!domainRow || domainRow.subjectId !== d.subjectId) {
+      return res.status(400).json({ error: 'Domain does not belong to the selected subject.' });
+    }
+
+    const [topicRow] = await db
+      .select({ id: topics.id, subjectId: topics.subjectId, domainId: topics.domainId })
+      .from(topics)
+      .where(eq(topics.id, d.topicId))
+      .limit(1);
+    if (!topicRow || topicRow.subjectId !== d.subjectId || topicRow.domainId !== d.domainId) {
+      return res.status(400).json({ error: 'Topic does not belong to the selected domain and subject.' });
+    }
+
+    const [existing] = await db
+      .select({ id: questions.id })
+      .from(questions)
+      .where(eq(questions.code, d.code))
+      .limit(1);
+
+    if (existing) {
+      return res.status(409).json({ error: `Question code "${d.code}" already exists.` });
+    }
+
+    const createdId = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(questions)
+        .values({
+          code: d.code,
+          subjectId: d.subjectId,
+          domainId: d.domainId,
+          topicId: d.topicId,
+          subtopic: d.subtopic?.trim() || null,
+          difficulty: d.difficulty,
+          passageText: d.passageText?.trim() || null,
+          promptText: d.promptText,
+          diagramUrl: d.diagramUrl?.trim() || null,
+          correctChoice: d.correctChoice,
+          explanation: d.explanation,
+          sourceInfo: d.sourceInfo?.trim() || 'SATLY Original',
+          isPublished: d.isPublished,
+          isPremium: d.isPremium,
+        })
+        .returning();
+
+      for (const c of d.choices) {
+        await tx.insert(answerChoices).values({
+          questionId: created.id,
+          label: c.label,
+          choiceText: c.choiceText,
+          wrongExplanation: c.wrongExplanation?.trim() || null,
+        });
+      }
+
+      return created.id;
+    });
+
+    const enriched = await getEnrichedAdminQuestion(createdId);
+    res.json({ question: enriched });
+  } catch (error) {
+    console.error('Error creating question:', error);
+    res.status(500).json({ error: 'Failed to create question.' });
+  }
+});
+
+router.patch('/questions/:id', async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid question ID.' });
+    }
+
+    const partialSchema = questionPayloadSchema.partial();
+    const parsed = partialSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const msg = parsed.error.issues[0]?.message || 'Invalid question update.';
+      return res.status(400).json({ error: msg });
+    }
+
+    const { choices, ...rawFields } = parsed.data;
+    const [existingQ] = await db
+      .select({
+        id: questions.id,
+        subjectId: questions.subjectId,
+        domainId: questions.domainId,
+        topicId: questions.topicId,
+      })
+      .from(questions)
+      .where(eq(questions.id, id))
+      .limit(1);
+
+    if (!existingQ) {
+      return res.status(404).json({ error: 'Question not found.' });
+    }
+
+    if (
+      rawFields.subjectId !== undefined ||
+      rawFields.domainId !== undefined ||
+      rawFields.topicId !== undefined
+    ) {
+      const nextSubjectId = rawFields.subjectId ?? existingQ.subjectId;
+      const nextDomainId = rawFields.domainId ?? existingQ.domainId;
+      const nextTopicId = rawFields.topicId ?? existingQ.topicId;
+
+      const [domainRow] = await db
+        .select({ id: domains.id, subjectId: domains.subjectId })
+        .from(domains)
+        .where(eq(domains.id, nextDomainId))
+        .limit(1);
+      if (!domainRow || domainRow.subjectId !== nextSubjectId) {
+        return res.status(400).json({ error: 'Domain does not belong to the selected subject.' });
+      }
+
+      const [topicRow] = await db
+        .select({ id: topics.id, subjectId: topics.subjectId, domainId: topics.domainId })
+        .from(topics)
+        .where(eq(topics.id, nextTopicId))
+        .limit(1);
+      if (!topicRow || topicRow.subjectId !== nextSubjectId || topicRow.domainId !== nextDomainId) {
+        return res.status(400).json({ error: 'Topic does not belong to the selected domain and subject.' });
+      }
+    }
+
+    if (rawFields.code !== undefined) {
+      const [duplicate] = await db
+        .select({ id: questions.id })
+        .from(questions)
+        .where(and(eq(questions.code, rawFields.code), ne(questions.id, id)))
+        .limit(1);
+      if (duplicate) {
+        return res
+          .status(409)
+          .json({ error: `Question code "${rawFields.code}" already exists.` });
+      }
+    }
+
+    const updateSet: Partial<typeof questions.$inferInsert> = {
+      ...rawFields,
+      updatedAt: new Date(),
+    };
+    if (rawFields.diagramUrl !== undefined) {
+      updateSet.diagramUrl = rawFields.diagramUrl?.trim() || null;
+    }
+    if (rawFields.passageText !== undefined) {
+      updateSet.passageText = rawFields.passageText?.trim() || null;
+    }
+    if (rawFields.subtopic !== undefined) {
+      updateSet.subtopic = rawFields.subtopic?.trim() || null;
+    }
+    if (rawFields.sourceInfo !== undefined) {
+      updateSet.sourceInfo = rawFields.sourceInfo?.trim() || 'SATLY Original';
+    }
+
+    await db.transaction(async (tx) => {
+      await tx.update(questions).set(updateSet).where(eq(questions.id, id));
+
+      if (choices) {
+        for (const c of choices) {
+          await tx
+            .insert(answerChoices)
+            .values({
+              questionId: id,
+              label: c.label,
+              choiceText: c.choiceText,
+              wrongExplanation: c.wrongExplanation?.trim() || null,
+            })
+            .onConflictDoUpdate({
+              target: [answerChoices.questionId, answerChoices.label],
+              set: {
+                choiceText: c.choiceText,
+                wrongExplanation: c.wrongExplanation?.trim() || null,
+              },
+            });
+        }
+      }
+    });
+
+    const enriched = await getEnrichedAdminQuestion(id);
+    res.json({ question: enriched });
+  } catch (error) {
+    console.error('Error updating question:', error);
+    res.status(500).json({ error: 'Failed to update question.' });
+  }
+});
+
+router.delete('/questions/:id', async (req: AuthRequest, res) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid question ID.' });
+    const [removed] = await db
+      .delete(questions)
+      .where(eq(questions.id, id))
+      .returning({ id: questions.id });
+    if (!removed) return res.status(404).json({ error: 'Question not found.' });
+    res.json({ deleted: true });
+  } catch (error) {
+    console.error('Error deleting question:', error);
+    res.status(500).json({ error: 'Failed to delete question.' });
+  }
+});
+
+router.post('/questions/bulk-delete', adminBulkLimiter, async (req: AuthRequest, res) => {
+  try {
+    const schema = z.object({
+      ids: z
+        .array(z.number().int().positive())
+        .min(1, 'Select at least one question.')
+        .max(
+          MAX_ADMIN_BULK_BATCH,
+          `At most ${MAX_ADMIN_BULK_BATCH} questions can be deleted per batch.`
+        ),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error:
+          parsed.error.issues[0]?.message ||
+          'Provide between 1 and 200 valid question IDs to delete.',
+      });
+    }
+
+    const uniqueIds = Array.from(new Set(parsed.data.ids));
+    const removed = await db
+      .delete(questions)
+      .where(inArray(questions.id, uniqueIds))
+      .returning({ id: questions.id });
+    const deletedIds = removed.map((row) => row.id);
+
+    await logSecurityEvent({
+      eventType: 'ADMIN_QUESTIONS_BULK_DELETE',
+      severity: 'warning',
+      req,
+      endpoint: 'POST /api/admin/questions/bulk-delete',
+      questionCount: deletedIds.length,
+      details: { requestedIdsCount: uniqueIds.length },
+    });
+
+    res.json({ deleted: true, deletedCount: deletedIds.length, deletedIds });
+  } catch (error) {
+    console.error('Error bulk deleting questions:', error);
+    res.status(500).json({ error: 'Failed to delete selected questions.' });
+  }
+});
+
+// Bulk Import (with duplicate-code Edit/Skip preview & field-level diff summary)
+const bulkImportRowSchema = z.object({
+  code: z.string().trim().min(2),
+  subjectSlug: z.enum(['reading-writing', 'math']),
+  domainSlug: z.string().trim().min(2),
+  topicSlug: z.string().trim().min(2),
+  difficulty: z.enum(['easy', 'medium', 'hard', 'boss']),
+  passageText: z.string().optional(),
+  promptText: z.string().min(3),
+  choiceA: z.string().min(1),
+  choiceB: z.string().min(1),
+  choiceC: z.string().min(1),
+  choiceD: z.string().min(1),
+  correctChoice: z.enum(['A', 'B', 'C', 'D']),
+  explanation: z.string().min(3),
+  hintA: z.string().optional(),
+  hintB: z.string().optional(),
+  hintC: z.string().optional(),
+  hintD: z.string().optional(),
+  wrongExplanationA: z.string().optional(),
+  wrongExplanationB: z.string().optional(),
+  wrongExplanationC: z.string().optional(),
+  wrongExplanationD: z.string().optional(),
+  isPublished: z.boolean().default(true),
+  isPremium: z.boolean().optional(),
+  diagramUrl: z.string().optional(),
+  subtopic: z.string().optional(),
+  sourceInfo: z.string().optional(),
+});
+
+type BulkImportRowInput = z.infer<typeof bulkImportRowSchema>;
+
+interface BulkImportFieldDiff {
+  field: string;
+  label: string;
+  before: string;
+  after: string;
+}
+
+interface PreparedBulkRow {
+  rowNumber: number;
+  data: BulkImportRowInput;
+  subjectId: number;
+  domainId: number;
+  topicId: number;
+  choiceMap: Array<{ label: 'A' | 'B' | 'C' | 'D'; text: string; hint: string | null }>;
+}
+
+function normalizeDiffText(val: string | null | undefined): string {
+  return (val ?? '').trim();
+}
+
+async function analyzeBulkImportRows(rawRows: unknown[]) {
+  const [allSubjects, allDomains, allTopics] = await Promise.all([
+    db.select().from(subjects),
+    db.select().from(domains),
+    db.select().from(topics),
+  ]);
+
+  const subjBySlug = new Map(allSubjects.map((s) => [s.slug, s]));
+  const subjById = new Map(allSubjects.map((s) => [s.id, s]));
+  const domBySlug = new Map(allDomains.map((d) => [d.slug, d]));
+  const domById = new Map(allDomains.map((d) => [d.id, d]));
+  const topBySlug = new Map(allTopics.map((t) => [t.slug, t]));
+  const topById = new Map(allTopics.map((t) => [t.id, t]));
+
+  const errors: Array<{ row: number; code?: string; message: string }> = [];
+  const preparedRows: PreparedBulkRow[] = [];
+  const seenCodes = new Map<string, number>();
+
+  for (let i = 0; i < rawRows.length; i++) {
+    const rawRow = rawRows[i];
+    const parsed = bulkImportRowSchema.safeParse(rawRow);
+    if (!parsed.success) {
+      const rawCode =
+        rawRow && typeof rawRow === 'object' && 'code' in rawRow
+          ? String((rawRow as { code?: unknown }).code || '').trim() || undefined
+          : undefined;
+      errors.push({
+        row: i + 1,
+        ...(rawCode ? { code: rawCode } : {}),
+        message: 'Missing required fields or invalid values.',
+      });
+      continue;
+    }
+
+    const r = parsed.data;
+    const prevRow = seenCodes.get(r.code);
+    if (prevRow !== undefined) {
+      errors.push({
+        row: i + 1,
+        code: r.code,
+        message: `Duplicate question code "${r.code}" inside uploaded file (already in row ${prevRow}).`,
+      });
+      continue;
+    }
+    seenCodes.set(r.code, i + 1);
+
+    const subj = subjBySlug.get(r.subjectSlug);
+    const dom = domBySlug.get(r.domainSlug);
+    const top = topBySlug.get(r.topicSlug);
+    if (!subj || !dom || !top) {
+      errors.push({
+        row: i + 1,
+        code: r.code,
+        message: `Unknown curriculum slug (${r.subjectSlug}/${r.domainSlug}/${r.topicSlug})`,
+      });
+      continue;
+    }
+    if (dom.subjectId !== subj.id || top.domainId !== dom.id || top.subjectId !== subj.id) {
+      errors.push({
+        row: i + 1,
+        code: r.code,
+        message: `Curriculum hierarchy mismatch (${r.subjectSlug}/${r.domainSlug}/${r.topicSlug})`,
+      });
+      continue;
+    }
+
+    if (r.diagramUrl && r.diagramUrl.trim()) {
+      const trimmedUrl = r.diagramUrl.trim();
+      const isRelative = trimmedUrl.startsWith('/') && !trimmedUrl.startsWith('//');
+      let isSafeHttp = false;
+      if (!isRelative) {
+        try {
+          const parsedUrl = new URL(trimmedUrl);
+          isSafeHttp = parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:';
+        } catch {
+          isSafeHttp = false;
+        }
+      }
+      if (!isRelative && !isSafeHttp) {
+        errors.push({
+          row: i + 1,
+          code: r.code,
+          message: 'diagramUrl must be a valid http(s) URL or relative path starting with /.',
+        });
+        continue;
+      }
+    }
+
+    preparedRows.push({
+      rowNumber: i + 1,
+      data: r,
+      subjectId: subj.id,
+      domainId: dom.id,
+      topicId: top.id,
+      choiceMap: [
+        {
+          label: 'A',
+          text: r.choiceA,
+          hint: (r.hintA?.trim() || r.wrongExplanationA?.trim() || '') || null,
+        },
+        {
+          label: 'B',
+          text: r.choiceB,
+          hint: (r.hintB?.trim() || r.wrongExplanationB?.trim() || '') || null,
+        },
+        {
+          label: 'C',
+          text: r.choiceC,
+          hint: (r.hintC?.trim() || r.wrongExplanationC?.trim() || '') || null,
+        },
+        {
+          label: 'D',
+          text: r.choiceD,
+          hint: (r.hintD?.trim() || r.wrongExplanationD?.trim() || '') || null,
+        },
+      ],
+    });
+  }
+
+  const uniqueCandidateCodes = Array.from(new Set(preparedRows.map((p) => p.data.code)));
+  const DB_IN_CHUNK_SIZE = 500;
+  const existingRows: Array<typeof questions.$inferSelect> = [];
+  for (let i = 0; i < uniqueCandidateCodes.length; i += DB_IN_CHUNK_SIZE) {
+    const chunk = uniqueCandidateCodes.slice(i, i + DB_IN_CHUNK_SIZE);
+    const rowsChunk = await db.select().from(questions).where(inArray(questions.code, chunk));
+    existingRows.push(...rowsChunk);
+  }
+
+  const existingIds = existingRows.map((q) => q.id);
+  const existingChoicesRows: Array<typeof answerChoices.$inferSelect> = [];
+  for (let i = 0; i < existingIds.length; i += DB_IN_CHUNK_SIZE) {
+    const chunk = existingIds.slice(i, i + DB_IN_CHUNK_SIZE);
+    const choicesChunk = await db
+      .select()
+      .from(answerChoices)
+      .where(inArray(answerChoices.questionId, chunk));
+    existingChoicesRows.push(...choicesChunk);
+  }
+
+  const choicesByQuestionId = new Map<
+    number,
+    Record<string, { choiceText: string; wrongExplanation: string | null }>
+  >();
+  for (const c of existingChoicesRows) {
+    let map = choicesByQuestionId.get(c.questionId);
+    if (!map) {
+      map = {};
+      choicesByQuestionId.set(c.questionId, map);
+    }
+    map[c.label] = { choiceText: c.choiceText, wrongExplanation: c.wrongExplanation };
+  }
+
+  const existingByCode = new Map(existingRows.map((q) => [q.code, q]));
+
+  const computeQuestionDiffs = (
+    existing: typeof questions.$inferSelect,
+    incoming: PreparedBulkRow
+  ): BulkImportFieldDiff[] => {
+    const diffs: BulkImportFieldDiff[] = [];
+    const r = incoming.data;
+    const oldSubj = subjById.get(existing.subjectId)?.slug || String(existing.subjectId);
+    const oldDom = domById.get(existing.domainId)?.slug || String(existing.domainId);
+    const oldTop = topById.get(existing.topicId)?.slug || String(existing.topicId);
+    const oldChoices = choicesByQuestionId.get(existing.id) || {};
+
+    const pushIfChanged = (
+      field: string,
+      label: string,
+      beforeRaw: string | null | undefined,
+      afterRaw: string | null | undefined
+    ) => {
+      const before = normalizeDiffText(beforeRaw);
+      const after = normalizeDiffText(afterRaw);
+      if (before !== after) {
+        diffs.push({ field, label, before, after });
+      }
+    };
+
+    pushIfChanged('subjectSlug', 'Subject', oldSubj, r.subjectSlug);
+    pushIfChanged('domainSlug', 'Domain', oldDom, r.domainSlug);
+    pushIfChanged('topicSlug', 'Topic', oldTop, r.topicSlug);
+    pushIfChanged('difficulty', 'Difficulty', existing.difficulty, r.difficulty);
+    pushIfChanged('passageText', 'Passage', existing.passageText, r.passageText);
+    pushIfChanged('promptText', 'Question', existing.promptText, r.promptText);
+
+    for (const c of incoming.choiceMap) {
+      const oldChoice = oldChoices[c.label];
+      pushIfChanged(`choice${c.label}`, `Choice ${c.label}`, oldChoice?.choiceText, c.text);
+      pushIfChanged(`hint${c.label}`, `Hint (${c.label})`, oldChoice?.wrongExplanation, c.hint);
+    }
+
+    pushIfChanged('correctChoice', 'Correct Choice', existing.correctChoice, r.correctChoice);
+    pushIfChanged('explanation', 'Explanation', existing.explanation, r.explanation);
+
+    if (existing.isPublished !== r.isPublished) {
+      diffs.push({
+        field: 'isPublished',
+        label: 'Published Status',
+        before: existing.isPublished ? 'Published' : 'Draft',
+        after: r.isPublished ? 'Published' : 'Draft',
+      });
+    }
+
+    if (r.isPremium !== undefined && existing.isPremium !== r.isPremium) {
+      diffs.push({
+        field: 'isPremium',
+        label: 'Premium Tier',
+        before: existing.isPremium ? 'Premium' : 'Free',
+        after: r.isPremium ? 'Premium' : 'Free',
+      });
+    }
+
+    if (r.diagramUrl !== undefined) {
+      pushIfChanged('diagramUrl', 'Diagram URL', existing.diagramUrl, r.diagramUrl);
+    }
+    if (r.subtopic !== undefined) {
+      pushIfChanged('subtopic', 'Subtopic', existing.subtopic, r.subtopic);
+    }
+    if (r.sourceInfo !== undefined) {
+      pushIfChanged('sourceInfo', 'Source Info', existing.sourceInfo, r.sourceInfo || 'SATLY Original');
+    }
+
+    return diffs;
+  };
+
+  return {
+    preparedRows,
+    existingByCode,
+    errors,
+    computeQuestionDiffs,
+  };
+}
+
+router.post('/questions/import-preview', async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    if (rows.length === 0) {
+      return res.status(400).json({ error: 'No rows provided for import.' });
+    }
+
+    const { preparedRows, existingByCode, errors, computeQuestionDiffs } =
+      await analyzeBulkImportRows(rows);
+
+    const duplicates: Array<{
+      row: number;
+      code: string;
+      existingQuestionId: number;
+      hasChanges: boolean;
+      changedFields: BulkImportFieldDiff[];
+    }> = [];
+    let newCount = 0;
+
+    for (const item of preparedRows) {
+      const existing = existingByCode.get(item.data.code);
+      if (existing) {
+        const changedFields = computeQuestionDiffs(existing, item);
+        duplicates.push({
+          row: item.rowNumber,
+          code: item.data.code,
+          existingQuestionId: existing.id,
+          hasChanges: changedFields.length > 0,
+          changedFields,
+        });
+      } else {
+        newCount += 1;
+      }
+    }
+
+    res.json({
+      totalRows: rows.length,
+      newCount,
+      duplicateCount: duplicates.length,
+      errorCount: errors.length,
+      duplicates,
+      errors,
+    });
+  } catch (error) {
+    console.error('Error previewing bulk import:', error);
+    res.status(500).json({ error: 'Failed to inspect bulk import rows.' });
+  }
+});
+
+router.post('/questions/import', adminBulkLimiter, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    if (rows.length === 0) {
+      return res.status(400).json({ error: 'No rows provided for import.' });
+    }
+
+    const decisionsSchema = z.record(z.string(), z.enum(['edit', 'skip'])).optional();
+    const parsedDecisions = decisionsSchema.safeParse(req.body?.conflictDecisions);
+    const conflictDecisions = parsedDecisions.success ? parsedDecisions.data || {} : {};
+
+    const { preparedRows, existingByCode, errors, computeQuestionDiffs } =
+      await analyzeBulkImportRows(rows);
+
+    let importedCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    const updatedQuestions: Array<{
+      row: number;
+      code: string;
+      editedFields: string[];
+      changedFields: BulkImportFieldDiff[];
+    }> = [];
+    const skippedQuestions: Array<{ row: number; code: string }> = [];
+
+    for (const item of preparedRows) {
+      const r = item.data;
+      const existing = existingByCode.get(r.code);
+
+      if (existing) {
+        const decision = conflictDecisions[r.code] ?? 'skip';
+        if (decision !== 'edit') {
+          skippedCount += 1;
+          skippedQuestions.push({ row: item.rowNumber, code: r.code });
+          continue;
+        }
+
+        const changedFields = computeQuestionDiffs(existing, item);
+        await db.transaction(async (tx) => {
+          const updateValues: Partial<typeof questions.$inferInsert> = {
+            subjectId: item.subjectId,
+            domainId: item.domainId,
+            topicId: item.topicId,
+            difficulty: r.difficulty,
+            passageText: r.passageText?.trim() || null,
+            promptText: r.promptText,
+            correctChoice: r.correctChoice,
+            explanation: r.explanation,
+            isPublished: r.isPublished,
+            updatedAt: new Date(),
+          };
+          if (r.isPremium !== undefined) {
+            updateValues.isPremium = r.isPremium;
+          }
+          if (r.diagramUrl !== undefined) {
+            updateValues.diagramUrl = r.diagramUrl.trim() || null;
+          }
+          if (r.subtopic !== undefined) {
+            updateValues.subtopic = r.subtopic.trim() || null;
+          }
+          if (r.sourceInfo !== undefined) {
+            updateValues.sourceInfo = r.sourceInfo.trim() || 'SATLY Original';
+          }
+
+          await tx.update(questions).set(updateValues).where(eq(questions.id, existing.id));
+
+          for (const c of item.choiceMap) {
+            await tx
+              .insert(answerChoices)
+              .values({
+                questionId: existing.id,
+                label: c.label,
+                choiceText: c.text,
+                wrongExplanation: c.hint,
+              })
+              .onConflictDoUpdate({
+                target: [answerChoices.questionId, answerChoices.label],
+                set: {
+                  choiceText: c.text,
+                  wrongExplanation: c.hint,
+                },
+              });
+          }
+        });
+
+        updatedCount += 1;
+        updatedQuestions.push({
+          row: item.rowNumber,
+          code: r.code,
+          editedFields: changedFields.map((d) => d.label),
+          changedFields,
+        });
+        continue;
+      }
+
+      const created = await db.transaction(async (tx) => {
+        const [inserted] = await tx
+          .insert(questions)
+          .values({
+            code: r.code,
+            subjectId: item.subjectId,
+            domainId: item.domainId,
+            topicId: item.topicId,
+            difficulty: r.difficulty,
+            passageText: r.passageText?.trim() || null,
+            promptText: r.promptText,
+            correctChoice: r.correctChoice,
+            explanation: r.explanation,
+            isPublished: r.isPublished,
+            ...(r.isPremium !== undefined ? { isPremium: r.isPremium } : {}),
+            ...(r.diagramUrl !== undefined ? { diagramUrl: r.diagramUrl.trim() || null } : {}),
+            ...(r.subtopic !== undefined ? { subtopic: r.subtopic.trim() || null } : {}),
+            ...(r.sourceInfo !== undefined
+              ? { sourceInfo: r.sourceInfo.trim() || 'SATLY Original' }
+              : {}),
+          })
+          .returning();
+
+        for (const c of item.choiceMap) {
+          await tx.insert(answerChoices).values({
+            questionId: inserted.id,
+            label: c.label,
+            choiceText: c.text,
+            wrongExplanation: c.hint,
+          });
+        }
+
+        return inserted;
+      });
+
+      existingByCode.set(r.code, created);
+      importedCount += 1;
+    }
+
+    await logSecurityEvent({
+      eventType: 'ADMIN_QUESTIONS_BULK_IMPORT',
+      severity: 'info',
+      req,
+      endpoint: 'POST /api/admin/questions/import',
+      questionCount: importedCount + updatedCount,
+      details: {
+        submittedRows: rows.length,
+        importedCount,
+        updatedCount,
+        skippedCount,
+        errorCount: errors.length,
+      },
+    });
+
+    res.json({
+      importedCount,
+      updatedCount,
+      skippedCount,
+      updatedQuestions,
+      skippedQuestions,
+      errors,
+    });
+  } catch (error) {
+    console.error('Error in bulk import:', error);
+    res.status(500).json({ error: 'Bulk import failed.' });
+  }
+});
+
+// Exam Management
+router.get('/exams', async (_req: AuthRequest, res) => {
+  try {
+    const allExams = await db.select().from(exams).orderBy(exams.id);
+    const allModules = await db.select().from(examModules).orderBy(examModules.id);
+    res.json({
+      exams: allExams.map((e) => ({
+        ...e,
+        modules: allModules.filter((m) => m.examId === e.id),
+      })),
+    });
+  } catch (error) {
+    console.error('Error loading admin exams:', error);
+    res.status(500).json({ error: 'Failed to load exams.' });
+  }
+});
+
+router.get('/exams/:id/questions', async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid exam ID.' });
+    }
+
+    const [exam] = await db.select().from(exams).where(eq(exams.id, id)).limit(1);
+    if (!exam) {
+      return res.status(404).json({ error: 'Exam not found.' });
+    }
+
+    const rawMods = await db.select().from(examModules).where(eq(examModules.examId, id));
+    const sortedMods = [...rawMods].sort((a, b) => {
+      const secA = a.section === 'reading-writing' ? 0 : 1;
+      const secB = b.section === 'reading-writing' ? 0 : 1;
+      if (secA !== secB) return secA - secB;
+      if (a.moduleNumber !== b.moduleNumber) return a.moduleNumber - b.moduleNumber;
+      return a.id - b.id;
+    });
+
+    const modIds = sortedMods.map((m) => m.id);
+    const rows =
+      modIds.length > 0
+        ? await db
+            .select({
+              moduleId: examQuestions.moduleId,
+              questionOrder: examQuestions.questionOrder,
+              question: questions,
+              subjectName: subjects.name,
+              domainName: domains.name,
+              topicName: topics.name,
+            })
+            .from(examQuestions)
+            .innerJoin(questions, eq(examQuestions.questionId, questions.id))
+            .innerJoin(subjects, eq(questions.subjectId, subjects.id))
+            .innerJoin(domains, eq(questions.domainId, domains.id))
+            .innerJoin(topics, eq(questions.topicId, topics.id))
+            .where(inArray(examQuestions.moduleId, modIds))
+            .orderBy(asc(examQuestions.questionOrder))
+        : [];
+
+    res.json({
+      exam: { id: exam.id, title: exam.title },
+      modules: sortedMods.map((m) => ({
+        id: m.id,
+        section: m.section,
+        moduleNumber: m.moduleNumber,
+        variant: m.variant,
+        title: m.title,
+        questions: rows
+          .filter((r) => r.moduleId === m.id)
+          .map((r) => ({
+            order: r.questionOrder,
+            id: r.question.id,
+            code: r.question.code,
+            subjectName: r.subjectName,
+            domainName: r.domainName,
+            topicName: r.topicName,
+            difficulty: r.question.difficulty,
+            promptText: r.question.promptText,
+            isPublished: r.question.isPublished,
+            isPremium: r.question.isPremium,
+          })),
+      })),
+    });
+  } catch (error) {
+    console.error('Error loading exam questions:', error);
+    res.status(500).json({ error: 'Failed to load exam questions.' });
+  }
+});
+
+router.patch('/exams/:id', async (req: AuthRequest, res) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid exam ID.' });
+
+    const schema = z.object({
+      title: z.string().min(3).optional(),
+      description: z.string().optional(),
+      estimatedDifficulty: z.string().optional(),
+      isPublished: z.boolean().optional(),
+      isPremium: z.boolean().optional(),
+      routingThresholdPct: z.number().int().min(30).max(95).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid exam update.' });
+
+    const { routingThresholdPct, ...examFields } = parsed.data;
+    const [updated] = await db
+      .update(exams)
+      .set(examFields)
+      .where(eq(exams.id, id))
+      .returning();
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Exam not found.' });
+    }
+
+    if (routingThresholdPct !== undefined) {
+      await db
+        .update(examModules)
+        .set({ routingThresholdPct })
+        .where(eq(examModules.examId, id));
+    }
+
+    res.json({ exam: updated });
+  } catch (error) {
+    console.error('Error updating exam:', error);
+    res.status(500).json({ error: 'Failed to update exam.' });
+  }
+});
+
+router.post('/exams', async (req: AuthRequest, res) => {
+  try {
+    const schema = z.object({
+      title: z.string().min(3),
+      description: z.string().min(5),
+      estimatedDifficulty: z.string().default('Standard Adaptive'),
+      isPremium: z.boolean().default(false),
+      isPublished: z.boolean().default(false),
+      routingThresholdPct: z.number().int().min(30).max(95).default(65),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid exam payload.' });
+
+    const allSubj = await db.select().from(subjects);
+    const rwSubj = allSubj.find((s) => s.slug === 'reading-writing');
+    const mathSubj = allSubj.find((s) => s.slug === 'math');
+    if (!rwSubj || !mathSubj) {
+      return res.status(400).json({ error: 'Core subjects have not been initialized yet.' });
+    }
+
+    const rwQs = await db
+      .select()
+      .from(questions)
+      .where(and(eq(questions.subjectId, rwSubj.id), eq(questions.isPublished, true)));
+    const mathQs = await db
+      .select()
+      .from(questions)
+      .where(and(eq(questions.subjectId, mathSubj.id), eq(questions.isPublished, true)));
+
+    if (rwQs.length === 0 && mathQs.length === 0) {
+      return res.status(400).json({
+        error:
+          'No published questions found in Question Bank. Add or import published questions before building a practice test.',
+      });
+    }
+
+    const slug = `satly-exam-${Date.now()}`;
+    const [created] = await db
+      .insert(exams)
+      .values({
+        slug,
+        title: parsed.data.title,
+        description: parsed.data.description,
+        estimatedDifficulty: parsed.data.estimatedDifficulty,
+        totalQuestions: Math.min(98, rwQs.length + mathQs.length),
+        totalDurationMinutes: 134,
+        isPremium: parsed.data.isPremium,
+        isPublished: parsed.data.isPublished,
+      })
+      .returning();
+
+    const shuffle = <T,>(arr: T[]) => [...arr].sort(() => Math.random() - 0.5);
+    const rwPool = shuffle(rwQs);
+    const mathPool = shuffle(mathQs);
+
+    const rwMod1 = rwPool.slice(0, 27);
+    const rwMod2E = rwPool.slice(27, 54);
+    const rwMod2H = rwPool.slice(54, 81);
+
+    const mathMod1 = mathPool.slice(0, 22);
+    const mathMod2E = mathPool.slice(22, 44);
+    const mathMod2H = mathPool.slice(44, 66);
+
+    const defs = [
+      { section: 'reading-writing', moduleNumber: 1, variant: 'base', title: 'Reading & Writing — Module 1', durationMinutes: 32, qs: rwMod1 },
+      { section: 'reading-writing', moduleNumber: 2, variant: 'easier', title: 'Reading & Writing — Module 2 (Standard)', durationMinutes: 32, qs: rwMod2E },
+      { section: 'reading-writing', moduleNumber: 2, variant: 'harder', title: 'Reading & Writing — Module 2 (Upper Adaptive)', durationMinutes: 32, qs: rwMod2H },
+      { section: 'math', moduleNumber: 1, variant: 'base', title: 'Math — Module 1', durationMinutes: 35, qs: mathMod1 },
+      { section: 'math', moduleNumber: 2, variant: 'easier', title: 'Math — Module 2 (Standard)', durationMinutes: 35, qs: mathMod2E },
+      { section: 'math', moduleNumber: 2, variant: 'harder', title: 'Math — Module 2 (Upper Adaptive)', durationMinutes: 35, qs: mathMod2H },
+    ];
+
+    for (const d of defs) {
+      const [m] = await db
+        .insert(examModules)
+        .values({
+          examId: created.id,
+          section: d.section,
+          moduleNumber: d.moduleNumber,
+          variant: d.variant,
+          title: d.title,
+          durationMinutes: d.durationMinutes,
+          questionCount: d.qs.length,
+          routingThresholdPct: parsed.data.routingThresholdPct,
+        })
+        .returning();
+
+      for (let i = 0; i < d.qs.length; i++) {
+        await db.insert(examQuestions).values({
+          moduleId: m.id,
+          questionId: d.qs[i].id,
+          questionOrder: i + 1,
+        });
+      }
+    }
+
+    res.json({ exam: created });
+  } catch (error) {
+    console.error('Error creating exam:', error);
+    res.status(500).json({ error: 'Failed to create practice test.' });
+  }
+});
+
+// Rush & Global Free Quota Settings
+router.get('/rush-settings', async (_req: AuthRequest, res) => {
+  try {
+    let [settings] = await db.select().from(rushSettings).limit(1);
+    if (!settings) {
+      [settings] = await db.insert(rushSettings).values({}).returning();
+    }
+    res.json({ settings });
+  } catch (error) {
+    console.error('Error loading rush settings:', error);
+    res.status(500).json({ error: 'Failed to load Rush settings.' });
+  }
+});
+
+router.patch('/rush-settings', async (req: AuthRequest, res) => {
+  try {
+    const schema = z.object({
+      enabled: z.boolean().optional(),
+      allowedTimePresetsJson: z.array(z.number().int().min(5).max(300)).optional(),
+      defaultQuestions: z.number().int().min(5).max(30).optional(),
+      freeDailyLimit: z.number().int().min(0).max(500).optional(),
+      freeDailyQuestionLimit: z.number().int().min(0).max(5000).optional(),
+      freeBookmarkLimit: z.number().int().min(0).max(5000).optional(),
+      monthlyPriceEgp: z.number().int().min(1).max(100000).optional(),
+      clearUserOverrides: z.boolean().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid quota or FLASH settings.' });
+
+    const { clearUserOverrides, ...settingsUpdates } = parsed.data;
+    const [existing] = await db.select().from(rushSettings).limit(1);
+    let savedSettings;
+    if (!existing) {
+      const [created] = await db.insert(rushSettings).values(settingsUpdates).returning();
+      savedSettings = created;
+    } else {
+      const [updated] = await db
+        .update(rushSettings)
+        .set({ ...settingsUpdates, updatedAt: new Date() })
+        .where(eq(rushSettings.id, existing.id))
+        .returning();
+      savedSettings = updated;
+    }
+
+    if (clearUserOverrides) {
+      await db.update(users).set({
+        customDailyQuestionLimit: null,
+        customDailyRushLimit: null,
+        customBookmarkLimit: null,
+        updatedAt: new Date(),
+      });
+    }
+
+    res.json({ settings: savedSettings, clearedUserOverrides: Boolean(clearUserOverrides) });
+  } catch (error) {
+    console.error('Error updating rush settings:', error);
+    res.status(500).json({ error: 'Failed to update quota settings.' });
+  }
+});
+
+// User & Subscription Management
+router.get('/users', async (_req: AuthRequest, res) => {
+  try {
+    await backfillMemberNumbers();
+    await expireStaleSubscriptions();
+
+    const allUsers = await db
+      .select()
+      .from(users)
+      .orderBy(asc(users.memberNumber), asc(users.createdAt), asc(users.id));
+    const allSubs = await db.select().from(subscriptions);
+    const subMap = new Map(allSubs.map((s) => [s.userId, s]));
+    const bannedList = await db
+      .select()
+      .from(bannedAccounts)
+      .orderBy(desc(bannedAccounts.createdAt));
+
+    res.json({
+      users: allUsers.map((u, idx) => ({
+        ...sanitizeAccountUser(u),
+        memberNumber: u.memberNumber ?? idx + 1,
+        subscription: subMap.get(u.id) || {
+          plan: 'free',
+          status: 'active',
+          provider: 'free',
+          currentPeriodStart: null,
+          currentPeriodEnd: null,
+          cancelAtPeriodEnd: false,
+        },
+      })),
+      bannedAccounts: bannedList,
+    });
+  } catch (error) {
+    console.error('Error loading admin users:', error);
+    res.status(500).json({ error: 'Failed to load users.' });
+  }
+});
+
+router.patch('/users/:id/role', async (req: AuthRequest, res) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid user ID.' });
+
+    const schema = z.object({ role: z.enum(['student', 'admin']) });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid role.' });
+
+    const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    if (!targetUser) return res.status(404).json({ error: 'User not found.' });
+
+    if (isPermanentAdminEmail(targetUser.email) && parsed.data.role !== 'admin') {
+      return res.status(400).json({ error: 'Permanent admin accounts cannot be demoted.' });
+    }
+
+    const [updated] = await db
+      .update(users)
+      .set({ role: parsed.data.role, updatedAt: new Date() })
+      .where(eq(users.id, id))
+      .returning();
+    res.json({ user: sanitizeAccountUser(updated) });
+  } catch (error) {
+    console.error('Error updating user role:', error);
+    res.status(500).json({ error: 'Failed to update user role.' });
+  }
+});
+
+router.patch('/users/:id/subscription', async (req: AuthRequest, res) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid user ID.' });
+
+    const schema = z.object({
+      mode: z
+        .enum([
+          'free',
+          'canceled',
+          'refunded',
+          'expired',
+          'premium_lifetime',
+          'premium_timed',
+          'trial_3d',
+        ])
+        .optional(),
+      plan: z.enum(['free', 'premium']).optional(),
+      status: z.enum(['active', 'trialing', 'canceled', 'refunded', 'expired']).optional(),
+      durationDays: z.number().positive().max(3650).optional(),
+      expiresAt: z.string().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid subscription update.' });
+
+    const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    if (!targetUser) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    const { mode, plan, status: requestedStatus, durationDays, expiresAt } = parsed.data;
+    const now = new Date();
+    const resolvedMode =
+      mode ??
+      (requestedStatus === 'refunded' || requestedStatus === 'canceled' || requestedStatus === 'expired'
+        ? requestedStatus
+        : plan === 'free'
+        ? 'free'
+        : durationDays || expiresAt
+        ? 'premium_timed'
+        : 'premium_lifetime');
+
+    let nextPlan: 'free' | 'premium' = 'free';
+    let nextStatus = 'active';
+    let nextProvider = 'admin';
+    let nextPeriodStart: Date | null = now;
+    let nextPeriodEnd: Date | null = null;
+
+    if (
+      resolvedMode === 'free' ||
+      resolvedMode === 'canceled' ||
+      resolvedMode === 'refunded' ||
+      resolvedMode === 'expired'
+    ) {
+      nextPlan = 'free';
+      nextStatus = resolvedMode === 'free' ? 'active' : resolvedMode;
+      nextProvider = 'admin';
+      nextPeriodEnd = resolvedMode === 'free' ? null : now;
+    } else if (resolvedMode === 'trial_3d') {
+      nextPlan = 'premium';
+      nextStatus = 'trialing';
+      nextProvider = 'admin_trial';
+      nextPeriodEnd = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
+    } else if (resolvedMode === 'premium_timed') {
+      let computedEnd: Date;
+      if (expiresAt) {
+        computedEnd = new Date(expiresAt);
+        if (Number.isNaN(computedEnd.getTime()) || computedEnd.getTime() <= now.getTime()) {
+          return res.status(400).json({ error: 'Expiration date must be in the future.' });
+        }
+      } else {
+        const days = durationDays ?? 7;
+        computedEnd = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
+      }
+      nextPlan = 'premium';
+      nextStatus = 'active';
+      nextProvider = 'admin_timed';
+      nextPeriodEnd = computedEnd;
+    } else {
+      // premium_lifetime
+      nextPlan = 'premium';
+      nextStatus = 'active';
+      nextProvider = 'admin';
+      nextPeriodEnd = null;
+    }
+
+    const [existingSub] = await db
+      .select()
+      .from(subscriptions)
+      .where(eq(subscriptions.userId, id))
+      .limit(1);
+
+    if (
+      (resolvedMode === 'free' ||
+        resolvedMode === 'canceled' ||
+        resolvedMode === 'refunded' ||
+        resolvedMode === 'expired') &&
+      existingSub?.paymobSubscriptionId &&
+      existingSub.autoRenew
+    ) {
+      await cancelPaymobRemoteSubscription(existingSub.paymobSubscriptionId).catch(() => {});
+    }
+
+    const nextPlanId =
+      resolvedMode === 'free'
+        ? 'free'
+        : resolvedMode === 'trial_3d'
+        ? 'trial'
+        : resolvedMode === 'premium_timed'
+        ? 'admin_timed'
+        : resolvedMode === 'premium_lifetime'
+        ? 'admin_lifetime'
+        : existingSub?.planId || 'free';
+
+    const [updated] = await db
+      .insert(subscriptions)
+      .values({
+        userId: id,
+        plan: nextPlan,
+        planId: nextPlanId,
+        billingType: 'one_time',
+        status: nextStatus,
+        provider: nextProvider,
+        autoRenew: false,
+        currentPeriodStart: nextPeriodStart,
+        currentPeriodEnd: nextPeriodEnd,
+        cancelAtPeriodEnd: false,
+        cancelledAt:
+          resolvedMode === 'canceled' || resolvedMode === 'refunded' ? now : null,
+        gracePeriodEndsAt: null,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: subscriptions.userId,
+        set: {
+          plan: nextPlan,
+          planId: nextPlanId,
+          billingType: 'one_time',
+          status: nextStatus,
+          provider: nextProvider,
+          autoRenew: false,
+          currentPeriodStart: nextPeriodStart,
+          currentPeriodEnd: nextPeriodEnd,
+          cancelAtPeriodEnd: false,
+          cancelledAt:
+            resolvedMode === 'canceled' || resolvedMode === 'refunded' ? now : null,
+          gracePeriodEndsAt: null,
+          updatedAt: now,
+        },
+      })
+      .returning();
+
+    if (updated) {
+      await recordSubscriptionHistoryEntry(db, {
+        userId: id,
+        subscriptionId: updated.id,
+        planId: nextPlanId,
+        billingType: 'one_time',
+        status: nextStatus,
+        eventType: 'admin_updated',
+        startsAt: nextPeriodStart,
+        expiresAt: nextPeriodEnd,
+        details: { mode: resolvedMode, actorAdminId: req.dbUser?.id },
+      });
+    }
+
+    if (resolvedMode === 'refunded') {
+      const [latestSucceeded] = await db
+        .select({ id: payments.id })
+        .from(payments)
+        .where(and(eq(payments.userId, id), eq(payments.status, 'succeeded')))
+        .orderBy(desc(payments.createdAt), desc(payments.id))
+        .limit(1);
+      if (latestSucceeded) {
+        await db
+          .update(payments)
+          .set({ status: 'refunded', updatedAt: now })
+          .where(eq(payments.id, latestSucceeded.id));
+      }
+    }
+
+    void logSecurityEvent({
+      eventType: 'ADMIN_SUBSCRIPTION_UPDATED',
+      severity: resolvedMode === 'refunded' || resolvedMode === 'canceled' ? 'warning' : 'info',
+      req,
+      userId: id,
+      userEmail: targetUser.email,
+      endpoint: 'PATCH /api/admin/users/:id/subscription',
+      details: {
+        mode: resolvedMode,
+        nextPlan,
+        nextStatus,
+        actorAdminId: req.dbUser?.id,
+      },
+    });
+
+    res.json({ subscription: updated });
+  } catch (error) {
+    console.error('Error updating subscription:', error);
+    res.status(500).json({ error: 'Failed to update subscription.' });
+  }
+});
+
+router.patch('/users/:id/leaderboard', async (req: AuthRequest, res) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid user ID.' });
+
+    const schema = z.object({
+      status: z.enum(['auto', 'hidden', 'added']).optional(),
+      bonusPoints: z.number().int().min(-100000).max(100000).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid leaderboard settings.' });
+    }
+
+    const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    if (!targetUser) return res.status(404).json({ error: 'User not found.' });
+
+    const updates: Partial<typeof users.$inferInsert> = {
+      updatedAt: new Date(),
+    };
+    if (parsed.data.status === 'hidden') {
+      updates.hideFromLeaderboard = true;
+      updates.forceOnLeaderboard = false;
+    } else if (parsed.data.status === 'added') {
+      updates.hideFromLeaderboard = false;
+      updates.forceOnLeaderboard = true;
+    } else if (parsed.data.status === 'auto') {
+      updates.hideFromLeaderboard = false;
+      updates.forceOnLeaderboard = false;
+    }
+    if (parsed.data.bonusPoints !== undefined) {
+      updates.leaderboardBonusPoints = parsed.data.bonusPoints;
+    }
+
+    const [updated] = await db
+      .update(users)
+      .set(updates)
+      .where(eq(users.id, id))
+      .returning();
+
+    res.json({ user: sanitizeAccountUser(updated) });
+  } catch (error) {
+    console.error('Error updating user leaderboard state:', error);
+    res.status(500).json({ error: 'Failed to update leaderboard settings.' });
+  }
+});
+
+router.patch('/users/:id/profile', async (req: AuthRequest, res) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid user ID.' });
+
+    const schema = z.object({
+      displayName: z.string().trim().min(1).max(80).optional(),
+      resetTrial: z.boolean().optional(),
+      resetUsernameCooldown: z.boolean().optional(),
+      resetOnboarding: z.boolean().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid user profile command.' });
+    }
+
+    const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    if (!targetUser) return res.status(404).json({ error: 'User not found.' });
+
+    const updates: Partial<typeof users.$inferInsert> = { updatedAt: new Date() };
+    if (parsed.data.displayName !== undefined) {
+      const check = validateDisplayName(parsed.data.displayName, {
+        isAdmin: targetUser.role === 'admin',
+      });
+      if (!check.valid) {
+        return res.status(400).json({ error: check.error || 'Invalid username.' });
+      }
+      updates.displayName = check.normalized;
+    }
+    if (parsed.data.resetTrial) {
+      updates.trialUsed = false;
+    }
+    if (parsed.data.resetUsernameCooldown) {
+      updates.usernameUpdatedAt = null;
+    }
+    if (parsed.data.resetOnboarding) {
+      updates.onboardingCompleted = false;
+      updates.onboardingCompletedAt = null;
+    }
+
+    const [updated] = await db
+      .update(users)
+      .set(updates)
+      .where(eq(users.id, id))
+      .returning();
+
+    res.json({ user: sanitizeAccountUser(updated) });
+  } catch (error) {
+    console.error('Error updating user profile:', error);
+    res.status(500).json({ error: 'Failed to update user profile.' });
+  }
+});
+
+router.post('/users/require-onboarding', async (req: AuthRequest, res) => {
+  try {
+    const includeAdmins = Boolean(req.body?.includeAdmins);
+    const updatedRows = includeAdmins
+      ? await db
+          .update(users)
+          .set({
+            onboardingCompleted: false,
+            onboardingCompletedAt: null,
+            updatedAt: new Date(),
+          })
+          .returning({ id: users.id })
+      : await db
+          .update(users)
+          .set({
+            onboardingCompleted: false,
+            onboardingCompletedAt: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(users.role, 'student'))
+          .returning({ id: users.id });
+
+    res.json({ updatedCount: updatedRows.length });
+  } catch (error) {
+    console.error('Error prompting onboarding survey for users:', error);
+    res.status(500).json({ error: 'Failed to require onboarding survey.' });
+  }
+});
+
+router.patch('/users/:id/quota', async (req: AuthRequest, res) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid user ID.' });
+
+    const schema = z.object({
+      customDailyQuestionLimit: z.number().int().min(0).max(5000).nullable().optional(),
+      customDailyRushLimit: z.number().int().min(0).max(500).nullable().optional(),
+      customBookmarkLimit: z.number().int().min(0).max(5000).nullable().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid user quota values.' });
+    }
+
+    const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    if (!targetUser) return res.status(404).json({ error: 'User not found.' });
+
+    const updates: Partial<typeof users.$inferInsert> = { updatedAt: new Date() };
+    if (parsed.data.customDailyQuestionLimit !== undefined) {
+      updates.customDailyQuestionLimit = parsed.data.customDailyQuestionLimit;
+    }
+    if (parsed.data.customDailyRushLimit !== undefined) {
+      updates.customDailyRushLimit = parsed.data.customDailyRushLimit;
+    }
+    if (parsed.data.customBookmarkLimit !== undefined) {
+      updates.customBookmarkLimit = parsed.data.customBookmarkLimit;
+    }
+
+    const [updated] = await db
+      .update(users)
+      .set(updates)
+      .where(eq(users.id, id))
+      .returning();
+
+    res.json({ user: sanitizeAccountUser(updated) });
+  } catch (error) {
+    console.error('Error updating user quota:', error);
+    res.status(500).json({ error: 'Failed to update user quota.' });
+  }
+});
+
+router.patch('/users/:id/ban', async (req: AuthRequest, res) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid user ID.' });
+
+    const schema = z.object({
+      banned: z.boolean(),
+      reason: z.string().trim().max(300).optional(),
+      deleteUserData: z.boolean().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid ban request.' });
+    }
+
+    const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    if (!targetUser) return res.status(404).json({ error: 'User not found.' });
+
+    if (targetUser.id === req.dbUser!.id) {
+      return res.status(400).json({ error: 'You cannot ban your own admin account.' });
+    }
+    if (isPermanentAdminEmail(targetUser.email)) {
+      return res.status(400).json({ error: 'Permanent admin accounts cannot be banned.' });
+    }
+
+    const normalizedEmail = targetUser.email.trim().toLowerCase();
+    const cleanReason = parsed.data.reason?.trim() || 'Banned by administrator';
+
+    if (parsed.data.banned) {
+      await db
+        .insert(bannedAccounts)
+        .values({
+          email: normalizedEmail,
+          uid: targetUser.uid,
+          reason: cleanReason,
+          bannedByEmail: req.dbUser!.email,
+        })
+        .onConflictDoUpdate({
+          target: bannedAccounts.email,
+          set: {
+            uid: targetUser.uid,
+            reason: cleanReason,
+            bannedByEmail: req.dbUser!.email,
+            createdAt: new Date(),
+          },
+        });
+
+      try {
+        await adminAuth.revokeRefreshTokens(targetUser.uid);
+        await adminAuth.updateUser(targetUser.uid, { disabled: true });
+      } catch (fbErr) {
+        console.warn('Best-effort Firebase user ban disable failed:', fbErr);
+      }
+
+      if (parsed.data.deleteUserData) {
+        await db.delete(users).where(eq(users.id, id));
+        try {
+          await adminAuth.deleteUser(targetUser.uid);
+        } catch {
+          // Ignore if already removed or unavailable
+        }
+        return res.json({ banned: true, deleted: true });
+      }
+
+      const [updated] = await db
+        .update(users)
+        .set({
+          isBanned: true,
+          banReason: cleanReason,
+          bannedAt: new Date(),
+          hideFromLeaderboard: true,
+          forceOnLeaderboard: false,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, id))
+        .returning();
+
+      return res.json({ banned: true, user: sanitizeAccountUser(updated) });
+    } else {
+      const [updated] = await db
+        .update(users)
+        .set({
+          isBanned: false,
+          banReason: null,
+          bannedAt: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, id))
+        .returning();
+
+      await db
+        .delete(bannedAccounts)
+        .where(or(eq(bannedAccounts.email, normalizedEmail), eq(bannedAccounts.uid, targetUser.uid)));
+
+      try {
+        await adminAuth.updateUser(targetUser.uid, { disabled: false });
+      } catch (fbErr) {
+        console.warn('Best-effort Firebase user unban enable failed:', fbErr);
+      }
+
+      return res.json({ banned: false, user: sanitizeAccountUser(updated) });
+    }
+  } catch (error) {
+    console.error('Error updating ban status:', error);
+    res.status(500).json({ error: 'Failed to update ban status.' });
+  }
+});
+
+router.delete('/users/:id', async (req: AuthRequest, res) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid user ID.' });
+    const blockResignup =
+      req.query.blockResignup === 'true' || Boolean(req.body?.blockResignup);
+    const reason =
+      typeof req.body?.reason === 'string' && req.body.reason.trim()
+        ? req.body.reason.trim()
+        : 'Account deleted and blocked by administrator';
+
+    const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    if (!targetUser) return res.status(404).json({ error: 'User not found.' });
+
+    if (targetUser.id === req.dbUser!.id) {
+      return res.status(400).json({ error: 'You cannot delete your own admin account here.' });
+    }
+    if (isPermanentAdminEmail(targetUser.email)) {
+      return res.status(400).json({ error: 'Permanent admin accounts cannot be deleted.' });
+    }
+
+    if (blockResignup) {
+      await db
+        .insert(bannedAccounts)
+        .values({
+          email: targetUser.email.trim().toLowerCase(),
+          uid: targetUser.uid,
+          reason,
+          bannedByEmail: req.dbUser!.email,
+        })
+        .onConflictDoUpdate({
+          target: bannedAccounts.email,
+          set: {
+            uid: targetUser.uid,
+            reason,
+            bannedByEmail: req.dbUser!.email,
+            createdAt: new Date(),
+          },
+        });
+    }
+
+    await db.delete(users).where(eq(users.id, id));
+
+    try {
+      await adminAuth.deleteUser(targetUser.uid);
+    } catch (fbErr) {
+      console.warn('Best-effort Firebase deleteUser failed:', fbErr);
+    }
+
+    res.json({ deleted: true, blockResignup });
+  } catch (error) {
+    console.error('Error deleting user:', error);
+    res.status(500).json({ error: 'Failed to delete user.' });
+  }
+});
+
+router.post('/banned-emails', async (req: AuthRequest, res) => {
+  try {
+    const schema = z.object({
+      email: z.string().trim().email(),
+      reason: z.string().trim().max(300).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+
+    const normalizedEmail = parsed.data.email.toLowerCase();
+    if (isPermanentAdminEmail(normalizedEmail)) {
+      return res.status(400).json({ error: 'Permanent admin emails cannot be banned.' });
+    }
+
+    const cleanReason = parsed.data.reason?.trim() || 'Blocked by administrator';
+    const [matchedUser] = await db
+      .select()
+      .from(users)
+      .where(ilike(users.email, normalizedEmail))
+      .limit(1);
+
+    const [entry] = await db
+      .insert(bannedAccounts)
+      .values({
+        email: normalizedEmail,
+        uid: matchedUser?.uid ?? null,
+        reason: cleanReason,
+        bannedByEmail: req.dbUser!.email,
+      })
+      .onConflictDoUpdate({
+        target: bannedAccounts.email,
+        set: {
+          uid: matchedUser?.uid ?? null,
+          reason: cleanReason,
+          bannedByEmail: req.dbUser!.email,
+          createdAt: new Date(),
+        },
+      })
+      .returning();
+
+    if (matchedUser) {
+      await db
+        .update(users)
+        .set({
+          isBanned: true,
+          banReason: cleanReason,
+          bannedAt: new Date(),
+          hideFromLeaderboard: true,
+          forceOnLeaderboard: false,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, matchedUser.id));
+
+      try {
+        await adminAuth.revokeRefreshTokens(matchedUser.uid);
+        await adminAuth.updateUser(matchedUser.uid, { disabled: true });
+      } catch {
+        // Best-effort
+      }
+    }
+
+    res.json({ bannedAccount: entry });
+  } catch (error) {
+    console.error('Error banning email:', error);
+    res.status(500).json({ error: 'Failed to block email.' });
+  }
+});
+
+router.delete('/banned-emails/:id', async (req: AuthRequest, res) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid ban record ID.' });
+    const [removed] = await db
+      .delete(bannedAccounts)
+      .where(eq(bannedAccounts.id, id))
+      .returning();
+
+    if (!removed) {
+      return res.status(404).json({ error: 'Ban record not found.' });
+    }
+
+    const matchedUsers = await db
+      .select()
+      .from(users)
+      .where(ilike(users.email, removed.email));
+
+    for (const u of matchedUsers) {
+      await db
+        .update(users)
+        .set({
+          isBanned: false,
+          banReason: null,
+          bannedAt: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, u.id));
+      try {
+        await adminAuth.updateUser(u.uid, { disabled: false });
+      } catch {
+        // Best-effort
+      }
+    }
+
+    res.json({ unblocked: true });
+  } catch (error) {
+    console.error('Error removing ban record:', error);
+    res.status(500).json({ error: 'Failed to unblock email.' });
+  }
+});
+
+// Reported Questions
+router.get('/reports', async (_req: AuthRequest, res) => {
+  try {
+    const rows = await db
+      .select({
+        report: reportedQuestions,
+        userEmail: users.email,
+        questionCode: questions.code,
+        questionPrompt: questions.promptText,
+      })
+      .from(reportedQuestions)
+      .innerJoin(users, eq(reportedQuestions.userId, users.id))
+      .innerJoin(questions, eq(reportedQuestions.questionId, questions.id))
+      .orderBy(desc(reportedQuestions.createdAt));
+
+    res.json({ reports: rows });
+  } catch (error) {
+    console.error('Error loading reports:', error);
+    res.status(500).json({ error: 'Failed to load reported questions.' });
+  }
+});
+
+router.patch('/reports/:id', async (req: AuthRequest, res) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid report ID.' });
+
+    const schema = z.object({ status: z.enum(['open', 'reviewed', 'resolved']) });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid status.' });
+
+    const [updated] = await db
+      .update(reportedQuestions)
+      .set({ status: parsed.data.status })
+      .where(eq(reportedQuestions.id, id))
+      .returning();
+    if (!updated) return res.status(404).json({ error: 'Report not found.' });
+    res.json({ report: updated });
+  } catch (error) {
+    console.error('Error updating report:', error);
+    res.status(500).json({ error: 'Failed to update report.' });
+  }
+});
+
+// Discount Codes Management
+const discountCodeSchema = z.object({
+  code: z.string().trim().min(2).max(40),
+  description: z.string().trim().max(300).optional().default(''),
+  discountType: z.enum(['percent', 'fixed']),
+  discountValue: z.number().int().min(1).max(100000),
+  maxDiscountEgp: z.number().int().min(1).max(100000).nullable().optional(),
+  minOrderEgp: z.number().int().min(1).max(100000).nullable().optional(),
+  applicableScope: z.enum(['all', 'duration_only', 'exam_only', 'specific']).default('all'),
+  applicablePlanKeysJson: z.array(z.string().trim().min(1).max(40)).max(50).optional().default([]),
+  maxUses: z.number().int().min(1).max(1000000).nullable().optional(),
+  maxUsesPerUser: z.number().int().min(0).max(1000).nullable().optional(),
+  firstPurchaseOnly: z.boolean().optional().default(false),
+  startsAt: z.string().nullable().optional(),
+  expiresAt: z.string().nullable().optional(),
+  isActive: z.boolean().optional().default(true),
+});
+
+function parseOptionalTimestamp(val: string | null | undefined): Date | null | 'invalid' {
+  if (val === null || val === undefined) return null;
+  const trimmed = val.trim();
+  if (!trimmed) return null;
+  const d = new Date(trimmed);
+  if (Number.isNaN(d.getTime())) return 'invalid';
+  return d;
+}
+
+router.get('/discounts', async (_req: AuthRequest, res) => {
+  try {
+    const rows = await db
+      .select()
+      .from(discountCodes)
+      .orderBy(desc(discountCodes.id));
+    res.json({ discountCodes: rows });
+  } catch (error) {
+    console.error('Error in GET /api/admin/discounts:', error);
+    res.status(500).json({ error: 'Failed to load discount codes.' });
+  }
+});
+
+router.post('/discounts', async (req: AuthRequest, res) => {
+  try {
+    const parsed = discountCodeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid discount code fields.',
+      });
+    }
+
+    const d = parsed.data;
+    const cleanCode = normalizeDiscountCode(d.code);
+    if (!isValidDiscountCodeFormat(cleanCode)) {
+      return res.status(400).json({
+        error: 'Discount code must be 2–32 characters using A–Z, 0–9, _ or -.',
+      });
+    }
+
+    if (d.discountType === 'percent' && d.discountValue > 100) {
+      return res.status(400).json({ error: 'Percentage discount cannot exceed 100%.' });
+    }
+
+    const scopePlanKeys = Array.from(new Set(d.applicablePlanKeysJson || []));
+    if (d.applicableScope === 'specific' && scopePlanKeys.length === 0) {
+      return res.status(400).json({
+        error: 'Select at least one pack or approved exam pass when targeting specific plans.',
+      });
+    }
+
+    const startsAtDate = parseOptionalTimestamp(d.startsAt);
+    const expiresAtDate = parseOptionalTimestamp(d.expiresAt);
+    if (startsAtDate === 'invalid' || expiresAtDate === 'invalid') {
+      return res.status(400).json({ error: 'Invalid start or expiration date format.' });
+    }
+    if (startsAtDate && expiresAtDate && expiresAtDate.getTime() <= startsAtDate.getTime()) {
+      return res.status(400).json({ error: 'Expiration date must be after start date.' });
+    }
+
+    const [existing] = await db
+      .select({ id: discountCodes.id })
+      .from(discountCodes)
+      .where(eq(discountCodes.code, cleanCode))
+      .limit(1);
+    if (existing) {
+      return res.status(409).json({ error: `Discount code "${cleanCode}" already exists.` });
+    }
+
+    const [created] = await db
+      .insert(discountCodes)
+      .values({
+        code: cleanCode,
+        description: d.description,
+        discountType: d.discountType,
+        discountValue: d.discountValue,
+        maxDiscountEgp: d.discountType === 'percent' ? (d.maxDiscountEgp ?? null) : null,
+        minOrderEgp: d.minOrderEgp ?? null,
+        applicableScope: d.applicableScope,
+        applicablePlanKeysJson: d.applicableScope === 'specific' ? scopePlanKeys : [],
+        maxUses: d.maxUses ?? null,
+        maxUsesPerUser: d.maxUsesPerUser === undefined ? 1 : d.maxUsesPerUser,
+        firstPurchaseOnly: d.firstPurchaseOnly,
+        startsAt: startsAtDate,
+        expiresAt: expiresAtDate,
+        isActive: d.isActive,
+        createdByUserId: req.dbUser?.id ?? null,
+      })
+      .returning();
+
+    res.status(201).json({ discountCode: created });
+  } catch (error) {
+    console.error('Error in POST /api/admin/discounts:', error);
+    res.status(500).json({ error: 'Failed to create discount code.' });
+  }
+});
+
+router.patch('/discounts/:id', async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid discount code ID.' });
+    }
+
+    const [existing] = await db
+      .select()
+      .from(discountCodes)
+      .where(eq(discountCodes.id, id))
+      .limit(1);
+    if (!existing) {
+      return res.status(404).json({ error: 'Discount code not found.' });
+    }
+
+    const parsed = discountCodeSchema.partial().safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid discount code update.',
+      });
+    }
+
+    const d = parsed.data;
+    const nextCode = d.code !== undefined ? normalizeDiscountCode(d.code) : existing.code;
+    if (!isValidDiscountCodeFormat(nextCode)) {
+      return res.status(400).json({
+        error: 'Discount code must be 2–32 characters using A–Z, 0–9, _ or -.',
+      });
+    }
+
+    if (nextCode !== existing.code) {
+      const [duplicate] = await db
+        .select({ id: discountCodes.id })
+        .from(discountCodes)
+        .where(and(eq(discountCodes.code, nextCode), ne(discountCodes.id, id)))
+        .limit(1);
+      if (duplicate) {
+        return res.status(409).json({ error: `Discount code "${nextCode}" already exists.` });
+      }
+    }
+
+    const nextType = d.discountType ?? existing.discountType;
+    const nextValue = d.discountValue ?? existing.discountValue;
+    if (nextType === 'percent' && nextValue > 100) {
+      return res.status(400).json({ error: 'Percentage discount cannot exceed 100%.' });
+    }
+
+    const nextScope = d.applicableScope ?? existing.applicableScope;
+    const nextPlanKeys =
+      d.applicablePlanKeysJson !== undefined
+        ? Array.from(new Set(d.applicablePlanKeysJson))
+        : existing.applicablePlanKeysJson;
+    if (nextScope === 'specific' && (!Array.isArray(nextPlanKeys) || nextPlanKeys.length === 0)) {
+      return res.status(400).json({
+        error: 'Select at least one pack or approved exam pass when targeting specific plans.',
+      });
+    }
+
+    const startsAtDate =
+      d.startsAt !== undefined ? parseOptionalTimestamp(d.startsAt) : existing.startsAt;
+    const expiresAtDate =
+      d.expiresAt !== undefined ? parseOptionalTimestamp(d.expiresAt) : existing.expiresAt;
+    if (startsAtDate === 'invalid' || expiresAtDate === 'invalid') {
+      return res.status(400).json({ error: 'Invalid start or expiration date format.' });
+    }
+    if (startsAtDate && expiresAtDate && expiresAtDate.getTime() <= startsAtDate.getTime()) {
+      return res.status(400).json({ error: 'Expiration date must be after start date.' });
+    }
+
+    const [updated] = await db
+      .update(discountCodes)
+      .set({
+        code: nextCode,
+        description: d.description ?? existing.description,
+        discountType: nextType,
+        discountValue: nextValue,
+        maxDiscountEgp:
+          nextType === 'percent'
+            ? d.maxDiscountEgp !== undefined
+              ? d.maxDiscountEgp
+              : existing.maxDiscountEgp
+            : null,
+        minOrderEgp: d.minOrderEgp !== undefined ? d.minOrderEgp : existing.minOrderEgp,
+        applicableScope: nextScope,
+        applicablePlanKeysJson: nextScope === 'specific' ? nextPlanKeys : [],
+        maxUses: d.maxUses !== undefined ? d.maxUses : existing.maxUses,
+        maxUsesPerUser:
+          d.maxUsesPerUser !== undefined ? d.maxUsesPerUser : existing.maxUsesPerUser,
+        firstPurchaseOnly:
+          d.firstPurchaseOnly !== undefined ? d.firstPurchaseOnly : existing.firstPurchaseOnly,
+        startsAt: startsAtDate,
+        expiresAt: expiresAtDate,
+        isActive: d.isActive !== undefined ? d.isActive : existing.isActive,
+        updatedAt: new Date(),
+      })
+      .where(eq(discountCodes.id, id))
+      .returning();
+
+    res.json({ discountCode: updated });
+  } catch (error) {
+    console.error('Error in PATCH /api/admin/discounts/:id:', error);
+    res.status(500).json({ error: 'Failed to update discount code.' });
+  }
+});
+
+router.delete('/discounts/:id', async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid discount code ID.' });
+    }
+    const [removed] = await db
+      .delete(discountCodes)
+      .where(eq(discountCodes.id, id))
+      .returning({ id: discountCodes.id });
+    if (!removed) {
+      return res.status(404).json({ error: 'Discount code not found.' });
+    }
+    res.json({ deleted: true });
+  } catch (error) {
+    console.error('Error in DELETE /api/admin/discounts/:id:', error);
+    res.status(500).json({ error: 'Failed to delete discount code.' });
+  }
+});
+
+// Security & Bulk-Activity Audit Logs (Admin Read-Only)
+router.get('/security-logs', async (req: AuthRequest, res) => {
+  try {
+    const querySchema = z.object({
+      page: z.coerce.number().int().min(1).max(10000).default(1),
+      limit: z.coerce.number().int().min(1).max(100).default(50),
+    });
+    const parsed = querySchema.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid pagination parameters.' });
+    }
+
+    const { page, limit } = parsed.data;
+    const [{ value: totalRaw }] = await db.select({ value: count() }).from(securityAuditLogs);
+    const total = Number(totalRaw);
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const safePage = Math.min(page, totalPages);
+
+    const logs = await db
+      .select()
+      .from(securityAuditLogs)
+      .orderBy(desc(securityAuditLogs.createdAt))
+      .limit(limit)
+      .offset((safePage - 1) * limit);
+
+    res.json({
+      logs,
+      total,
+      page: safePage,
+      limit,
+      totalPages,
+    });
+  } catch (error) {
+    console.error('Error loading security audit logs:', error);
+    res.status(500).json({ error: 'Failed to load security audit logs.' });
+  }
+});
+
+// Admin Payments & Refund Triage
+router.get('/payments', async (req: AuthRequest, res) => {
+  try {
+    const querySchema = z.object({
+      page: z.coerce.number().int().min(1).max(10000).default(1),
+      limit: z.coerce.number().int().min(1).max(100).default(25),
+    });
+    const parsed = querySchema.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid pagination parameters.' });
+    }
+
+    const { page, limit } = parsed.data;
+    const [{ value: totalRaw }] = await db.select({ value: count() }).from(payments);
+    const total = Number(totalRaw);
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const safePage = Math.min(page, totalPages);
+
+    const rows = await db
+      .select({
+        payment: payments,
+        userDisplayName: users.displayName,
+        userEmail: users.email,
+      })
+      .from(payments)
+      .leftJoin(users, eq(payments.userId, users.id))
+      .orderBy(desc(payments.createdAt), desc(payments.id))
+      .limit(limit)
+      .offset((safePage - 1) * limit);
+
+    res.json({
+      payments: rows.map((r) => ({
+        ...r.payment,
+        userDisplayName: r.userDisplayName || 'Deleted User',
+        userEmail: r.userEmail || '',
+      })),
+      total,
+      page: safePage,
+      limit,
+      totalPages,
+    });
+  } catch (error) {
+    console.error('Error loading admin payments:', error);
+    res.status(500).json({ error: 'Failed to load payments.' });
+  }
+});
+
+router.post('/payments/:id/refund', async (req: AuthRequest, res) => {
+  try {
+    const paymentId = parsePositiveIntId(req.params.id);
+    if (!paymentId) {
+      return res.status(400).json({ error: 'Invalid payment ID.' });
+    }
+
+    const [payment] = await db
+      .select()
+      .from(payments)
+      .where(eq(payments.id, paymentId))
+      .limit(1);
+
+    if (!payment) {
+      return res.status(404).json({ error: 'Payment record not found.' });
+    }
+    if (payment.status === 'refunded') {
+      return res.status(400).json({ error: 'This payment has already been refunded.' });
+    }
+
+    let paymobWarning: string | null = null;
+    if (payment.paymobTransactionId) {
+      try {
+        const paymobRefund = await refundPaymobTransaction({
+          transactionId: payment.paymobTransactionId,
+          amountCents: payment.amountCents,
+        });
+        if (!paymobRefund.ok) {
+          paymobWarning = paymobRefund.detail || 'Paymob API refund notice.';
+          console.warn(`[REFUND] Paymob refund API warning for payment #${paymentId}:`, paymobWarning);
+        }
+      } catch (err) {
+        paymobWarning = err instanceof Error ? err.message : 'Paymob connection error.';
+        console.warn(`[REFUND] Paymob refund exception for payment #${paymentId}:`, paymobWarning);
+      }
+    } else {
+      console.warn(`[REFUND] Payment #${paymentId} has no paymobTransactionId; proceeding with database refund and Pro revocation.`);
+    }
+
+    const now = new Date();
+    let remoteSubToCancel: string | null = null;
+    const updatedPayment = await db.transaction(async (txDb) => {
+      const [refundedRow] = await txDb
+        .update(payments)
+        .set({ status: 'refunded', updatedAt: now })
+        .where(eq(payments.id, paymentId))
+        .returning();
+
+      const [existingSub] = await txDb
+        .select()
+        .from(subscriptions)
+        .where(eq(subscriptions.userId, payment.userId))
+        .limit(1);
+
+      if (existingSub?.paymobSubscriptionId && existingSub.autoRenew) {
+        remoteSubToCancel = existingSub.paymobSubscriptionId;
+      }
+
+      const [updatedSub] = await txDb
+        .update(subscriptions)
+        .set({
+          plan: 'free',
+          status: 'refunded',
+          autoRenew: false,
+          cancelAtPeriodEnd: false,
+          cancelledAt: now,
+          currentPeriodEnd: now,
+          gracePeriodEndsAt: null,
+          updatedAt: now,
+        })
+        .where(eq(subscriptions.userId, payment.userId))
+        .returning();
+
+      if (updatedSub) {
+        await recordSubscriptionHistoryEntry(txDb, {
+          userId: payment.userId,
+          subscriptionId: updatedSub.id,
+          paymentId: payment.id,
+          planId: updatedSub.planId || payment.planId || 'free',
+          billingType: updatedSub.billingType === 'recurring' ? 'recurring' : 'one_time',
+          status: 'refunded',
+          eventType: 'refunded',
+          startsAt: updatedSub.currentPeriodStart,
+          expiresAt: now,
+          details: { actorAdminId: req.dbUser?.id, adminRefund: true },
+        });
+      }
+
+      const orderLookup = payment.specialReference || payment.paymobTransactionId || payment.externalInvoiceId;
+      if (orderLookup) {
+        const [matchedOrder] = await txDb
+          .select()
+          .from(checkoutOrders)
+          .where(
+            or(
+              eq(checkoutOrders.merchantOrderId, orderLookup),
+              eq(checkoutOrders.paymobTransactionId, orderLookup)
+            )
+          )
+          .limit(1);
+
+        if (matchedOrder) {
+          await txDb
+            .update(checkoutOrders)
+            .set({ status: 'refunded', updatedAt: now })
+            .where(eq(checkoutOrders.id, matchedOrder.id));
+
+          const [redeemedRow] = await txDb
+            .select()
+            .from(discountRedemptions)
+            .where(
+              and(
+                eq(discountRedemptions.merchantOrderId, matchedOrder.merchantOrderId),
+                eq(discountRedemptions.status, 'redeemed')
+              )
+            )
+            .limit(1);
+
+          if (redeemedRow) {
+            await txDb
+              .update(discountRedemptions)
+              .set({ status: 'refunded' })
+              .where(eq(discountRedemptions.id, redeemedRow.id));
+            await txDb
+              .update(discountCodes)
+              .set({
+                usedCount: sql`GREATEST(0, ${discountCodes.usedCount} - 1)`,
+                updatedAt: now,
+              })
+              .where(eq(discountCodes.id, redeemedRow.discountCodeId));
+          }
+        }
+      }
+
+      return refundedRow;
+    });
+
+    if (remoteSubToCancel) {
+      await cancelPaymobRemoteSubscription(remoteSubToCancel).catch(() => {});
+    }
+
+    void logSecurityEvent({
+      eventType: 'ADMIN_PAYMENT_REFUNDED',
+      severity: 'warning',
+      req,
+      userId: payment.userId,
+      endpoint: 'POST /api/admin/payments/:id/refund',
+      details: {
+        paymentId,
+        amountCents: payment.amountCents,
+        externalInvoiceId: payment.externalInvoiceId,
+        actorAdminId: req.dbUser?.id,
+      },
+    });
+
+    res.json({ payment: updatedPayment, subscriptionRevoked: true, paymobWarning });
+  } catch (error) {
+    console.error('Error refunding payment:', error);
+    res.status(500).json({ error: 'Failed to refund payment.' });
+  }
+});
+
+export default router;

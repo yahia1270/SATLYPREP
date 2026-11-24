@@ -1,0 +1,702 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Calendar,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  CreditCard,
+  Crown,
+  Mail,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Tag,
+  X,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext.tsx';
+import type { NavRoute } from '../components/SidebarLayout.tsx';
+import { normalizeDiscountCode } from '../lib/discountCodes.ts';
+import {
+  getApprovedExamDatePlans,
+  getDurationPlans,
+  getRecurringPlans,
+  getStartingPriceEgp,
+  resolveSubscriptionPlan,
+  type BillingType,
+} from '../lib/subscriptionPlans.ts';
+
+interface SubscribePageProps {
+  onNavigate: (route: NavRoute) => void;
+}
+
+export function SubscribePage({ onNavigate }: SubscribePageProps) {
+  const {
+    profile,
+    subscription,
+    isPremium,
+    paymobConfigured,
+    recurringConfigured,
+    monthlyPriceEgp,
+    apiFetch,
+    refreshAccount,
+    refreshPricing,
+    signInWithGoogle,
+  } = useAuth();
+
+  useEffect(() => {
+    refreshPricing();
+  }, [refreshPricing]);
+
+  const durationPlans = useMemo(
+    () => getDurationPlans(monthlyPriceEgp),
+    [monthlyPriceEgp]
+  );
+  const approvedExams = useMemo(
+    () => getApprovedExamDatePlans(new Date(), monthlyPriceEgp),
+    [monthlyPriceEgp]
+  );
+  const startingPriceEgp = useMemo(
+    () => getStartingPriceEgp(new Date(), monthlyPriceEgp),
+    [monthlyPriceEgp]
+  );
+
+  const [selectedKey, setSelectedKey] = useState<string>('1m');
+  const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const [trialLoading, setTrialLoading] = useState(false);
+  const [copiedEmail, setCopiedEmail] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [discountInput, setDiscountInput] = useState('');
+  const [discountValidating, setDiscountValidating] = useState(false);
+  const [discountError, setDiscountError] = useState<string | null>(null);
+  const [appliedDiscount, setAppliedDiscount] = useState<{
+    code: string;
+    description: string;
+    discountType: 'percent' | 'fixed';
+    discountValue: number;
+    originalPriceEgp: number;
+    discountAmountEgp: number;
+    finalPriceEgp: number;
+  } | null>(null);
+
+  const selectedPlan = useMemo(
+    () =>
+      resolveSubscriptionPlan(selectedKey, new Date(), monthlyPriceEgp, 'one_time') ||
+      resolveSubscriptionPlan('1m', new Date(), monthlyPriceEgp, 'one_time')!,
+    [selectedKey, monthlyPriceEgp]
+  );
+
+  // Auto-revalidate active promo code when user switches One-Time plans
+  const activePromoCode = appliedDiscount?.code ?? null;
+  useEffect(() => {
+    if (!activePromoCode || !profile) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiFetch<{
+          discount: {
+            code: string;
+            description: string;
+            discountType: 'percent' | 'fixed';
+            discountValue: number;
+          };
+          pricing: {
+            originalPriceEgp: number;
+            discountAmountEgp: number;
+            finalPriceEgp: number;
+          };
+        }>('/api/account/billing/validate-discount', {
+          method: 'POST',
+          body: JSON.stringify({ code: activePromoCode, planKey: selectedPlan.key }),
+        });
+        if (!cancelled) {
+          setAppliedDiscount({
+            code: res.discount.code,
+            description: res.discount.description,
+            discountType: res.discount.discountType,
+            discountValue: res.discount.discountValue,
+            originalPriceEgp: res.pricing.originalPriceEgp,
+            discountAmountEgp: res.pricing.discountAmountEgp,
+            finalPriceEgp: res.pricing.finalPriceEgp,
+          });
+          setDiscountError(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setAppliedDiscount(null);
+          setDiscountError(
+            err instanceof Error
+              ? err.message
+              : `Code ${activePromoCode} is not eligible for ${selectedPlan.label}.`
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activePromoCode, apiFetch, profile, selectedPlan.key, selectedPlan.label]);
+
+  const handleApplyDiscount = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!profile) {
+      await signInWithGoogle();
+      return;
+    }
+    const clean = normalizeDiscountCode(discountInput);
+    if (!clean) {
+      setDiscountError('Enter a discount code first.');
+      return;
+    }
+    setDiscountValidating(true);
+    setDiscountError(null);
+    setError(null);
+    try {
+      const res = await apiFetch<{
+        discount: {
+          code: string;
+          description: string;
+          discountType: 'percent' | 'fixed';
+          discountValue: number;
+        };
+        pricing: {
+          originalPriceEgp: number;
+          discountAmountEgp: number;
+          finalPriceEgp: number;
+        };
+      }>('/api/account/billing/validate-discount', {
+        method: 'POST',
+        body: JSON.stringify({ code: clean, planKey: selectedPlan.key }),
+      });
+      setDiscountInput(res.discount.code);
+      setAppliedDiscount({
+        code: res.discount.code,
+        description: res.discount.description,
+        discountType: res.discount.discountType,
+        discountValue: res.discount.discountValue,
+        originalPriceEgp: res.pricing.originalPriceEgp,
+        discountAmountEgp: res.pricing.discountAmountEgp,
+        finalPriceEgp: res.pricing.finalPriceEgp,
+      });
+    } catch (err) {
+      setAppliedDiscount(null);
+      setDiscountError(err instanceof Error ? err.message : 'Invalid discount code.');
+    } finally {
+      setDiscountValidating(false);
+    }
+  };
+
+  const handleRemoveDiscount = () => {
+    setAppliedDiscount(null);
+    setDiscountInput('');
+    setDiscountError(null);
+  };
+
+  const finalPriceEgp = appliedDiscount ? appliedDiscount.finalPriceEgp : selectedPlan.priceEgp;
+  const isFreeWithCode = Boolean(appliedDiscount && finalPriceEgp === 0);
+  const canPayOnlineForMode = paymobConfigured;
+
+  const handlePaymobCheckout = async () => {
+    if (!profile) {
+      await signInWithGoogle();
+      return;
+    }
+    setCheckoutLoading(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{
+        paymentId?: number;
+        checkoutUrl?: string;
+        activatedDirectly?: boolean;
+        message?: string;
+      }>('/api/payments/create', {
+        method: 'POST',
+        body: JSON.stringify({
+          planId: selectedPlan.key,
+          billingType: 'one_time',
+          discountCode: appliedDiscount?.code ? appliedDiscount.code : undefined,
+        }),
+      });
+      if (res.activatedDirectly) {
+        await refreshAccount();
+        setNotice(res.message || 'SatlyPrep Pro has been activated on your account!');
+      } else if (res.checkoutUrl) {
+        window.location.assign(res.checkoutUrl);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not start Paymob checkout. Please try again or contact satlysupport@gmail.com.'
+      );
+    } finally {
+      setCheckoutLoading(false);
+    }
+  };
+
+  const handleStartTrial = async () => {
+    if (!profile) {
+      await signInWithGoogle();
+      return;
+    }
+    setTrialLoading(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch('/api/account/trial/start', { method: 'POST' });
+      await refreshAccount();
+      setNotice('Your 3-Day Free Trial is now active! Enjoy unlimited SatlyPrep Pro access.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not activate 3-day free trial.');
+    } finally {
+      setTrialLoading(false);
+    }
+  };
+
+  const supportSubject = encodeURIComponent(
+    `SatlyPrep Pro Activation — ${selectedPlan.label} (${finalPriceEgp} EGP${
+      appliedDiscount ? `, Code: ${appliedDiscount.code}` : ''
+    })`
+  );
+  const supportBody = encodeURIComponent(
+    `Hello SatlyPrep Support,\n\nI would like to activate SatlyPrep Pro on my account.\n\nAccount Email: ${
+      profile?.email || '(my account email)'
+    }\nSelected Plan: ${selectedPlan.label}\nBilling Type: ${
+      selectedPlan.billingType === 'recurring' ? 'Automatic Recurring' : 'One-Time Payment'
+    }\nOriginal Price: ${selectedPlan.priceEgp} EGP${
+      appliedDiscount
+        ? `\nDiscount Code: ${appliedDiscount.code} (-${appliedDiscount.discountAmountEgp} EGP)`
+        : ''
+    }\nAmount Due: ${finalPriceEgp} EGP\nPayment Method: Paymob / InstaPay / Telda\n\nI have attached my payment confirmation screenshot.`
+  );
+  const mailtoHref = `mailto:satlysupport@gmail.com?subject=${supportSubject}&body=${supportBody}`;
+
+  const expiresFormatted = selectedPlan.expiresAt.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+
+  return (
+    <div className="max-w-6xl mx-auto space-y-8 pb-12">
+      {/* Header */}
+      <div className="space-y-3">
+        <button
+          type="button"
+          onClick={() => onNavigate('settings')}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          <span>Back to Account Settings</span>
+        </button>
+
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-semibold text-blue-600 dark:text-blue-400">
+              <Crown className="h-4 w-4 text-amber-500" />
+              <span>SatlyPrep Pro · Starting at {startingPriceEgp} EGP</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-slate-900 dark:text-white mt-1 text-balance">
+              Choose Your Pro Pass
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+              Pick a fixed One-Time pass (1–12 months or SAT exam-date pass). Single payment, no recurring auto-renewals.
+            </p>
+          </div>
+
+          {isPremium && (
+            <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/30 px-4 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
+              <CheckCircle2 className="h-4 w-4" />
+              <span>SatlyPrep Pro is currently active on your account</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 text-sm text-rose-700 dark:text-rose-300">
+          {error}
+        </div>
+      )}
+
+      {notice && (
+        <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/30 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
+          {notice}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left: Plan Selectors */}
+        <div className="lg:col-span-8 space-y-8">
+          {/* 1, 3, 6, 12 Month Duration Plans */}
+          <section className="space-y-3.5">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Clock className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                <span>One-Time Duration Passes</span>
+              </h2>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Single payment · No automatic charges
+              </span>
+            </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                  {durationPlans.map((plan) => {
+                    const isSelected = selectedKey === plan.key;
+                    return (
+                      <button
+                        key={plan.key}
+                        type="button"
+                        onClick={() => setSelectedKey(plan.key)}
+                        aria-pressed={isSelected}
+                        className={`text-left rounded-2xl border p-4 transition-all flex flex-col justify-between gap-4 cursor-pointer ${
+                          isSelected
+                            ? 'border-blue-600 ring-2 ring-blue-500/20 bg-blue-50/50 dark:bg-blue-950/30 dark:border-blue-500'
+                            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-display font-bold text-slate-900 dark:text-white">
+                              {plan.title}
+                            </span>
+                            <span
+                              className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                isSelected
+                                  ? 'border-blue-600 bg-blue-600 text-white'
+                                  : 'border-slate-300 dark:border-slate-600'
+                              }`}
+                            >
+                              {isSelected && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                            </span>
+                          </div>
+
+                          {plan.badge && (
+                            <p className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 mt-1">
+                              {plan.badge}
+                            </p>
+                          )}
+                        </div>
+
+                        <div>
+                          <div className="text-2xl font-display font-bold tabular-nums text-slate-900 dark:text-white">
+                            {plan.priceEgp.toLocaleString()} EGP
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                            {plan.monthlyEquivalentEgp} EGP/mo · {plan.durationDays} days
+                            {plan.savingsPct > 0 ? ` · Save ${plan.savingsPct}%` : ''}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Specific Approved Exam-Date Passes */}
+              <section className="space-y-3.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Calendar className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                    <span>Approved SAT Exam-Date Passes</span>
+                  </h2>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    Pro-rated by exam date · Approved dates only
+                  </span>
+                </div>
+
+                {approvedExams.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-5 text-xs text-slate-500 dark:text-slate-400">
+                    No upcoming approved SAT exam dates are currently available. Please choose one of the 1, 3, 6, or 12-month passes above.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    {approvedExams.map((exam) => {
+                      const isSelected = selectedKey === exam.key;
+                      const isUserSavedExam = profile?.examDate === exam.date;
+                      return (
+                        <button
+                          key={exam.key}
+                          type="button"
+                          onClick={() => setSelectedKey(exam.key)}
+                          aria-pressed={isSelected}
+                          className={`text-left rounded-2xl border p-4 transition-all flex items-center justify-between gap-4 cursor-pointer ${
+                            isSelected
+                              ? 'border-blue-600 ring-2 ring-blue-500/20 bg-blue-50/50 dark:bg-blue-950/30 dark:border-blue-500'
+                              : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-display font-bold text-slate-900 dark:text-white">
+                                {exam.label}
+                              </span>
+                              {isUserSavedExam && (
+                                <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                                  Your Target Date
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                              Official SAT · {exam.daysUntil}{' '}
+                              {exam.daysUntil === 1 ? 'day' : 'days'} until exam · Reg. by{' '}
+                              {exam.registrationDeadline}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-3 shrink-0">
+                            <div className="text-right">
+                              <div className="text-lg font-display font-bold tabular-nums text-slate-900 dark:text-white">
+                                {exam.priceEgp.toLocaleString()} EGP
+                              </div>
+                              <div className="text-[11px] text-slate-400 dark:text-slate-500">
+                                Through exam day
+                              </div>
+                            </div>
+                            <span
+                              className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                isSelected
+                                  ? 'border-blue-600 bg-blue-600 text-white'
+                                  : 'border-slate-300 dark:border-slate-600'
+                              }`}
+                            >
+                              {isSelected && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+        </div>
+
+        {/* Right: Order Summary & Payment Box */}
+        <aside className="lg:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5 lg:sticky lg:top-6">
+          <div>
+            <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
+              Checkout Summary
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Secured by Paymob Unified Checkout
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 p-4 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-500 dark:text-slate-400">Selected Plan</span>
+              <span className="font-semibold text-slate-900 dark:text-white text-right">
+                {selectedPlan.label}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-500 dark:text-slate-400">Billing Type</span>
+              <span className="font-semibold text-slate-800 dark:text-slate-200 text-right">
+                One-Time Payment
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-500 dark:text-slate-400">
+                Access Valid Through
+              </span>
+              <span className="font-medium text-slate-800 dark:text-slate-200 tabular-nums">
+                {expiresFormatted}
+              </span>
+            </div>
+            {appliedDiscount && (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500 dark:text-slate-400">Original Price</span>
+                  <span className="font-mono line-through tabular-nums text-slate-400 dark:text-slate-500">
+                    {appliedDiscount.originalPriceEgp.toLocaleString()} EGP
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-emerald-600 dark:text-emerald-400">
+                  <span className="font-medium">Discount ({appliedDiscount.code})</span>
+                  <span className="font-mono font-semibold tabular-nums">
+                    -{appliedDiscount.discountAmountEgp.toLocaleString()} EGP
+                  </span>
+                </div>
+              </>
+            )}
+            <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800 flex items-baseline justify-between gap-2">
+              <span className="font-semibold text-slate-700 dark:text-slate-200">
+                Total
+              </span>
+              <span className="text-2xl font-display font-bold tabular-nums text-blue-600 dark:text-blue-400">
+                {finalPriceEgp.toLocaleString()} EGP
+              </span>
+            </div>
+          </div>
+
+          {/* Discount Code Input */}
+          <div className="space-y-2">
+            <label
+              htmlFor="promo-code-input"
+              className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300"
+            >
+              <Tag className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              <span>Discount Code</span>
+            </label>
+            {appliedDiscount ? (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-2 text-xs">
+                <div className="min-w-0">
+                  <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                    {appliedDiscount.code}
+                  </span>
+                  <span className="text-emerald-700/80 dark:text-emerald-300/80 ml-1.5">
+                    (-{appliedDiscount.discountAmountEgp.toLocaleString()} EGP)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleRemoveDiscount}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 shrink-0"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span>Remove</span>
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleApplyDiscount} className="flex items-center gap-2">
+                <input
+                  id="promo-code-input"
+                  type="text"
+                  value={discountInput}
+                  onChange={(e) => setDiscountInput(e.target.value.toUpperCase())}
+                  placeholder="Enter code (e.g. SAT25)"
+                  maxLength={32}
+                  className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs uppercase text-slate-900 dark:text-white placeholder:normal-case placeholder:font-sans placeholder:text-slate-400"
+                />
+                <button
+                  type="submit"
+                  disabled={discountValidating || !discountInput.trim()}
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 disabled:opacity-50 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                >
+                  {discountValidating ? 'Checking...' : 'Apply'}
+                </button>
+              </form>
+            )}
+            {discountError && (
+              <p className="text-[11px] text-rose-600 dark:text-rose-400">{discountError}</p>
+            )}
+          </div>
+
+          <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300">
+            <li className="flex items-center gap-2">
+              <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> Unlimited Question Bank practice &amp; analytics
+            </li>
+            <li className="flex items-center gap-2">
+              <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> Unlimited FLASH timed sprints
+            </li>
+            <li className="flex items-center gap-2">
+              <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> Unlimited Saved Questions &amp; Mistake Review
+            </li>
+            <li className="flex items-center gap-2">
+              <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> All adaptive Full-Length Practice Tests
+            </li>
+          </ul>
+
+          <div className="space-y-2.5 pt-1">
+            {!profile ? (
+              <button
+                type="button"
+                onClick={signInWithGoogle}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors"
+              >
+                <ShieldCheck className="h-4 w-4" />
+                <span>Sign in with Google to Subscribe</span>
+              </button>
+            ) : isFreeWithCode ? (
+              <button
+                type="button"
+                onClick={handlePaymobCheckout}
+                disabled={checkoutLoading || trialLoading}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                <span>
+                  {checkoutLoading ? 'Activating Free Access...' : 'Activate Free Access (0 EGP)'}
+                </span>
+              </button>
+            ) : canPayOnlineForMode ? (
+              <button
+                type="button"
+                onClick={handlePaymobCheckout}
+                disabled={checkoutLoading || trialLoading}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors"
+              >
+                <CreditCard className="h-4 w-4" />
+                <span>
+                  {checkoutLoading
+                    ? 'Redirecting to Paymob...'
+                    : `Continue to Paymob (${finalPriceEgp.toLocaleString()} EGP)`}
+                </span>
+              </button>
+            ) : (
+              <a
+                href={mailtoHref}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors"
+              >
+                <Mail className="h-4 w-4" />
+                <span>Activate via satlysupport@gmail.com</span>
+              </a>
+            )}
+
+            {profile && !profile.trialUsed && !isPremium && (
+              <button
+                type="button"
+                onClick={handleStartTrial}
+                disabled={trialLoading || checkoutLoading}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+              >
+                <Sparkles className="h-4 w-4" />
+                <span>
+                  {trialLoading ? 'Activating 3-Day Free Trial...' : 'Or Start 3-Day Free Trial First'}
+                </span>
+              </button>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-blue-200/80 dark:border-blue-800/70 bg-blue-50/50 dark:bg-blue-950/25 p-3.5 text-xs text-slate-600 dark:text-slate-300 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
+                <Mail className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                <span>Paymob, InstaPay &amp; Telda</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText('satlysupport@gmail.com');
+                  setCopiedEmail(true);
+                  setTimeout(() => setCopiedEmail(false), 2000);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+              >
+                <Copy className="h-3 w-3" />
+                <span>{copiedEmail ? 'Copied' : 'Copy Email'}</span>
+              </button>
+            </div>
+            <p className="leading-relaxed">
+              Payment can be done through <span className="font-semibold text-slate-900 dark:text-white">Paymob</span>,{' '}
+              <span className="font-semibold text-slate-900 dark:text-white">InstaPay</span>, or{' '}
+              <span className="font-semibold text-slate-900 dark:text-white">Telda</span>. Contact{' '}
+              <a
+                href={mailtoHref}
+                className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+              >
+                satlysupport@gmail.com
+              </a>{' '}
+              with your payment receipt and account email to activate Premium on your account.
+            </p>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+

@@ -1,0 +1,4472 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Papa from 'papaparse';
+import {
+  Ban,
+  Calendar,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  CreditCard,
+  Crown,
+  Download,
+  FileSpreadsheet,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Save,
+  Search,
+  ShieldCheck,
+  Shuffle,
+  SlidersHorizontal,
+  Sparkles,
+  Tag,
+  Trash2,
+  Upload,
+  UserCheck,
+  X,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext.tsx';
+import type { NavRoute } from '../components/SidebarLayout.tsx';
+import { MathText } from '../components/MathText.tsx';
+import { getUsernameCooldownStatus } from '../lib/usernameValidation.ts';
+import { AdminSurveysTab } from '../components/AdminSurveysTab.tsx';
+import { AdminStudentGradesPanel } from '../components/AdminStudentGradesPanel.tsx';
+import {
+  AdminQuestionEditModal,
+  type CurriculumData,
+  type EditableAdminQuestion,
+} from '../components/AdminQuestionEditModal.tsx';
+import {
+  formatDiscountScopeLabel,
+  formatDiscountSummary,
+  normalizeDiscountCode,
+  type DiscountScope,
+  type DiscountType,
+} from '../lib/discountCodes.ts';
+import {
+  DEFAULT_MONTHLY_PRICE_EGP,
+  getApprovedExamDatePlans,
+  getDurationPlans,
+  getStartingPriceEgp,
+  normalizeMonthlyPriceEgp,
+} from '../lib/subscriptionPlans.ts';
+
+type AdminTab =
+  | 'overview'
+  | 'questions'
+  | 'import'
+  | 'curriculum'
+  | 'exams'
+  | 'users'
+  | 'pricing'
+  | 'surveys'
+  | 'grades';
+
+interface OverviewStats {
+  totalUsers: number;
+  premiumSubscribers: number;
+  totalQuestions: number;
+  publishedQuestions: number;
+  openReports: number;
+  examAttempts: number;
+  rushSessions: number;
+  totalRevenueCents: number;
+}
+
+interface AdminQuestion {
+  id: number;
+  code: string;
+  subjectId: number;
+  domainId: number;
+  topicId: number;
+  subjectName: string;
+  domainName: string;
+  topicName: string;
+  difficulty: 'easy' | 'medium' | 'hard' | 'boss';
+  passageText: string | null;
+  promptText: string;
+  diagramUrl: string | null;
+  correctChoice: 'A' | 'B' | 'C' | 'D';
+  explanation: string;
+  isPublished: boolean;
+  isPremium: boolean;
+  choices: Array<{ label: 'A' | 'B' | 'C' | 'D'; choiceText: string; wrongExplanation: string | null }>;
+}
+
+interface AdminExam {
+  id: number;
+  title: string;
+  description: string;
+  estimatedDifficulty: string;
+  isPublished: boolean;
+  isPremium: boolean;
+  modules: Array<{ id: number; routingThresholdPct: number; title: string; questionCount: number }>;
+}
+
+interface AdminExamModuleQuestions {
+  id: number;
+  section: string;
+  moduleNumber: number;
+  variant: string;
+  title: string;
+  questions: Array<{
+    order: number;
+    id: number;
+    code: string;
+    subjectName: string;
+    domainName: string;
+    topicName: string;
+    difficulty: 'easy' | 'medium' | 'hard' | 'boss';
+    promptText: string;
+    isPublished: boolean;
+    isPremium: boolean;
+  }>;
+}
+
+interface AdminUser {
+  id: number;
+  memberNumber: number | null;
+  email: string;
+  displayName: string;
+  usernameUpdatedAt?: string | null;
+  role: 'student' | 'admin';
+  trialUsed: boolean;
+  targetScore?: number;
+  previousScore?: number | null;
+  gradeLevel?: string | null;
+  focusSection?: string | null;
+  weeklyStudyHours?: number | null;
+  examDate?: string | null;
+  onboardingCompleted?: boolean;
+  hideFromLeaderboard: boolean;
+  forceOnLeaderboard: boolean;
+  leaderboardBonusPoints: number;
+  isBanned: boolean;
+  banReason: string | null;
+  bannedAt: string | null;
+  customDailyQuestionLimit: number | null;
+  customDailyRushLimit: number | null;
+  customBookmarkLimit: number | null;
+  createdAt: string;
+  subscription: {
+    plan: 'free' | 'premium';
+    status: string;
+    provider: string;
+    currentPeriodStart: string | null;
+    currentPeriodEnd: string | null;
+  };
+}
+
+interface BannedAccount {
+  id: number;
+  email: string;
+  uid: string | null;
+  reason: string | null;
+  bannedByEmail: string | null;
+  createdAt: string;
+}
+
+function formatAdminRemaining(endIso: string | null): string {
+  if (!endIso) return 'Unlimited';
+  const diffMs = new Date(endIso).getTime() - Date.now();
+  if (diffMs <= 0) return 'Expired';
+  const totalHours = Math.ceil(diffMs / (1000 * 60 * 60));
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  if (days > 0) return hours > 0 ? `${days}d ${hours}h left` : `${days}d left`;
+  return `${totalHours}h left`;
+}
+
+interface AdminReport {
+  report: { id: number; reason: string; details: string | null; status: 'open' | 'reviewed' | 'resolved'; createdAt: string };
+  userEmail: string;
+  questionCode: string;
+  questionPrompt: string;
+}
+
+interface AdminDiscountCode {
+  id: number;
+  code: string;
+  description: string;
+  discountType: DiscountType;
+  discountValue: number;
+  maxDiscountEgp: number | null;
+  minOrderEgp: number | null;
+  applicableScope: DiscountScope;
+  applicablePlanKeysJson: string[];
+  maxUses: number | null;
+  usedCount: number;
+  maxUsesPerUser: number | null;
+  firstPurchaseOnly: boolean;
+  startsAt: string | null;
+  expiresAt: string | null;
+  isActive: boolean;
+  createdAt: string;
+}
+
+function toDatetimeLocalInput(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
+}
+
+function getDiscountCodeStatusLabel(dc: AdminDiscountCode): {
+  label: string;
+  toneClass: string;
+} {
+  if (!dc.isActive) {
+    return { label: 'Paused', toneClass: 'text-slate-500 dark:text-slate-400' };
+  }
+  const now = Date.now();
+  if (dc.startsAt && new Date(dc.startsAt).getTime() > now) {
+    return { label: 'Scheduled', toneClass: 'text-amber-600 dark:text-amber-400' };
+  }
+  if (dc.expiresAt && new Date(dc.expiresAt).getTime() < now) {
+    return { label: 'Expired', toneClass: 'text-rose-600 dark:text-rose-400' };
+  }
+  if (dc.maxUses !== null && dc.maxUses !== undefined && dc.usedCount >= dc.maxUses) {
+    return { label: 'Limit Reached', toneClass: 'text-rose-600 dark:text-rose-400' };
+  }
+  return { label: 'Active', toneClass: 'text-emerald-600 dark:text-emerald-400' };
+}
+
+export function AdminDashboardPage({
+  onNavigate,
+}: { onNavigate?: (route: NavRoute) => void } = {}) {
+  const { profile, securityStatus, apiFetch, refreshAccount, refreshPricing } = useAuth();
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [overview, setOverview] = useState<OverviewStats | null>(null);
+  const [curriculum, setCurriculum] = useState<CurriculumData | null>(null);
+  const [questions, setQuestions] = useState<AdminQuestion[]>([]);
+  const [qPage, setQPage] = useState(1);
+  const [qMeta, setQMeta] = useState<{ total: number; page: number; limit: number; totalPages: number }>({
+    total: 0,
+    page: 1,
+    limit: 100,
+    totalPages: 1,
+  });
+  const [qSearch, setQSearch] = useState('');
+  const [securityLogs, setSecurityLogs] = useState<
+    Array<{
+      id: number;
+      eventType: string;
+      severity: string;
+      userEmail: string | null;
+      ipAddress: string;
+      endpoint: string;
+      questionCount: number;
+      createdAt: string;
+    }>
+  >([]);
+  const [adminPayments, setAdminPayments] = useState<
+    Array<{
+      id: number;
+      userId: number;
+      userDisplayName: string;
+      userEmail: string;
+      amountCents: number;
+      currency: string;
+      status: string;
+      description: string;
+      externalInvoiceId: string | null;
+      createdAt: string;
+    }>
+  >([]);
+  const [refundingPaymentId, setRefundingPaymentId] = useState<number | null>(null);
+  const [refundTargetPayment, setRefundTargetPayment] = useState<{
+    id: number;
+    email: string;
+    userDisplayName: string;
+    amountCents: number;
+    currency: string;
+    description: string;
+  } | null>(null);
+  const [selectedQIds, setSelectedQIds] = useState<number[]>([]);
+  const [lastClickedQId, setLastClickedQId] = useState<number | null>(null);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [exportingQuestionsCsv, setExportingQuestionsCsv] = useState(false);
+  const selectAllQRef = useRef<HTMLInputElement | null>(null);
+  const [exams, setExams] = useState<AdminExam[]>([]);
+  const [rushCfg, setRushCfg] = useState<{
+    enabled: boolean;
+    allowedTimePresetsJson: number[];
+    defaultQuestions: number;
+    freeDailyLimit: number;
+    freeDailyQuestionLimit: number;
+    freeBookmarkLimit: number;
+    monthlyPriceEgp?: number;
+  } | null>(null);
+  const [monthlyPriceInput, setMonthlyPriceInput] = useState<string>(
+    String(DEFAULT_MONTHLY_PRICE_EGP)
+  );
+  const [pricingSaving, setPricingSaving] = useState(false);
+
+  // Discount Codes state
+  const [discountCodesList, setDiscountCodesList] = useState<AdminDiscountCode[]>([]);
+  const [editingDiscountId, setEditingDiscountId] = useState<number | null>(null);
+  const [dcCode, setDcCode] = useState('');
+  const [dcDescription, setDcDescription] = useState('');
+  const [dcType, setDcType] = useState<DiscountType>('percent');
+  const [dcValue, setDcValue] = useState('20');
+  const [dcMaxDiscountEgp, setDcMaxDiscountEgp] = useState('');
+  const [dcMinOrderEgp, setDcMinOrderEgp] = useState('');
+  const [dcScope, setDcScope] = useState<DiscountScope>('all');
+  const [dcPlanKeys, setDcPlanKeys] = useState<string[]>([]);
+  const [dcMaxUses, setDcMaxUses] = useState('');
+  const [dcMaxUsesPerUser, setDcMaxUsesPerUser] = useState('1');
+  const [dcFirstPurchaseOnly, setDcFirstPurchaseOnly] = useState(false);
+  const [dcStartsAt, setDcStartsAt] = useState('');
+  const [dcExpiresAt, setDcExpiresAt] = useState('');
+  const [dcIsActive, setDcIsActive] = useState(true);
+  const [dcSaving, setDcSaving] = useState(false);
+  const [confirmDeleteDiscountId, setConfirmDeleteDiscountId] = useState<number | null>(null);
+
+  const [usersList, setUsersList] = useState<AdminUser[]>([]);
+  const [bannedList, setBannedList] = useState<BannedAccount[]>([]);
+  const [userSearch, setUserSearch] = useState('');
+  const [reports, setReports] = useState<AdminReport[]>([]);
+
+  // Question Create/Edit Modal & Exam Questions Browser state
+  const [questionModalState, setQuestionModalState] = useState<{
+    questionId?: number | null;
+    initialQuestion?: Partial<EditableAdminQuestion> | null;
+  } | null>(null);
+  const [expandedExamIds, setExpandedExamIds] = useState<number[]>([]);
+  const [examModulesById, setExamModulesById] = useState<
+    Record<number, AdminExamModuleQuestions[]>
+  >({});
+  const [loadingExamIds, setLoadingExamIds] = useState<Record<number, boolean>>({});
+  const [examQuestionsErrById, setExamQuestionsErrById] = useState<Record<number, string | null>>(
+    {}
+  );
+
+  // Bulk Import state
+  const [importRows, setImportRows] = useState<Record<string, unknown>[]>([]);
+  const [importChecking, setImportChecking] = useState(false);
+  const [importSubmitting, setImportSubmitting] = useState(false);
+  const [importConflictPreview, setImportConflictPreview] = useState<{
+    totalRows: number;
+    newCount: number;
+    duplicateCount: number;
+    errorCount: number;
+    duplicates: Array<{
+      row: number;
+      code: string;
+      existingQuestionId: number;
+      hasChanges: boolean;
+      changedFields: Array<{
+        field: string;
+        label: string;
+        before: string;
+        after: string;
+      }>;
+    }>;
+    errors: Array<{ row: number; code?: string; message: string }>;
+  } | null>(null);
+  const [conflictDecisions, setConflictDecisions] = useState<Record<string, 'edit' | 'skip'>>({});
+  const [importResult, setImportResult] = useState<{
+    importedCount: number;
+    updatedCount: number;
+    skippedCount: number;
+    updatedQuestions: Array<{
+      row: number;
+      code: string;
+      editedFields: string[];
+      changedFields: Array<{
+        field: string;
+        label: string;
+        before: string;
+        after: string;
+      }>;
+    }>;
+    skippedQuestions: Array<{ row: number; code: string }>;
+    errors: Array<{ row: number; message: string }>;
+  } | null>(null);
+
+  // Add Topic state
+  const [newTopicName, setNewTopicName] = useState('');
+  const [newTopicDomainId, setNewTopicDomainId] = useState<number>(0);
+
+  // New Exam state
+  const [newExamTitle, setNewExamTitle] = useState('');
+  const [newExamDesc, setNewExamDesc] = useState('');
+  const [newExamPremium, setNewExamPremium] = useState(true);
+
+  // Timed Premium Grant Modal state
+  const [timedModalUser, setTimedModalUser] = useState<AdminUser | null>(null);
+  const [timedDays, setTimedDays] = useState<number>(7);
+
+  // User Commands Modal & Banned Emails state
+  const [commandUser, setCommandUser] = useState<AdminUser | null>(null);
+  const [cmdDisplayName, setCmdDisplayName] = useState('');
+  const [cmdBanReason, setCmdBanReason] = useState('');
+  const [cmdDeleteOnBan, setCmdDeleteOnBan] = useState(false);
+  const [cmdDeleteConfirm, setCmdDeleteConfirm] = useState<'none' | 'delete' | 'delete_block'>('none');
+  const [cmdBusy, setCmdBusy] = useState(false);
+  const [cmdDailyQuestions, setCmdDailyQuestions] = useState<string>('');
+  const [cmdDailyRush, setCmdDailyRush] = useState<string>('');
+  const [cmdBookmarks, setCmdBookmarks] = useState<string>('');
+  const [globalQuotaBusy, setGlobalQuotaBusy] = useState(false);
+  const [blockEmailInput, setBlockEmailInput] = useState('');
+  const [blockReasonInput, setBlockReasonInput] = useState('');
+
+  const showNotice = (msg: string) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(null), 2500);
+  };
+
+  const loadQuestionsPage = useCallback(
+    async (targetPage: number, searchText: string) => {
+      if (profile?.role !== 'admin') return;
+      try {
+        const params = new URLSearchParams({
+          page: String(targetPage),
+          limit: '100',
+        });
+        if (searchText.trim()) params.set('search', searchText.trim());
+        const qs = await apiFetch<{
+          questions: AdminQuestion[];
+          total: number;
+          page: number;
+          limit: number;
+          totalPages: number;
+        }>(`/api/admin/questions?${params.toString()}`);
+        setQuestions(qs.questions);
+        setQMeta({
+          total: qs.total,
+          page: qs.page,
+          limit: qs.limit,
+          totalPages: qs.totalPages,
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to load questions.');
+      }
+    },
+    [apiFetch, profile?.role]
+  );
+
+  const qPageRef = useRef(qPage);
+  const qSearchRef = useRef(qSearch);
+  qPageRef.current = qPage;
+  qSearchRef.current = qSearch;
+
+  const loadAllAdmin = useCallback(async () => {
+    if (profile?.role !== 'admin') return;
+    setError(null);
+    try {
+      const qParams = new URLSearchParams({
+        page: String(qPageRef.current),
+        limit: '100',
+      });
+      if (qSearchRef.current.trim()) qParams.set('search', qSearchRef.current.trim());
+
+      const [ov, cur, qs, ex, rs, us, rp, dc, sec, pay] = await Promise.all([
+        apiFetch<OverviewStats>('/api/admin/overview'),
+        apiFetch<CurriculumData>('/api/admin/curriculum'),
+        apiFetch<{
+          questions: AdminQuestion[];
+          total: number;
+          page: number;
+          limit: number;
+          totalPages: number;
+        }>(`/api/admin/questions?${qParams.toString()}`),
+        apiFetch<{ exams: AdminExam[] }>('/api/admin/exams'),
+        apiFetch<{ settings: typeof rushCfg }>('/api/admin/rush-settings'),
+        apiFetch<{ users: AdminUser[]; bannedAccounts?: BannedAccount[] }>('/api/admin/users'),
+        apiFetch<{ reports: AdminReport[] }>('/api/admin/reports'),
+        apiFetch<{ discountCodes: AdminDiscountCode[] }>('/api/admin/discounts'),
+        apiFetch<{
+          logs: Array<{
+            id: number;
+            eventType: string;
+            severity: string;
+            userEmail: string | null;
+            ipAddress: string;
+            endpoint: string;
+            questionCount: number;
+            createdAt: string;
+          }>;
+        }>('/api/admin/security-logs?limit=25').catch(() => ({ logs: [] })),
+        apiFetch<{
+          payments: Array<{
+            id: number;
+            userId: number;
+            userDisplayName: string;
+            userEmail: string;
+            amountCents: number;
+            currency: string;
+            status: string;
+            description: string;
+            externalInvoiceId: string | null;
+            createdAt: string;
+          }>;
+        }>('/api/admin/payments?limit=25').catch(() => ({ payments: [] })),
+      ]);
+      setOverview(ov);
+      setCurriculum(cur);
+      setQuestions(qs.questions);
+      setQMeta({
+        total: qs.total,
+        page: qs.page,
+        limit: qs.limit,
+        totalPages: qs.totalPages,
+      });
+      setExams(ex.exams);
+      setRushCfg(rs.settings);
+      setMonthlyPriceInput(
+        String(normalizeMonthlyPriceEgp(rs.settings?.monthlyPriceEgp))
+      );
+      setUsersList(us.users);
+      setBannedList(us.bannedAccounts || []);
+      setReports(rp.reports);
+      setDiscountCodesList(dc.discountCodes || []);
+      setSecurityLogs(sec.logs || []);
+      setAdminPayments(pay.payments || []);
+      if (cur.domains.length > 0 && newTopicDomainId === 0) {
+        setNewTopicDomainId(cur.domains[0].id);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load admin console.');
+    }
+  }, [apiFetch, newTopicDomainId, profile?.role]);
+
+  useEffect(() => {
+    loadAllAdmin();
+  }, [loadAllAdmin]);
+
+  const didMountSearchRef = useRef(false);
+  useEffect(() => {
+    if (!didMountSearchRef.current) {
+      didMountSearchRef.current = true;
+      return;
+    }
+    const timer = setTimeout(() => {
+      loadQuestionsPage(1, qSearch);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [loadQuestionsPage, qSearch]);
+
+  const filteredQuestions = questions;
+
+  const selectedQSet = new Set(selectedQIds);
+  const allFilteredSelected =
+    filteredQuestions.length > 0 && filteredQuestions.every((q) => selectedQSet.has(q.id));
+  const someFilteredSelected =
+    filteredQuestions.some((q) => selectedQSet.has(q.id)) && !allFilteredSelected;
+
+  useEffect(() => {
+    if (selectAllQRef.current) {
+      selectAllQRef.current.indeterminate = someFilteredSelected;
+    }
+  }, [someFilteredSelected]);
+
+  useEffect(() => {
+    const validIds = new Set(questions.map((q) => q.id));
+    setSelectedQIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [questions]);
+
+  if (!profile || profile.role !== 'admin') {
+    return (
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center max-w-xl mx-auto mt-8">
+        <ShieldCheck className="h-10 w-10 text-rose-500 mx-auto mb-3" />
+        <h1 className="text-xl font-display font-bold text-slate-900 dark:text-white">
+          Administrator Access Required
+        </h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
+          Your account does not have admin privileges.
+        </p>
+      </div>
+    );
+  }
+
+  const openNewQuestion = () => {
+    const firstSubj = curriculum?.subjects[0]?.id || 1;
+    const firstDom = curriculum?.domains.find((d) => d.subjectId === firstSubj)?.id || 1;
+    const firstTop = curriculum?.topics.find((t) => t.domainId === firstDom)?.id || 1;
+    setQuestionModalState({
+      questionId: null,
+      initialQuestion: {
+        code: `SATLY-${Date.now().toString().slice(-5)}`,
+        subjectId: firstSubj,
+        domainId: firstDom,
+        topicId: firstTop,
+        difficulty: 'medium',
+        passageText: '',
+        promptText: '',
+        diagramUrl: '',
+        correctChoice: 'A',
+        explanation: '',
+        sourceInfo: 'SATLY Original',
+        isPublished: true,
+        isPremium: false,
+      },
+    });
+  };
+
+  const openEditQuestion = (qOrId: AdminQuestion | number) => {
+    if (typeof qOrId === 'number') {
+      setQuestionModalState({ questionId: qOrId, initialQuestion: null });
+    } else {
+      setQuestionModalState({ questionId: qOrId.id, initialQuestion: qOrId });
+    }
+  };
+
+  const handleQuestionModalSaved = async (saved: EditableAdminQuestion) => {
+    const wasUpdate = Boolean(questionModalState?.questionId);
+    setQuestions((prev) => {
+      const exists = prev.some((item) => item.id === saved.id);
+      if (exists) {
+        return prev.map((item) => (item.id === saved.id ? saved : item));
+      }
+      return [saved, ...prev];
+    });
+    setExamModulesById((prev) => {
+      const next: Record<number, AdminExamModuleQuestions[]> = {};
+      for (const [examIdKey, mods] of Object.entries(prev)) {
+        next[Number(examIdKey)] = mods.map((m) => ({
+          ...m,
+          questions: m.questions.map((eq) =>
+            eq.id === saved.id
+              ? {
+                  ...eq,
+                  code: saved.code,
+                  subjectName: saved.subjectName,
+                  domainName: saved.domainName,
+                  topicName: saved.topicName,
+                  difficulty: saved.difficulty,
+                  promptText: saved.promptText,
+                  isPublished: saved.isPublished,
+                  isPremium: saved.isPremium,
+                }
+              : eq
+          ),
+        }));
+      }
+      return next;
+    });
+    setQuestionModalState(null);
+    showNotice(wasUpdate ? 'Question updated.' : 'Question created.');
+    await loadAllAdmin();
+  };
+
+  const toggleExamQuestions = async (examId: number) => {
+    const isExpanded = expandedExamIds.includes(examId);
+    if (isExpanded) {
+      setExpandedExamIds((prev) => prev.filter((id) => id !== examId));
+      return;
+    }
+    setExpandedExamIds((prev) => [...prev, examId]);
+    if (examModulesById[examId]) return;
+
+    setLoadingExamIds((prev) => ({ ...prev, [examId]: true }));
+    setExamQuestionsErrById((prev) => ({ ...prev, [examId]: null }));
+    try {
+      const res = await apiFetch<{ modules: AdminExamModuleQuestions[] }>(
+        `/api/admin/exams/${examId}/questions`
+      );
+      setExamModulesById((prev) => ({ ...prev, [examId]: res.modules }));
+    } catch (err) {
+      setExamQuestionsErrById((prev) => ({
+        ...prev,
+        [examId]: err instanceof Error ? err.message : 'Failed to load quiz questions.',
+      }));
+    } finally {
+      setLoadingExamIds((prev) => ({ ...prev, [examId]: false }));
+    }
+  };
+
+  const deleteQuestion = async (id: number) => {
+    try {
+      await apiFetch(`/api/admin/questions/${id}`, { method: 'DELETE' });
+      setQuestions((prev) => prev.filter((q) => q.id !== id));
+      setSelectedQIds((prev) => prev.filter((qId) => qId !== id));
+      showNotice('Question deleted.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete question.');
+    }
+  };
+
+  const bulkDeleteSelectedQuestions = async () => {
+    if (selectedQIds.length === 0) return;
+    setBulkDeleting(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ deletedCount: number; deletedIds: number[] }>(
+        '/api/admin/questions/bulk-delete',
+        {
+          method: 'POST',
+          body: JSON.stringify({ ids: selectedQIds }),
+        }
+      );
+      const removedSet = new Set(res.deletedIds || selectedQIds);
+      setQuestions((prev) => prev.filter((q) => !removedSet.has(q.id)));
+      setSelectedQIds([]);
+      setConfirmBulkDelete(false);
+      setLastClickedQId(null);
+      showNotice(
+        `Deleted ${res.deletedCount} question${res.deletedCount === 1 ? '' : 's'}.`
+      );
+      await loadAllAdmin();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete selected questions.');
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportResult(null);
+    setImportConflictPreview(null);
+    setConflictDecisions({});
+    setError(null);
+    if (file.name.endsWith('.json')) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          setImportRows(Array.isArray(parsed) ? parsed : []);
+        } catch {
+          setError('Invalid JSON file format.');
+        }
+      };
+      reader.readAsText(file);
+    } else {
+      Papa.parse(file, {
+        header: true,
+        skipEmptyLines: true,
+        complete: (results) => {
+          const normalized = (results.data as Array<Record<string, string>>).map((row) => {
+            const pubRaw = String(row.isPublished ?? '').trim().toLowerCase();
+            const out: Record<string, unknown> = {
+              ...row,
+              isPublished: pubRaw !== 'false' && pubRaw !== '0',
+            };
+            if (typeof row.isPremium === 'string' && row.isPremium.trim() !== '') {
+              out.isPremium = row.isPremium.trim().toLowerCase() === 'true';
+            } else {
+              delete out.isPremium;
+            }
+            return out;
+          });
+          setImportRows(normalized);
+        },
+        error: (err) => setError(err.message),
+      });
+    }
+  };
+
+  const downloadCsvTemplate = () => {
+    const sampleSlug = curriculum?.topics[0]?.slug || 'words-in-context';
+    const sampleDom = curriculum?.domains[0]?.slug || 'craft-and-structure';
+    const csv = [
+      'code,subjectSlug,domainSlug,topicSlug,difficulty,passageText,promptText,choiceA,choiceB,choiceC,choiceD,correctChoice,explanation,hintA,hintB,hintC,hintD,isPublished',
+      `RW-SAMPLE-01,reading-writing,${sampleDom},${sampleSlug},medium,"Short reading passage text.","Which choice completes the text?","option A","option B","option C","option D",A,"Explanation for why A is correct.",,"Hint if student selects B","Hint if student selects C","Hint if student selects D",true`,
+    ].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'satlyprep_question_import_template.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportAllQuestionsCsv = async () => {
+    setExportingQuestionsCsv(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ csv: string; count: number; filename: string }>(
+        '/api/admin/questions/export'
+      );
+      const blob = new Blob([res.csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = res.filename || 'satlyprep_all_questions.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showNotice(
+        `Exported ${res.count} question${res.count === 1 ? '' : 's'} to CSV.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to export questions CSV.');
+    } finally {
+      setExportingQuestionsCsv(false);
+    }
+  };
+
+  const submitBulkImport = async (decisions: Record<string, 'edit' | 'skip'>) => {
+    if (importRows.length === 0) return;
+    setImportSubmitting(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{
+        importedCount: number;
+        updatedCount: number;
+        skippedCount: number;
+        updatedQuestions: Array<{
+          row: number;
+          code: string;
+          editedFields: string[];
+          changedFields: Array<{
+            field: string;
+            label: string;
+            before: string;
+            after: string;
+          }>;
+        }>;
+        skippedQuestions: Array<{ row: number; code: string }>;
+        errors: Array<{ row: number; message: string }>;
+      }>('/api/admin/questions/import', {
+        method: 'POST',
+        body: JSON.stringify({ rows: importRows, conflictDecisions: decisions }),
+      });
+      setImportResult(res);
+      setImportConflictPreview(null);
+      setConflictDecisions({});
+
+      const summaryParts: string[] = [];
+      if (res.importedCount > 0) summaryParts.push(`imported ${res.importedCount} new`);
+      if (res.updatedCount > 0) summaryParts.push(`edited ${res.updatedCount} existing`);
+      if (res.skippedCount > 0) summaryParts.push(`skipped ${res.skippedCount}`);
+      showNotice(
+        summaryParts.length > 0
+          ? `Bulk import complete: ${summaryParts.join(', ')}.`
+          : 'Bulk import finished with 0 changes.'
+      );
+      await loadAllAdmin();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Bulk import failed.');
+    } finally {
+      setImportSubmitting(false);
+    }
+  };
+
+  const runBulkImport = async () => {
+    if (importRows.length === 0) return;
+    setImportChecking(true);
+    setError(null);
+    setImportResult(null);
+    try {
+      const preview = await apiFetch<{
+        totalRows: number;
+        newCount: number;
+        duplicateCount: number;
+        errorCount: number;
+        duplicates: Array<{
+          row: number;
+          code: string;
+          existingQuestionId: number;
+          hasChanges: boolean;
+          changedFields: Array<{
+            field: string;
+            label: string;
+            before: string;
+            after: string;
+          }>;
+        }>;
+        errors: Array<{ row: number; code?: string; message: string }>;
+      }>('/api/admin/questions/import-preview', {
+        method: 'POST',
+        body: JSON.stringify({ rows: importRows }),
+      });
+
+      if (preview.duplicateCount > 0) {
+        setImportConflictPreview(preview);
+        setConflictDecisions({});
+        return;
+      }
+
+      await submitBulkImport({});
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to inspect import rows.');
+    } finally {
+      setImportChecking(false);
+    }
+  };
+
+  const addTopic = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTopicName.trim() || !curriculum) return;
+    const dom = curriculum.domains.find((d) => d.id === Number(newTopicDomainId));
+    if (!dom) return;
+    try {
+      await apiFetch('/api/admin/curriculum/topics', {
+        method: 'POST',
+        body: JSON.stringify({
+          subjectId: dom.subjectId,
+          domainId: dom.id,
+          name: newTopicName.trim(),
+          description: '',
+          sortOrder: curriculum.topics.length + 1,
+        }),
+      });
+      setNewTopicName('');
+      showNotice('Topic added to curriculum.');
+      await loadAllAdmin();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create topic.');
+    }
+  };
+
+  const toggleUserRole = async (u: AdminUser) => {
+    const nextRole = u.role === 'admin' ? 'student' : 'admin';
+    try {
+      await apiFetch(`/api/admin/users/${u.id}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role: nextRole }),
+      });
+      await loadAllAdmin();
+      await refreshAccount();
+      showNotice(`Updated ${u.email} to ${nextRole}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update role.');
+    }
+  };
+
+  const updateUserSubscription = async (
+    u: AdminUser,
+    payload: {
+      mode:
+        | 'free'
+        | 'canceled'
+        | 'refunded'
+        | 'expired'
+        | 'premium_lifetime'
+        | 'premium_timed'
+        | 'trial_3d';
+      durationDays?: number;
+    },
+    label: string
+  ) => {
+    try {
+      await apiFetch(`/api/admin/users/${u.id}/subscription`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+      await loadAllAdmin();
+      await refreshAccount();
+      showNotice(`Updated #${u.memberNumber ?? u.id} (${u.email}) → ${label}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update subscription.');
+    }
+  };
+
+  const refundAdminPayment = async (paymentId: number, email: string) => {
+    setRefundingPaymentId(paymentId);
+    setError(null);
+    try {
+      const res = await apiFetch<{
+        payment: unknown;
+        subscriptionRevoked: boolean;
+        paymobWarning?: string | null;
+      }>(`/api/admin/payments/${paymentId}/refund`, {
+        method: 'POST',
+      });
+      await loadAllAdmin();
+      await refreshAccount();
+      const warningText = res?.paymobWarning ? ` (Paymob Note: ${res.paymobWarning})` : '';
+      showNotice(`Payment #${paymentId} (${email || 'student'}) marked refunded & Pro revoked${warningText}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to refund payment.');
+    } finally {
+      setRefundingPaymentId(null);
+    }
+  };
+
+  const openUserCommands = (u: AdminUser) => {
+    setCommandUser(u);
+    setCmdDisplayName(u.displayName);
+    setCmdBanReason(u.banReason ?? '');
+    setCmdDeleteOnBan(false);
+    setCmdDeleteConfirm('none');
+    setCmdDailyQuestions(
+      u.customDailyQuestionLimit !== null && u.customDailyQuestionLimit !== undefined
+        ? String(u.customDailyQuestionLimit)
+        : ''
+    );
+    setCmdDailyRush(
+      u.customDailyRushLimit !== null && u.customDailyRushLimit !== undefined
+        ? String(u.customDailyRushLimit)
+        : ''
+    );
+    setCmdBookmarks(
+      u.customBookmarkLimit !== null && u.customBookmarkLimit !== undefined
+        ? String(u.customBookmarkLimit)
+        : ''
+    );
+  };
+
+  const saveGlobalQuotas = async (clearUserOverrides = false) => {
+    if (!rushCfg) return;
+    setGlobalQuotaBusy(true);
+    setError(null);
+    try {
+      await apiFetch('/api/admin/rush-settings', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          freeDailyQuestionLimit: Math.max(0, Number(rushCfg.freeDailyQuestionLimit) || 0),
+          freeDailyLimit: Math.max(0, Number(rushCfg.freeDailyLimit) || 0),
+          freeBookmarkLimit: Math.max(0, Number(rushCfg.freeBookmarkLimit) || 0),
+          clearUserOverrides,
+        }),
+      });
+      await loadAllAdmin();
+      await refreshAccount();
+      showNotice(
+        clearUserOverrides
+          ? 'Global free quotas saved and applied to all users (custom overrides cleared).'
+          : 'Global free plan quotas updated.'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update global quotas.');
+    } finally {
+      setGlobalQuotaBusy(false);
+    }
+  };
+
+  const saveMonthlyPrice = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const parsedPrice = Number(monthlyPriceInput);
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 1 || parsedPrice > 100000) {
+      setError('Monthly base price must be between 1 and 100,000 EGP.');
+      return;
+    }
+    const cleanPrice = Math.round(parsedPrice);
+    setPricingSaving(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ settings: typeof rushCfg }>('/api/admin/rush-settings', {
+        method: 'PATCH',
+        body: JSON.stringify({ monthlyPriceEgp: cleanPrice }),
+      });
+      setRushCfg(res.settings);
+      setMonthlyPriceInput(String(normalizeMonthlyPriceEgp(res.settings?.monthlyPriceEgp ?? cleanPrice)));
+      await Promise.all([refreshAccount(), refreshPricing()]);
+      showNotice(`Monthly base price updated to ${cleanPrice} EGP — all packs updated.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update monthly price.');
+    } finally {
+      setPricingSaving(false);
+    }
+  };
+
+  const resetDiscountForm = () => {
+    setEditingDiscountId(null);
+    setDcCode('');
+    setDcDescription('');
+    setDcType('percent');
+    setDcValue('20');
+    setDcMaxDiscountEgp('');
+    setDcMinOrderEgp('');
+    setDcScope('all');
+    setDcPlanKeys([]);
+    setDcMaxUses('');
+    setDcMaxUsesPerUser('1');
+    setDcFirstPurchaseOnly(false);
+    setDcStartsAt('');
+    setDcExpiresAt('');
+    setDcIsActive(true);
+  };
+
+  const generateRandomDiscountCode = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let suffix = '';
+    for (let i = 0; i < 6; i++) {
+      suffix += chars[Math.floor(Math.random() * chars.length)];
+    }
+    setDcCode(`SATLY-${suffix}`);
+  };
+
+  const startEditDiscount = (dc: AdminDiscountCode) => {
+    setEditingDiscountId(dc.id);
+    setDcCode(dc.code);
+    setDcDescription(dc.description || '');
+    setDcType(dc.discountType === 'fixed' ? 'fixed' : 'percent');
+    setDcValue(String(dc.discountValue));
+    setDcMaxDiscountEgp(
+      dc.maxDiscountEgp !== null && dc.maxDiscountEgp !== undefined
+        ? String(dc.maxDiscountEgp)
+        : ''
+    );
+    setDcMinOrderEgp(
+      dc.minOrderEgp !== null && dc.minOrderEgp !== undefined ? String(dc.minOrderEgp) : ''
+    );
+    setDcScope(dc.applicableScope || 'all');
+    setDcPlanKeys(Array.isArray(dc.applicablePlanKeysJson) ? dc.applicablePlanKeysJson : []);
+    setDcMaxUses(dc.maxUses !== null && dc.maxUses !== undefined ? String(dc.maxUses) : '');
+    setDcMaxUsesPerUser(
+      dc.maxUsesPerUser !== null && dc.maxUsesPerUser !== undefined
+        ? String(dc.maxUsesPerUser)
+        : '0'
+    );
+    setDcFirstPurchaseOnly(Boolean(dc.firstPurchaseOnly));
+    setDcStartsAt(toDatetimeLocalInput(dc.startsAt));
+    setDcExpiresAt(toDatetimeLocalInput(dc.expiresAt));
+    setDcIsActive(Boolean(dc.isActive));
+  };
+
+  const toggleDiscountPlanKey = (key: string) => {
+    setDcPlanKeys((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
+    );
+  };
+
+  const saveDiscountCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanCode = normalizeDiscountCode(dcCode);
+    if (cleanCode.length < 2) {
+      setError('Discount code must be at least 2 alphanumeric characters.');
+      return;
+    }
+    const numValue = Math.round(Number(dcValue));
+    if (!Number.isFinite(numValue) || numValue < 1) {
+      setError('Discount value must be at least 1.');
+      return;
+    }
+    if (dcType === 'percent' && numValue > 100) {
+      setError('Percentage discount cannot exceed 100%.');
+      return;
+    }
+    if (dcScope === 'specific' && dcPlanKeys.length === 0) {
+      setError('Select at least one eligible pack or SAT exam pass for specific-plan codes.');
+      return;
+    }
+
+    const maxDiscount =
+      dcType === 'percent' && dcMaxDiscountEgp.trim()
+        ? Math.round(Number(dcMaxDiscountEgp))
+        : null;
+    const minOrder = dcMinOrderEgp.trim() ? Math.round(Number(dcMinOrderEgp)) : null;
+    const maxUses = dcMaxUses.trim() ? Math.round(Number(dcMaxUses)) : null;
+    const maxUsesPerUser = dcMaxUsesPerUser.trim()
+      ? Math.max(0, Math.round(Number(dcMaxUsesPerUser)))
+      : 0;
+
+    setDcSaving(true);
+    setError(null);
+    try {
+      const payload = {
+        code: cleanCode,
+        description: dcDescription.trim(),
+        discountType: dcType,
+        discountValue: numValue,
+        maxDiscountEgp: maxDiscount,
+        minOrderEgp: minOrder,
+        applicableScope: dcScope,
+        applicablePlanKeysJson: dcScope === 'specific' ? dcPlanKeys : [],
+        maxUses,
+        maxUsesPerUser,
+        firstPurchaseOnly: dcFirstPurchaseOnly,
+        startsAt: dcStartsAt.trim() ? new Date(dcStartsAt).toISOString() : null,
+        expiresAt: dcExpiresAt.trim() ? new Date(dcExpiresAt).toISOString() : null,
+        isActive: dcIsActive,
+      };
+
+      if (editingDiscountId) {
+        const res = await apiFetch<{ discountCode: AdminDiscountCode }>(
+          `/api/admin/discounts/${editingDiscountId}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+          }
+        );
+        setDiscountCodesList((prev) =>
+          prev.map((item) => (item.id === editingDiscountId ? res.discountCode : item))
+        );
+        showNotice(`Updated discount code ${res.discountCode.code}.`);
+      } else {
+        const res = await apiFetch<{ discountCode: AdminDiscountCode }>('/api/admin/discounts', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        setDiscountCodesList((prev) => [res.discountCode, ...prev]);
+        showNotice(`Created discount code ${res.discountCode.code}.`);
+      }
+      resetDiscountForm();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save discount code.');
+    } finally {
+      setDcSaving(false);
+    }
+  };
+
+  const toggleDiscountActive = async (dc: AdminDiscountCode) => {
+    setError(null);
+    try {
+      const res = await apiFetch<{ discountCode: AdminDiscountCode }>(
+        `/api/admin/discounts/${dc.id}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ isActive: !dc.isActive }),
+        }
+      );
+      setDiscountCodesList((prev) =>
+        prev.map((item) => (item.id === dc.id ? res.discountCode : item))
+      );
+      showNotice(
+        res.discountCode.isActive
+          ? `Activated ${res.discountCode.code}.`
+          : `Paused ${res.discountCode.code}.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update discount status.');
+    }
+  };
+
+  const deleteDiscountCode = async (dc: AdminDiscountCode) => {
+    setError(null);
+    try {
+      await apiFetch(`/api/admin/discounts/${dc.id}`, { method: 'DELETE' });
+      setDiscountCodesList((prev) => prev.filter((item) => item.id !== dc.id));
+      if (editingDiscountId === dc.id) {
+        resetDiscountForm();
+      }
+      setConfirmDeleteDiscountId(null);
+      showNotice(`Deleted discount code ${dc.code}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete discount code.');
+    }
+  };
+
+  const saveUserQuota = async (resetToGlobal = false) => {
+    if (!commandUser) return;
+    setCmdBusy(true);
+    setError(null);
+    try {
+      const payload = resetToGlobal
+        ? {
+            customDailyQuestionLimit: null,
+            customDailyRushLimit: null,
+            customBookmarkLimit: null,
+          }
+        : {
+            customDailyQuestionLimit:
+              cmdDailyQuestions.trim() === ''
+                ? null
+                : Math.max(0, Math.floor(Number(cmdDailyQuestions))),
+            customDailyRushLimit:
+              cmdDailyRush.trim() === '' ? null : Math.max(0, Math.floor(Number(cmdDailyRush))),
+            customBookmarkLimit:
+              cmdBookmarks.trim() === '' ? null : Math.max(0, Math.floor(Number(cmdBookmarks))),
+          };
+      const res = await apiFetch<{ user: AdminUser }>(`/api/admin/users/${commandUser.id}/quota`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+      await loadAllAdmin();
+      await refreshAccount();
+      if (res.user) {
+        setCommandUser((prev) => (prev ? { ...prev, ...res.user } : null));
+        setCmdDailyQuestions(
+          res.user.customDailyQuestionLimit !== null ? String(res.user.customDailyQuestionLimit) : ''
+        );
+        setCmdDailyRush(
+          res.user.customDailyRushLimit !== null ? String(res.user.customDailyRushLimit) : ''
+        );
+        setCmdBookmarks(
+          res.user.customBookmarkLimit !== null ? String(res.user.customBookmarkLimit) : ''
+        );
+      }
+      showNotice(
+        resetToGlobal
+          ? `Reset #${commandUser.memberNumber ?? commandUser.id} to global free quotas.`
+          : `Saved custom free quota for #${commandUser.memberNumber ?? commandUser.id}.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save user quota.');
+    } finally {
+      setCmdBusy(false);
+    }
+  };
+
+  const saveUserDisplayName = async () => {
+    if (!commandUser || !cmdDisplayName.trim()) return;
+    setCmdBusy(true);
+    setError(null);
+    try {
+      const nextName = cmdDisplayName.trim();
+      await apiFetch(`/api/admin/users/${commandUser.id}/profile`, {
+        method: 'PATCH',
+        body: JSON.stringify({ displayName: nextName }),
+      });
+      setCommandUser((prev) => (prev ? { ...prev, displayName: nextName } : null));
+      await loadAllAdmin();
+      showNotice(`Renamed user to "${nextName}".`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to rename user.');
+    } finally {
+      setCmdBusy(false);
+    }
+  };
+
+  const resetUserTrial = async () => {
+    if (!commandUser) return;
+    setCmdBusy(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/admin/users/${commandUser.id}/profile`, {
+        method: 'PATCH',
+        body: JSON.stringify({ resetTrial: true }),
+      });
+      setCommandUser((prev) => (prev ? { ...prev, trialUsed: false } : null));
+      await loadAllAdmin();
+      showNotice(`Reset 3-day trial eligibility for ${commandUser.email}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reset trial.');
+    } finally {
+      setCmdBusy(false);
+    }
+  };
+
+  const unlockUserUsernameCooldown = async () => {
+    if (!commandUser) return;
+    setCmdBusy(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/admin/users/${commandUser.id}/profile`, {
+        method: 'PATCH',
+        body: JSON.stringify({ resetUsernameCooldown: true }),
+      });
+      setCommandUser((prev) => (prev ? { ...prev, usernameUpdatedAt: null } : null));
+      await loadAllAdmin();
+      showNotice(`Unlocked 14-day username cooldown for ${commandUser.email}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to unlock username cooldown.');
+    } finally {
+      setCmdBusy(false);
+    }
+  };
+
+  const resetUserOnboarding = async () => {
+    if (!commandUser) return;
+    setCmdBusy(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/admin/users/${commandUser.id}/profile`, {
+        method: 'PATCH',
+        body: JSON.stringify({ resetOnboarding: true }),
+      });
+      setCommandUser((prev) => (prev ? { ...prev, onboardingCompleted: false } : null));
+      await loadAllAdmin();
+      await refreshAccount();
+      showNotice(`Survey queued for ${commandUser.email} on their next visit.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reset onboarding survey.');
+    } finally {
+      setCmdBusy(false);
+    }
+  };
+
+  const promptAllAppliedStudents = async () => {
+    setGlobalQuotaBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ updatedCount: number }>(
+        '/api/admin/users/require-onboarding',
+        {
+          method: 'POST',
+          body: JSON.stringify({ includeAdmins: false }),
+        }
+      );
+      await loadAllAdmin();
+      showNotice(
+        `Queued pop-out survey for ${res.updatedCount} student${res.updatedCount === 1 ? '' : 's'}.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to queue student survey.');
+    } finally {
+      setGlobalQuotaBusy(false);
+    }
+  };
+
+  const toggleUserBan = async (
+    u: AdminUser,
+    banned: boolean,
+    reason?: string,
+    deleteUserData?: boolean
+  ) => {
+    setCmdBusy(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/admin/users/${u.id}/ban`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          banned,
+          reason: reason?.trim() || undefined,
+          deleteUserData: Boolean(deleteUserData),
+        }),
+      });
+      await loadAllAdmin();
+      if (banned && deleteUserData) {
+        setCommandUser(null);
+        showNotice(`Banned & wiped ${u.email} (blocked from re-signing up).`);
+      } else {
+        setCommandUser((prev) =>
+          prev && prev.id === u.id
+            ? {
+                ...prev,
+                isBanned: banned,
+                banReason: banned ? reason?.trim() || 'Banned by administrator' : null,
+              }
+            : prev
+        );
+        showNotice(
+          banned
+            ? `Banned ${u.email} and blocked re-sign-up.`
+            : `Unbanned ${u.email}.`
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update ban status.');
+    } finally {
+      setCmdBusy(false);
+    }
+  };
+
+  const deleteUserAccount = async (u: AdminUser, blockResignup: boolean) => {
+    setCmdBusy(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/admin/users/${u.id}`, {
+        method: 'DELETE',
+        body: JSON.stringify({
+          blockResignup,
+          reason: blockResignup
+            ? cmdBanReason.trim() || 'Account deleted and blocked by administrator'
+            : undefined,
+        }),
+      });
+      setCommandUser(null);
+      await loadAllAdmin();
+      showNotice(
+        blockResignup
+          ? `Deleted ${u.email} and blocked re-sign-up.`
+          : `Deleted ${u.email}.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete user.');
+    } finally {
+      setCmdBusy(false);
+    }
+  };
+
+  const blockEmailDirectly = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!blockEmailInput.trim()) return;
+    setCmdBusy(true);
+    setError(null);
+    try {
+      const targetEmail = blockEmailInput.trim().toLowerCase();
+      await apiFetch('/api/admin/banned-emails', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: targetEmail,
+          reason: blockReasonInput.trim() || undefined,
+        }),
+      });
+      setBlockEmailInput('');
+      setBlockReasonInput('');
+      await loadAllAdmin();
+      showNotice(`Blocked ${targetEmail} from signing in or re-signing up.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to block email.');
+    } finally {
+      setCmdBusy(false);
+    }
+  };
+
+  const unblockEmailRecord = async (entry: BannedAccount) => {
+    setCmdBusy(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/admin/banned-emails/${entry.id}`, {
+        method: 'DELETE',
+      });
+      await loadAllAdmin();
+      showNotice(`Unblocked ${entry.email}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to unblock email.');
+    } finally {
+      setCmdBusy(false);
+    }
+  };
+
+  const toggleQuestionSelection = (id: number, shiftKey = false) => {
+    setConfirmBulkDelete(false);
+    if (shiftKey && lastClickedQId !== null) {
+      const startIdx = filteredQuestions.findIndex((q) => q.id === lastClickedQId);
+      const endIdx = filteredQuestions.findIndex((q) => q.id === id);
+      if (startIdx !== -1 && endIdx !== -1) {
+        const [from, to] = startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx];
+        const rangeIds = filteredQuestions.slice(from, to + 1).map((q) => q.id);
+        setSelectedQIds((prev) => Array.from(new Set([...prev, ...rangeIds])));
+        setLastClickedQId(id);
+        return;
+      }
+    }
+    setSelectedQIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+    setLastClickedQId(id);
+  };
+
+  const toggleSelectAllFiltered = () => {
+    setConfirmBulkDelete(false);
+    const filteredIds = filteredQuestions.map((q) => q.id);
+    if (filteredIds.length === 0) return;
+    if (allFilteredSelected) {
+      const filteredSet = new Set(filteredIds);
+      setSelectedQIds((prev) => prev.filter((id) => !filteredSet.has(id)));
+    } else {
+      setSelectedQIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+    }
+  };
+
+  const filteredUsers = usersList.filter((u) => {
+    const s = userSearch.trim().toLowerCase();
+    if (!s) return true;
+    const memberTag = `#${u.memberNumber ?? u.id}`;
+    return (
+      u.email.toLowerCase().includes(s) ||
+      u.displayName.toLowerCase().includes(s) ||
+      memberTag.includes(s)
+    );
+  });
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Platform Management Console
+          </p>
+          <h1 className="text-2xl sm:text-3xl font-display font-bold text-slate-900 dark:text-white mt-1">
+            Admin Dashboard
+          </h1>
+        </div>
+        {notice && (
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+            <CheckCircle2 className="h-4 w-4" />
+            <span>{notice}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Sub-navigation */}
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+        {(
+          [
+            { id: 'overview', label: 'Overview' },
+            { id: 'questions', label: `Questions (${overview?.totalQuestions ?? qMeta.total})` },
+            { id: 'import', label: 'Bulk Import' },
+            { id: 'curriculum', label: 'Curriculum' },
+            { id: 'exams', label: 'Exams & FLASH' },
+            { id: 'users', label: `Users & Reports (${reports.filter((r) => r.report.status === 'open').length})` },
+            { id: 'pricing', label: `Pricing & Codes (${discountCodesList.length})` },
+            { id: 'surveys', label: 'Surveys & PDF Briefs' },
+            { id: 'grades', label: 'Student Grades' },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              tab === t.id
+                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/30 p-4 text-sm text-rose-700 dark:text-rose-300">
+          {error}
+        </div>
+      )}
+
+      {/* TAB: OVERVIEW */}
+      {tab === 'overview' && overview && (
+        <div className="space-y-4">
+          {!securityStatus.twoFactorEnabled && (
+            <div className="rounded-2xl border border-purple-200 dark:border-purple-900/70 bg-purple-50/70 dark:bg-purple-950/30 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck className="h-5 w-5 text-purple-600 dark:text-purple-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                    Protect your Administrator Account with Two-Factor Authentication (2FA)
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                    Add a 6-digit authenticator app &amp; single-use recovery backup codes before performing sensitive admin operations.
+                  </p>
+                </div>
+              </div>
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('settings')}
+                  className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shrink-0 transition-colors"
+                >
+                  Enable 2FA in Settings
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            {[
+              { label: 'Total Users', value: overview.totalUsers },
+              { label: 'Premium Subscribers', value: overview.premiumSubscribers },
+              { label: 'Published Questions', value: `${overview.publishedQuestions}/${overview.totalQuestions}` },
+              { label: 'Open Reports', value: overview.openReports },
+              { label: 'Exam Attempts', value: overview.examAttempts },
+              { label: 'FLASH Sessions', value: overview.rushSessions },
+              { label: 'Paymob Revenue', value: `EGP ${(overview.totalRevenueCents / 100).toFixed(2)}` },
+            ].map((stat) => (
+              <div
+                key={stat.label}
+                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5"
+              >
+                <div className="text-xs text-slate-500 dark:text-slate-400">{stat.label}</div>
+                <div className="text-2xl font-display font-bold tabular-nums mt-1.5">{stat.value}</div>
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => setTab('pricing')}
+              className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-blue-400 dark:hover:border-blue-600 transition-colors"
+            >
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <span>Monthly Base Price</span>
+                <span className="font-semibold text-blue-600 dark:text-blue-400">Edit</span>
+              </div>
+              <div className="text-2xl font-display font-bold tabular-nums mt-1.5 text-slate-900 dark:text-white">
+                {normalizeMonthlyPriceEgp(rushCfg?.monthlyPriceEgp)} EGP
+              </div>
+            </button>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-display font-bold text-slate-900 dark:text-white">
+                  Recent Question Bank Security &amp; Bulk Activity Logs
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Monitors unusual question-extraction spikes, rate-limit triggers, and admin bulk exports/imports.
+                </p>
+              </div>
+              <span className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                {securityLogs.length} recent
+              </span>
+            </div>
+            {securityLogs.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400 py-4">
+                No unusual bulk-download or rate-limit events logged yet.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                      <th className="py-2 pr-3 font-medium">Event</th>
+                      <th className="py-2 pr-3 font-medium">Severity</th>
+                      <th className="py-2 pr-3 font-medium">Account / IP</th>
+                      <th className="py-2 pr-3 font-medium">Endpoint</th>
+                      <th className="py-2 pr-3 text-right font-medium">Questions</th>
+                      <th className="py-2 text-right font-medium">Time</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {securityLogs.slice(0, 12).map((log) => (
+                      <tr key={log.id}>
+                        <td className="py-2 pr-3 font-mono font-semibold text-slate-800 dark:text-slate-200">
+                          {log.eventType}
+                        </td>
+                        <td
+                          className={`py-2 pr-3 capitalize font-semibold ${
+                            log.severity === 'alert'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : log.severity === 'warning'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          {log.severity}
+                        </td>
+                        <td className="py-2 pr-3 text-slate-600 dark:text-slate-300">
+                          {log.userEmail || 'Anonymous'}{' '}
+                          <span className="font-mono text-[11px] text-slate-400">({log.ipAddress})</span>
+                        </td>
+                        <td className="py-2 pr-3 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                          {log.endpoint}
+                        </td>
+                        <td className="py-2 pr-3 text-right font-mono tabular-nums">{log.questionCount}</td>
+                        <td className="py-2 text-right font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                          {new Date(log.createdAt).toLocaleString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB: PRICING */}
+      {tab === 'pricing' && (() => {
+        const previewMonthlyPrice = normalizeMonthlyPriceEgp(monthlyPriceInput);
+        const savedMonthlyPrice = normalizeMonthlyPriceEgp(rushCfg?.monthlyPriceEgp);
+        const previewDurationPlans = getDurationPlans(previewMonthlyPrice);
+        const previewExamPlans = getApprovedExamDatePlans(new Date(), previewMonthlyPrice);
+        const previewStartingPrice = getStartingPriceEgp(new Date(), previewMonthlyPrice);
+        const hasUnsavedChange = previewMonthlyPrice !== savedMonthlyPrice;
+
+        return (
+          <div className="space-y-6">
+            <form
+              onSubmit={saveMonthlyPrice}
+              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <CreditCard className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                    <span>Monthly Subscription Base Price</span>
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    Set the 1-month Pro price in EGP. Every multi-month pack (3, 6, 12 months), every approved SAT exam-date pass, and Paymob checkout totals automatically scale with this price.
+                  </p>
+                </div>
+                <div className="text-right tabular-nums">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Live Starting Price</div>
+                  <div className="text-lg font-display font-bold text-blue-600 dark:text-blue-400">
+                    Starting at {previewStartingPrice.toLocaleString()} EGP
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+                <div className="md:col-span-5">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                    1-Month Base Price (EGP)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      min={1}
+                      max={100000}
+                      step={1}
+                      value={monthlyPriceInput}
+                      onChange={(e) => setMonthlyPriceInput(e.target.value)}
+                      className="w-full pl-3.5 pr-14 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-white"
+                    />
+                    <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-mono font-semibold text-slate-400">
+                      EGP
+                    </span>
+                  </div>
+                </div>
+
+                <div className="md:col-span-7 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-slate-500 dark:text-slate-400 mr-1">Presets:</span>
+                    {[150, 200, 250, 300, 400, 500].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setMonthlyPriceInput(String(preset))}
+                        className={`px-2.5 py-1.5 rounded-lg border text-xs font-mono font-semibold tabular-nums transition-colors ${
+                          previewMonthlyPrice === preset
+                            ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={pricingSaving}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    <span>
+                      {pricingSaving
+                        ? 'Saving...'
+                        : hasUnsavedChange
+                        ? `Save ${previewMonthlyPrice} EGP Across All Packs`
+                        : 'Save Monthly Price'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {hasUnsavedChange && (
+                <p className="text-xs text-amber-700 dark:text-amber-300">
+                  Previewing {previewMonthlyPrice.toLocaleString()} EGP/month (currently live:{' '}
+                  {savedMonthlyPrice.toLocaleString()} EGP/month). Click Save to publish these pack prices to students.
+                </p>
+              )}
+            </form>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Duration Packs Preview */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Clock className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                    <span>Duration Packs Preview</span>
+                  </h3>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    Scales with monthly price
+                  </span>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                        <th className="py-2 text-left font-medium">Pack</th>
+                        <th className="py-2 text-right font-medium">Days</th>
+                        <th className="py-2 text-right font-medium">Monthly Rate</th>
+                        <th className="py-2 text-right font-medium">Discount</th>
+                        <th className="py-2 text-right font-medium">Total Price</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                      {previewDurationPlans.map((pack) => (
+                        <tr key={pack.key}>
+                          <td className="py-3 font-semibold text-slate-900 dark:text-white">
+                            {pack.title}
+                          </td>
+                          <td className="py-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                            {pack.durationDays}d
+                          </td>
+                          <td className="py-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                            {pack.monthlyEquivalentEgp.toLocaleString()} EGP/mo
+                          </td>
+                          <td className="py-3 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                            {pack.savingsPct > 0 ? `-${pack.savingsPct}%` : 'Standard'}
+                          </td>
+                          <td className="py-3 text-right font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+                            {pack.priceEgp.toLocaleString()} EGP
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Approved SAT Exam-Date Passes Preview */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Calendar className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                    <span>Approved SAT Exam-Date Passes</span>
+                  </h3>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    Pro-rated from {previewMonthlyPrice} EGP/mo
+                  </span>
+                </div>
+
+                {previewExamPlans.length === 0 ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400 py-4">
+                    No upcoming approved SAT exam dates available.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                          <th className="py-2 text-left font-medium">Approved Exam Date</th>
+                          <th className="py-2 text-right font-medium">Time Left</th>
+                          <th className="py-2 text-right font-medium">Pass Price</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                        {previewExamPlans.map((exam) => (
+                          <tr key={exam.key}>
+                            <td className="py-3 font-semibold text-slate-900 dark:text-white">
+                              {exam.label}
+                            </td>
+                            <td className="py-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                              {exam.daysUntil} {exam.daysUntil === 1 ? 'day' : 'days'}
+                            </td>
+                            <td className="py-3 text-right font-mono font-bold tabular-nums text-blue-600 dark:text-blue-400">
+                              {exam.priceEgp.toLocaleString()} EGP
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Discount Codes Creator / Editor */}
+            <form
+              onSubmit={saveDiscountCode}
+              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Tag className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                    <span>
+                      {editingDiscountId ? 'Edit Discount Code' : 'Create Discount Code'}
+                    </span>
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    Configure percentage or fixed EGP discounts, max discount caps, minimum pack price, eligible plans, per-user &amp; total usage limits, first-purchase rules, and active dates.
+                  </p>
+                </div>
+                {editingDiscountId && (
+                  <button
+                    type="button"
+                    onClick={resetDiscountForm}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                <div className="md:col-span-4">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                    Promo Code
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      required
+                      maxLength={32}
+                      value={dcCode}
+                      onChange={(e) => setDcCode(e.target.value.toUpperCase())}
+                      placeholder="e.g. SAT25"
+                      className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-sm font-bold uppercase text-slate-900 dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={generateRandomDiscountCode}
+                      title="Generate random code"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+                    >
+                      <Shuffle className="h-3.5 w-3.5" />
+                      <span>Random</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="md:col-span-4">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                    Discount Type &amp; Value
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={dcType}
+                      onChange={(e) => setDcType(e.target.value as DiscountType)}
+                      className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-900 dark:text-white"
+                    >
+                      <option value="percent">Percent (%)</option>
+                      <option value="fixed">Fixed (EGP)</option>
+                    </select>
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      max={dcType === 'percent' ? 100 : 100000}
+                      value={dcValue}
+                      onChange={(e) => setDcValue(e.target.value)}
+                      className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="md:col-span-4">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                    Internal Note / Label (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={250}
+                    value={dcDescription}
+                    onChange={(e) => setDcDescription(e.target.value)}
+                    placeholder="e.g. Early bird December campaign"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div className="md:col-span-3">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                    Max Discount Cap (EGP)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100000}
+                    disabled={dcType !== 'percent'}
+                    value={dcType === 'percent' ? dcMaxDiscountEgp : ''}
+                    onChange={(e) => setDcMaxDiscountEgp(e.target.value)}
+                    placeholder={dcType === 'percent' ? 'No cap' : 'N/A for fixed'}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 disabled:opacity-50 font-mono text-xs tabular-nums text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div className="md:col-span-3">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                    Min Plan Price (EGP)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100000}
+                    value={dcMinOrderEgp}
+                    onChange={(e) => setDcMinOrderEgp(e.target.value)}
+                    placeholder="No minimum"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs tabular-nums text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div className="md:col-span-3">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                    Max Total Redemptions
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={1000000}
+                    value={dcMaxUses}
+                    onChange={(e) => setDcMaxUses(e.target.value)}
+                    placeholder="Unlimited"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs tabular-nums text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div className="md:col-span-3">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                    Max Uses Per User (0 = unlimited)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={1000}
+                    value={dcMaxUsesPerUser}
+                    onChange={(e) => setDcMaxUsesPerUser(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs tabular-nums text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div className="md:col-span-4">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                    Eligible Plans Scope
+                  </label>
+                  <select
+                    value={dcScope}
+                    onChange={(e) => setDcScope(e.target.value as DiscountScope)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium text-slate-900 dark:text-white"
+                  >
+                    <option value="all">All packs &amp; exam passes</option>
+                    <option value="duration_only">Duration packs only (1m, 3m, 6m, 12m)</option>
+                    <option value="exam_only">Approved SAT exam passes only</option>
+                    <option value="specific">Specific packs / exam dates</option>
+                  </select>
+                </div>
+
+                <div className="md:col-span-4">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                    Starts At (Optional)
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={dcStartsAt}
+                    onChange={(e) => setDcStartsAt(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div className="md:col-span-4">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                    Expires At (Optional)
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={dcExpiresAt}
+                    onChange={(e) => setDcExpiresAt(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              {dcScope === 'specific' && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-2.5">
+                  <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Select Eligible Packs &amp; Exam Passes ({dcPlanKeys.length} selected)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {[
+                      ...previewDurationPlans.map((p) => ({
+                        key: p.key,
+                        label: `${p.title} (${p.priceEgp} EGP)`,
+                      })),
+                      ...previewExamPlans.map((ex) => ({
+                        key: ex.key,
+                        label: `${ex.label} (${ex.priceEgp} EGP)`,
+                      })),
+                    ].map((opt) => (
+                      <label
+                        key={opt.key}
+                        className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer py-1"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={dcPlanKeys.includes(opt.key)}
+                          onChange={() => toggleDiscountPlanKey(opt.key)}
+                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+                <div className="flex flex-wrap items-center gap-5">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={dcFirstPurchaseOnly}
+                      onChange={(e) => setDcFirstPurchaseOnly(e.target.checked)}
+                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span>First-time subscribers only</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={dcIsActive}
+                      onChange={(e) => setDcIsActive(e.target.checked)}
+                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span>Active</span>
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={dcSaving}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>
+                    {dcSaving
+                      ? 'Saving Code...'
+                      : editingDiscountId
+                      ? 'Save Discount Changes'
+                      : 'Create Discount Code'}
+                  </span>
+                </button>
+              </div>
+            </form>
+
+            {/* Discount Codes List */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-display font-bold text-slate-900 dark:text-white">
+                  Configured Discount Codes ({discountCodesList.length})
+                </h3>
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  Validated server-side at Paymob &amp; free promo checkout
+                </span>
+              </div>
+
+              {discountCodesList.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400 py-6 text-center">
+                  No discount codes created yet. Use the form above to add your first promo code.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                        <th className="py-2.5 text-left font-medium">Code</th>
+                        <th className="py-2.5 text-left font-medium">Offer</th>
+                        <th className="py-2.5 text-left font-medium">Eligibility &amp; Rules</th>
+                        <th className="py-2.5 text-right font-medium">Uses</th>
+                        <th className="py-2.5 text-left font-medium pl-4">Status &amp; Window</th>
+                        <th className="py-2.5 text-right font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                      {discountCodesList.map((dc) => {
+                        const statusInfo = getDiscountCodeStatusLabel(dc);
+                        const rules: string[] = [
+                          formatDiscountScopeLabel(dc.applicableScope, dc.applicablePlanKeysJson),
+                        ];
+                        if (dc.minOrderEgp) {
+                          rules.push(`Min ${dc.minOrderEgp.toLocaleString()} EGP`);
+                        }
+                        if (dc.maxUsesPerUser && dc.maxUsesPerUser > 0) {
+                          rules.push(`${dc.maxUsesPerUser}/user`);
+                        }
+                        if (dc.firstPurchaseOnly) {
+                          rules.push('New subscribers');
+                        }
+
+                        return (
+                          <tr key={dc.id}>
+                            <td className="py-3 pr-3 align-top">
+                              <div className="font-mono font-bold text-slate-900 dark:text-white">
+                                {dc.code}
+                              </div>
+                              {dc.description && (
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 max-w-[180px]">
+                                  {dc.description}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 pr-3 align-top font-medium tabular-nums text-blue-600 dark:text-blue-400">
+                              {formatDiscountSummary({
+                                discountType: dc.discountType,
+                                discountValue: dc.discountValue,
+                                maxDiscountEgp: dc.maxDiscountEgp,
+                              })}
+                            </td>
+                            <td className="py-3 pr-3 align-top text-slate-600 dark:text-slate-300">
+                              {rules.join(' · ')}
+                            </td>
+                            <td className="py-3 align-top text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
+                              {dc.usedCount}
+                              {dc.maxUses ? ` / ${dc.maxUses}` : ' / ∞'}
+                            </td>
+                            <td className="py-3 pl-4 pr-3 align-top">
+                              <div className={`font-semibold ${statusInfo.toneClass}`}>
+                                {statusInfo.label}
+                              </div>
+                              {(dc.startsAt || dc.expiresAt) && (
+                                <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 tabular-nums">
+                                  {dc.startsAt
+                                    ? `From ${new Date(dc.startsAt).toLocaleDateString()}`
+                                    : 'Immediate'}
+                                  {' → '}
+                                  {dc.expiresAt
+                                    ? new Date(dc.expiresAt).toLocaleDateString()
+                                    : 'No expiry'}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 align-top text-right">
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleDiscountActive(dc)}
+                                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                                >
+                                  {dc.isActive ? 'Pause' : 'Activate'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => startEditDiscount(dc)}
+                                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                                  title="Edit discount code"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                {confirmDeleteDiscountId === dc.id ? (
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => deleteDiscountCode(dc)}
+                                      className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold"
+                                    >
+                                      Confirm
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteDiscountId(null)}
+                                      className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteDiscountId(dc.id)}
+                                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                                    title="Delete discount code"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* TAB: SURVEYS & PDF BRIEFS */}
+      {tab === 'surveys' && (
+        <AdminSurveysTab onNotice={showNotice} onError={setError} />
+      )}
+
+      {/* TAB: STUDENT GRADES */}
+      {tab === 'grades' && (
+        <AdminStudentGradesPanel onNotice={showNotice} onError={setError} />
+      )}
+
+      {/* TAB: QUESTIONS CRUD */}
+      {tab === 'questions' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+              <div className="relative w-full sm:w-80">
+                <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Filter by code, topic, or prompt..."
+                  value={qSearch}
+                  onChange={(e) => {
+                    setQSearch(e.target.value);
+                    setQPage(1);
+                  }}
+                  className="pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm w-full"
+                />
+              </div>
+              {filteredQuestions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={toggleSelectAllFiltered}
+                  className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                >
+                  {allFilteredSelected
+                    ? `Deselect All (${filteredQuestions.length})`
+                    : `Select Page (${filteredQuestions.length})`}
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={exportAllQuestionsCsv}
+                disabled={exportingQuestionsCsv || (overview?.totalQuestions ?? qMeta.total) === 0}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>
+                  {exportingQuestionsCsv
+                    ? 'Exporting CSV...'
+                    : `Export All CSV (${overview?.totalQuestions ?? qMeta.total})`}
+                </span>
+              </button>
+              <button
+                onClick={openNewQuestion}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold whitespace-nowrap shrink-0"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Add Question</span>
+              </button>
+            </div>
+          </div>
+
+          {selectedQIds.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 px-4 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-semibold text-slate-900 dark:text-white">
+                  {selectedQIds.length} question{selectedQIds.length === 1 ? '' : 's'} selected
+                </span>
+                {filteredQuestions.length > 0 && !allFilteredSelected && (
+                  <button
+                    type="button"
+                    onClick={toggleSelectAllFiltered}
+                    className="text-blue-600 dark:text-blue-400 hover:underline font-semibold"
+                  >
+                    Select all {filteredQuestions.length} matching
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedQIds([]);
+                    setConfirmBulkDelete(false);
+                  }}
+                  className="text-slate-600 dark:text-slate-300 hover:underline font-medium"
+                >
+                  Clear selection
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {!confirmBulkDelete ? (
+                  <button
+                    type="button"
+                    disabled={bulkDeleting}
+                    onClick={() => setConfirmBulkDelete(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Delete Selected ({selectedQIds.length})</span>
+                  </button>
+                ) : (
+                  <>
+                    <span className="font-semibold text-rose-700 dark:text-rose-300">
+                      Permanently delete {selectedQIds.length} question
+                      {selectedQIds.length === 1 ? '' : 's'}?
+                    </span>
+                    <button
+                      type="button"
+                      disabled={bulkDeleting}
+                      onClick={bulkDeleteSelectedQuestions}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-semibold disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>{bulkDeleting ? 'Deleting...' : 'Confirm Delete'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkDeleting}
+                      onClick={() => setConfirmBulkDelete(false)}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      Cancel
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                  <th className="py-3 pl-4 pr-2 w-10">
+                    <input
+                      ref={selectAllQRef}
+                      type="checkbox"
+                      checked={allFilteredSelected}
+                      disabled={filteredQuestions.length === 0}
+                      onChange={toggleSelectAllFiltered}
+                      aria-label="Select all filtered questions"
+                      className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 accent-blue-600 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    />
+                  </th>
+                  <th className="py-3 px-4">Code</th>
+                  <th className="py-3 px-4">Subject / Topic</th>
+                  <th className="py-3 px-4">Difficulty</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredQuestions.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="py-8 px-4 text-center text-slate-500 dark:text-slate-400"
+                    >
+                      {questions.length === 0
+                        ? 'No questions in the bank yet.'
+                        : 'No questions match your filter.'}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredQuestions.map((q) => {
+                    const isSelected = selectedQSet.has(q.id);
+                    return (
+                      <tr
+                        key={q.id}
+                        className={
+                          isSelected
+                            ? 'bg-blue-50/70 dark:bg-blue-950/30 hover:bg-blue-50 dark:hover:bg-blue-950/40'
+                            : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                        }
+                      >
+                        <td className="py-3 pl-4 pr-2 w-10">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={(e) => {
+                              const nativeEvent = e.nativeEvent as MouseEvent;
+                              toggleQuestionSelection(q.id, Boolean(nativeEvent.shiftKey));
+                            }}
+                            aria-label={`Select question ${q.code}`}
+                            className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 accent-blue-600 cursor-pointer"
+                          />
+                        </td>
+                        <td className="py-3 px-4 font-mono font-semibold">{q.code}</td>
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-slate-900 dark:text-slate-100">
+                            {q.topicName}
+                          </div>
+                          <div className="text-[11px] text-slate-500">{q.subjectName}</div>
+                        </td>
+                        <td
+                          className={`py-3 px-4 capitalize font-semibold ${
+                            q.difficulty === 'boss'
+                              ? 'text-blue-600 dark:text-blue-400'
+                              : q.difficulty === 'hard'
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : q.difficulty === 'medium'
+                                  ? 'text-amber-600 dark:text-amber-400'
+                                  : 'text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        >
+                          {q.difficulty}
+                        </td>
+                        <td className="py-3 px-4">
+                          {q.isPublished ? 'Published' : 'Draft'}
+                          {q.isPremium ? ' · Premium' : ''}
+                        </td>
+                        <td className="py-3 px-4 text-right space-x-2">
+                          <button
+                            onClick={() => openEditQuestion(q)}
+                            className="text-blue-600 hover:underline font-semibold"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            onClick={() => deleteQuestion(q.id)}
+                            className="text-rose-600 hover:underline font-semibold"
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {qMeta.totalPages > 1 && (
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                Page {qMeta.page} of {qMeta.totalPages} · {qMeta.total} matching questions
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={qMeta.page <= 1}
+                  onClick={() => {
+                    const prevPage = Math.max(1, qMeta.page - 1);
+                    setQPage(prevPage);
+                    loadQuestionsPage(prevPage, qSearch);
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={qMeta.page >= qMeta.totalPages}
+                  onClick={() => {
+                    const nextPage = Math.min(qMeta.totalPages, qMeta.page + 1);
+                    setQPage(nextPage);
+                    loadQuestionsPage(nextPage, qSearch);
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB: BULK IMPORT */}
+      {tab === 'import' && (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <FileSpreadsheet className="h-4 w-4 text-blue-600" />
+                <span>Bulk CSV / JSON Question Import</span>
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Validates curriculum slugs and detects matching question codes so you can inspect differences and choose Edit or Skip.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={exportAllQuestionsCsv}
+                disabled={exportingQuestionsCsv || (overview?.totalQuestions ?? qMeta.total) === 0}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>
+                  {exportingQuestionsCsv
+                    ? 'Exporting...'
+                    : `Export All Questions CSV (${overview?.totalQuestions ?? qMeta.total})`}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={downloadCsvTemplate}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Download CSV Template</span>
+              </button>
+            </div>
+          </div>
+
+          <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 p-8 cursor-pointer hover:border-blue-500 transition-colors">
+            <Upload className="h-7 w-7 text-slate-400 mb-2" />
+            <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              Choose a .csv or .json file to preview
+            </span>
+            <input type="file" accept=".csv,.json" onChange={handleFileUpload} className="hidden" />
+          </label>
+
+          {importRows.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Previewing {importRows.length} rows
+                </span>
+                <button
+                  type="button"
+                  disabled={importChecking || importSubmitting}
+                  onClick={runBulkImport}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold"
+                >
+                  {importChecking
+                    ? 'Checking Codes...'
+                    : importSubmitting
+                    ? 'Importing...'
+                    : `Import ${importRows.length} Questions`}
+                </button>
+              </div>
+              <div className="max-h-72 overflow-auto border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs space-y-2">
+                {importRows.slice(0, 8).map((r, i) => (
+                  <div key={i} className="py-2 border-b border-slate-100 dark:border-slate-800/70 space-y-1">
+                    <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                      #{i + 1}: {String(r.code || '')} · {String(r.subjectSlug || '')} · {String(r.topicSlug || '')}
+                    </div>
+                    <div className="text-slate-800 dark:text-slate-200">
+                      <MathText text={String(r.promptText || '')} />
+                    </div>
+                    {Boolean(r.explanation) && (
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/60 rounded-lg px-2.5 py-1.5">
+                        <span className="font-semibold text-slate-700 dark:text-slate-300">Explanation: </span>
+                        <MathText text={String(r.explanation || '')} />
+                      </div>
+                    )}
+                    {(['A', 'B', 'C', 'D'] as const).some((lbl) =>
+                      Boolean(r[`hint${lbl}`] || r[`wrongExplanation${lbl}`])
+                    ) && (
+                      <div className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/30 rounded-lg px-2.5 py-1.5 space-y-0.5">
+                        {(['A', 'B', 'C', 'D'] as const).map((lbl) => {
+                          const h = String(r[`hint${lbl}`] || r[`wrongExplanation${lbl}`] || '').trim();
+                          if (!h) return null;
+                          return (
+                            <div key={lbl}>
+                              <span className="font-semibold">Hint ({lbl}): </span>
+                              <MathText text={h} />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Duplicate Question Code Confirmation Modal */}
+          {importConflictPreview && (
+            <div
+              className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4"
+              onClick={() => !importSubmitting && setImportConflictPreview(null)}
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="bulk-conflict-title"
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-4xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl flex flex-col max-h-[90vh]"
+              >
+                <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-slate-200 dark:border-slate-800">
+                  <div>
+                    <h3
+                      id="bulk-conflict-title"
+                      className="text-base font-display font-bold text-slate-900 dark:text-white"
+                    >
+                      Duplicate Question Codes Found ({importConflictPreview.duplicateCount})
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                      {importConflictPreview.newCount} new · {importConflictPreview.duplicateCount} matching existing codes · {importConflictPreview.errorCount} validation errors. Choose Edit or Skip for each matching code.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={importSubmitting}
+                    onClick={() => setImportConflictPreview(null)}
+                    aria-label="Close duplicate resolution dialog"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="px-6 py-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                    Selected:{' '}
+                    {
+                      importConflictPreview.duplicates.filter(
+                        (d) => conflictDecisions[d.code] === 'edit'
+                      ).length
+                    }{' '}
+                    Edit ·{' '}
+                    {
+                      importConflictPreview.duplicates.filter(
+                        (d) => conflictDecisions[d.code] === 'skip'
+                      ).length
+                    }{' '}
+                    Skip ·{' '}
+                    {
+                      importConflictPreview.duplicates.filter(
+                        (d) => !conflictDecisions[d.code]
+                      ).length
+                    }{' '}
+                    Unresolved
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={importSubmitting}
+                      onClick={() => {
+                        const next: Record<string, 'edit' | 'skip'> = {};
+                        for (const d of importConflictPreview.duplicates) {
+                          next[d.code] = 'edit';
+                        }
+                        setConflictDecisions(next);
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-xs font-semibold hover:bg-blue-100 dark:hover:bg-blue-950/70 whitespace-nowrap"
+                    >
+                      Edit All Duplicates
+                    </button>
+                    <button
+                      type="button"
+                      disabled={importSubmitting}
+                      onClick={() => {
+                        const next: Record<string, 'edit' | 'skip'> = {};
+                        for (const d of importConflictPreview.duplicates) {
+                          next[d.code] = 'skip';
+                        }
+                        setConflictDecisions(next);
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+                    >
+                      Skip All Duplicates
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-6 space-y-4">
+                  {importConflictPreview.duplicates.map((dup) => {
+                    const decision = conflictDecisions[dup.code];
+                    return (
+                      <div
+                        key={dup.code}
+                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/40 p-4 space-y-3"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                                {dup.code}
+                              </span>
+                              <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                                Row {dup.row}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-600 dark:text-slate-300">
+                              {dup.hasChanges
+                                ? `Edited fields: ${dup.changedFields.map((c) => c.label).join(', ')}`
+                                : 'No field differences detected (matches existing question).'}
+                            </p>
+                          </div>
+
+                          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800 shrink-0 self-start">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConflictDecisions((prev) => ({ ...prev, [dup.code]: 'edit' }))
+                              }
+                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                                decision === 'edit'
+                                  ? 'bg-blue-600 text-white shadow-xs'
+                                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                              }`}
+                            >
+                              Edit Existing
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConflictDecisions((prev) => ({ ...prev, [dup.code]: 'skip' }))
+                              }
+                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                                decision === 'skip'
+                                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
+                                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                              }`}
+                            >
+                              Skip
+                            </button>
+                          </div>
+                        </div>
+
+                        {dup.changedFields.length > 0 && (
+                          <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                            {dup.changedFields.map((diff) => (
+                              <div
+                                key={diff.field}
+                                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 text-xs space-y-1.5"
+                              >
+                                <div className="font-semibold text-slate-800 dark:text-slate-200">
+                                  {diff.label}
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  <div className="rounded-md bg-rose-50/70 dark:bg-rose-950/25 border border-rose-200/60 dark:border-rose-900/50 px-2.5 py-1.5">
+                                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300 mb-0.5">
+                                      Current in Bank
+                                    </span>
+                                    <span className="text-slate-700 dark:text-slate-300 break-words">
+                                      {diff.before || '(empty)'}
+                                    </span>
+                                  </div>
+                                  <div className="rounded-md bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200/60 dark:border-emerald-900/50 px-2.5 py-1.5">
+                                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 mb-0.5">
+                                      New from Upload
+                                    </span>
+                                    <span className="text-slate-700 dark:text-slate-300 break-words">
+                                      {diff.after || '(empty)'}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-t border-slate-200 dark:border-slate-800">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {importConflictPreview.duplicates.some((d) => !conflictDecisions[d.code])
+                      ? 'Choose Edit Existing or Skip for every duplicate code to continue.'
+                      : 'All duplicate codes resolved and ready to apply.'}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={importSubmitting}
+                      onClick={() => setImportConflictPreview(null)}
+                      className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        importSubmitting ||
+                        importConflictPreview.duplicates.some((d) => !conflictDecisions[d.code])
+                      }
+                      onClick={() => submitBulkImport(conflictDecisions)}
+                      className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold"
+                    >
+                      {importSubmitting ? 'Applying Import...' : 'Confirm & Apply Import'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {importResult && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 text-xs space-y-3">
+              <div className="flex flex-wrap items-center gap-3 font-semibold tabular-nums">
+                <span className="text-emerald-600 dark:text-emerald-400">
+                  Added {importResult.importedCount} new questions
+                </span>
+                <span aria-hidden="true" className="text-slate-400">·</span>
+                <span className="text-blue-600 dark:text-blue-400">
+                  Edited {importResult.updatedCount} existing
+                </span>
+                <span aria-hidden="true" className="text-slate-400">·</span>
+                <span className="text-slate-600 dark:text-slate-300">
+                  Skipped {importResult.skippedCount}
+                </span>
+              </div>
+
+              {importResult.updatedQuestions.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <p className="font-semibold text-slate-800 dark:text-slate-200">
+                    Edited Questions Summary:
+                  </p>
+                  <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                    {importResult.updatedQuestions.map((uq) => (
+                      <div
+                        key={uq.code}
+                        className="rounded-lg bg-blue-50/60 dark:bg-blue-950/30 border border-blue-200/70 dark:border-blue-900/60 px-3 py-2 space-y-1"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono font-bold text-slate-900 dark:text-white">
+                            {uq.code} (Row {uq.row})
+                          </span>
+                          <span className="text-blue-700 dark:text-blue-300 font-medium">
+                            {uq.editedFields.length > 0
+                              ? `Edited: ${uq.editedFields.join(', ')}`
+                              : 'Re-saved with identical values'}
+                          </span>
+                        </div>
+                        {uq.changedFields.length > 0 && (
+                          <div className="space-y-1 pt-1 text-[11px] text-slate-600 dark:text-slate-300">
+                            {uq.changedFields.map((diff) => (
+                              <div key={diff.field} className="truncate">
+                                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                  {diff.label}:
+                                </span>{' '}
+                                <span className="line-through text-rose-600 dark:text-rose-400">
+                                  {diff.before || '(empty)'}
+                                </span>{' '}
+                                →{' '}
+                                <span className="text-emerald-700 dark:text-emerald-300">
+                                  {diff.after || '(empty)'}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {importResult.skippedQuestions.length > 0 && (
+                <div className="text-slate-600 dark:text-slate-400 pt-1">
+                  Skipped codes: {importResult.skippedQuestions.map((s) => s.code).join(', ')}
+                </div>
+              )}
+
+              {importResult.errors.length > 0 && (
+                <div className="text-rose-600 dark:text-rose-400 space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  {importResult.errors.map((e, i) => (
+                    <div key={i}>
+                      Row {e.row}: {e.message}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB: CURRICULUM */}
+      {tab === 'curriculum' && curriculum && (
+        <div className="space-y-6">
+          <form
+            onSubmit={addTopic}
+            className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-wrap items-end gap-3"
+          >
+            <div>
+              <label className="block text-xs text-slate-500 mb-1">Domain</label>
+              <select
+                value={newTopicDomainId}
+                onChange={(e) => setNewTopicDomainId(Number(e.target.value))}
+                className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+              >
+                {curriculum.domains.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {curriculum.subjects.find((s) => s.id === d.subjectId)?.name} — {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex-1 min-w-[200px]">
+              <label className="block text-xs text-slate-500 mb-1">New Topic / Skill Name</label>
+              <input
+                type="text"
+                value={newTopicName}
+                onChange={(e) => setNewTopicName(e.target.value)}
+                placeholder="e.g., Exponential Modeling"
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"
+            >
+              Add Topic
+            </button>
+          </form>
+
+          <div className="grid md:grid-cols-2 gap-6">
+            {curriculum.subjects.map((subj) => (
+              <div
+                key={subj.id}
+                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4"
+              >
+                <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
+                  {subj.name}
+                </h2>
+                {curriculum.domains
+                  .filter((d) => d.subjectId === subj.id)
+                  .map((dom) => (
+                    <div key={dom.id} className="space-y-1.5">
+                      <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        {dom.name} ({dom.slug})
+                      </h3>
+                      <ul className="space-y-1">
+                        {curriculum.topics
+                          .filter((t) => t.domainId === dom.id)
+                          .map((t) => (
+                            <li
+                              key={t.id}
+                              className="text-xs text-slate-800 dark:text-slate-200 flex items-center justify-between py-1 px-2.5 rounded-md bg-slate-50 dark:bg-slate-950/60"
+                            >
+                              <span>{t.name}</span>
+                              <span className="font-mono text-[11px] text-slate-400">{t.slug}</span>
+                            </li>
+                          ))}
+                      </ul>
+                    </div>
+                  ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB: EXAMS & RUSH */}
+      {tab === 'exams' && (
+        <div className="space-y-6">
+          {/* Create Adaptive Exam */}
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!newExamTitle.trim() || !newExamDesc.trim()) return;
+              try {
+                await apiFetch('/api/admin/exams', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    title: newExamTitle.trim(),
+                    description: newExamDesc.trim(),
+                    isPremium: newExamPremium,
+                    isPublished: true,
+                  }),
+                });
+                setNewExamTitle('');
+                setNewExamDesc('');
+                showNotice('Adaptive Full-Length Test created.');
+                await loadAllAdmin();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Failed to create exam.');
+              }
+            }}
+            className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
+          >
+            <h2 className="text-base font-display font-bold">Create Adaptive Full-Length Test</h2>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                placeholder="Test Title (e.g., SatlyPrep Practice Test 3)"
+                value={newExamTitle}
+                onChange={(e) => setNewExamTitle(e.target.value)}
+                className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+              />
+              <input
+                type="text"
+                placeholder="Description"
+                value={newExamDesc}
+                onChange={(e) => setNewExamDesc(e.target.value)}
+                className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+              />
+            </div>
+            <div className="flex items-center justify-between">
+              <label className="flex items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={newExamPremium}
+                  onChange={(e) => setNewExamPremium(e.target.checked)}
+                />
+                <span>Premium Only</span>
+              </label>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+              >
+                Auto-Build 98-Q Adaptive Test
+              </button>
+            </div>
+          </form>
+
+          {/* Existing Exams */}
+          <div className="space-y-3">
+            {exams.map((ex) => {
+              const isExpanded = expandedExamIds.includes(ex.id);
+              const examMods = examModulesById[ex.id];
+              const isLoadingMods = Boolean(loadingExamIds[ex.id]);
+              const examLoadErr = examQuestionsErrById[ex.id];
+
+              return (
+                <div
+                  key={ex.id}
+                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                        {ex.title}
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {ex.modules.length} modules · Routing threshold:{' '}
+                        {ex.modules[0]?.routingThresholdPct ?? 65}%
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => toggleExamQuestions(ex.id)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                          isExpanded
+                            ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/50 dark:text-blue-300'
+                            : 'border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/30'
+                        }`}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        <span>{isExpanded ? 'Hide Questions' : 'Edit Questions'}</span>
+                        {isExpanded ? (
+                          <ChevronUp className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                      <button
+                        onClick={async () => {
+                          await apiFetch(`/api/admin/exams/${ex.id}`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({ isPublished: !ex.isPublished }),
+                          });
+                          await loadAllAdmin();
+                        }}
+                        className={`px-3 py-1.5 rounded-lg border font-semibold ${
+                          ex.isPublished
+                            ? 'border-emerald-300 text-emerald-700 dark:text-emerald-300'
+                            : 'border-slate-300 text-slate-500'
+                        }`}
+                      >
+                        {ex.isPublished ? 'Published' : 'Unpublished'}
+                      </button>
+                      <button
+                        onClick={async () => {
+                          await apiFetch(`/api/admin/exams/${ex.id}`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({ isPremium: !ex.isPremium }),
+                          });
+                          await loadAllAdmin();
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold"
+                      >
+                        {ex.isPremium ? 'Premium' : 'Free Access'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-4">
+                      {isLoadingMods && (
+                        <div className="text-xs text-slate-500 py-3">
+                          Loading exam modules and questions...
+                        </div>
+                      )}
+                      {examLoadErr && (
+                        <div className="text-xs text-rose-600 dark:text-rose-400">
+                          {examLoadErr}
+                        </div>
+                      )}
+                      {examMods &&
+                        examMods.map((mod) => (
+                          <div
+                            key={mod.id}
+                            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 overflow-hidden"
+                          >
+                            <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                {mod.title}
+                              </span>
+                              <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                                {mod.questions.length}{' '}
+                                {mod.questions.length === 1 ? 'question' : 'questions'}
+                              </span>
+                            </div>
+                            {mod.questions.length === 0 ? (
+                              <div className="px-4 py-3 text-xs text-slate-500">
+                                No questions assigned to this module yet.
+                              </div>
+                            ) : (
+                              <div className="divide-y divide-slate-200/70 dark:divide-slate-800/70 max-h-80 overflow-y-auto">
+                                {mod.questions.map((eq) => (
+                                  <div
+                                    key={`${mod.id}-${eq.id}-${eq.order}`}
+                                    className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-white dark:hover:bg-slate-900/80 transition-colors"
+                                  >
+                                    <div className="min-w-0 flex-1 space-y-0.5">
+                                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                                        <span className="font-mono font-bold text-slate-700 dark:text-slate-300 tabular-nums">
+                                          Q{eq.order}
+                                        </span>
+                                        <span className="font-mono">{eq.code}</span>
+                                        <span>·</span>
+                                        <span>{eq.topicName}</span>
+                                        <span>·</span>
+                                        <span
+                                          className={`capitalize font-semibold ${
+                                            eq.difficulty === 'boss'
+                                              ? 'text-blue-600 dark:text-blue-400'
+                                              : eq.difficulty === 'hard'
+                                                ? 'text-rose-600 dark:text-rose-400'
+                                                : eq.difficulty === 'medium'
+                                                  ? 'text-amber-600 dark:text-amber-400'
+                                                  : 'text-emerald-600 dark:text-emerald-400'
+                                          }`}
+                                        >
+                                          {eq.difficulty}
+                                        </span>
+                                        {!eq.isPublished && (
+                                          <span className="text-amber-600 dark:text-amber-400 font-medium">
+                                            · Draft
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="text-xs text-slate-800 dark:text-slate-200 line-clamp-1">
+                                        <MathText text={eq.promptText} />
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditQuestion(eq.id)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950/70 font-semibold whitespace-nowrap shrink-0 transition-colors"
+                                    >
+                                      <Pencil className="h-3 w-3" />
+                                      <span>Edit</span>
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* FLASH & Free Quota Settings */}
+          {rushCfg && (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+              <h2 className="text-base font-display font-bold">FLASH &amp; Global Free Quotas</h2>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4 text-sm">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={rushCfg.enabled}
+                    onChange={(e) => setRushCfg({ ...rushCfg, enabled: e.target.checked })}
+                  />
+                  <span>FLASH Enabled</span>
+                </label>
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">Default Questions</label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={30}
+                    value={rushCfg.defaultQuestions}
+                    onChange={(e) =>
+                      setRushCfg({ ...rushCfg, defaultQuestions: Number(e.target.value) })
+                    }
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">Daily QB Quota</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5000}
+                    value={rushCfg.freeDailyQuestionLimit ?? 25}
+                    onChange={(e) =>
+                      setRushCfg({
+                        ...rushCfg,
+                        freeDailyQuestionLimit: Number(e.target.value),
+                      })
+                    }
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">Daily FLASH Quota</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={500}
+                    value={rushCfg.freeDailyLimit}
+                    onChange={(e) =>
+                      setRushCfg({ ...rushCfg, freeDailyLimit: Number(e.target.value) })
+                    }
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">Saved Questions Quota</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5000}
+                    value={rushCfg.freeBookmarkLimit ?? 15}
+                    onChange={(e) =>
+                      setRushCfg({ ...rushCfg, freeBookmarkLimit: Number(e.target.value) })
+                    }
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                  />
+                </div>
+              </div>
+              <button
+                onClick={async () => {
+                  await apiFetch('/api/admin/rush-settings', {
+                    method: 'PATCH',
+                    body: JSON.stringify(rushCfg),
+                  });
+                  await refreshAccount();
+                  showNotice('FLASH & global quota settings updated.');
+                }}
+                className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold"
+              >
+                Save FLASH &amp; Quota Settings
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB: USERS & REPORTS */}
+      {tab === 'users' && (
+        <div className="space-y-6">
+          {/* GLOBAL FREE QUOTAS FOR ALL USERS */}
+          {rushCfg && (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <SlidersHorizontal className="h-4 w-4 text-blue-600" />
+                    <span>Free Plan Quotas (All Free Users)</span>
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Set the default free quotas applied to all free accounts, or override individual users via Commands.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Daily Question Bank Limit
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5000}
+                    value={rushCfg.freeDailyQuestionLimit ?? 25}
+                    onChange={(e) =>
+                      setRushCfg({
+                        ...rushCfg,
+                        freeDailyQuestionLimit: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono tabular-nums text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Daily FLASH Drills Limit
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={500}
+                    value={rushCfg.freeDailyLimit}
+                    onChange={(e) =>
+                      setRushCfg({
+                        ...rushCfg,
+                        freeDailyLimit: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono tabular-nums text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Saved Questions Limit
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5000}
+                    value={rushCfg.freeBookmarkLimit ?? 15}
+                    onChange={(e) =>
+                      setRushCfg({
+                        ...rushCfg,
+                        freeBookmarkLimit: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono tabular-nums text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={globalQuotaBusy}
+                  onClick={() => saveGlobalQuotas(false)}
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+                >
+                  {globalQuotaBusy ? 'Saving...' : 'Save Global Quotas'}
+                </button>
+                <button
+                  type="button"
+                  disabled={globalQuotaBusy}
+                  onClick={() => saveGlobalQuotas(true)}
+                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors"
+                >
+                  Apply to All &amp; Clear Custom Overrides
+                </button>
+              </div>
+            </div>
+          )}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="font-display font-bold text-sm text-slate-900 dark:text-white">
+                  Registered Users ({filteredUsers.length}
+                  {userSearch.trim() ? ` of ${usersList.length}` : ''})
+                </div>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Numbered sequentially from #1 by join order · Manage users, bans &amp; passes
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <button
+                  type="button"
+                  disabled={globalQuotaBusy}
+                  onClick={promptAllAppliedStudents}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950/70 disabled:opacity-50 transition-colors"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Prompt Applied Students Survey</span>
+                </button>
+                <div className="relative w-full sm:w-64">
+                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Search #, name, or email..."
+                    className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                  <th className="py-3 px-4 w-16">#</th>
+                  <th className="py-3 px-4">User</th>
+                  <th className="py-3 px-4">Role</th>
+                  <th className="py-3 px-4">Plan &amp; Expiry</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredUsers.map((u, idx) => {
+                  const joinNumber = u.memberNumber ?? idx + 1;
+                  const sub = u.subscription;
+                  const isActivePremium =
+                    sub.plan === 'premium' &&
+                    (sub.status === 'active' || sub.status === 'trialing') &&
+                    (!sub.currentPeriodEnd || new Date(sub.currentPeriodEnd).getTime() > Date.now());
+                  const isTrial = isActivePremium && sub.status === 'trialing';
+                  const isTimed = isActivePremium && !isTrial && Boolean(sub.currentPeriodEnd);
+
+                  return (
+                    <tr
+                      key={u.id}
+                      className={
+                        u.isBanned
+                          ? 'bg-rose-50/50 dark:bg-rose-950/20'
+                          : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/30'
+                      }
+                    >
+                      <td className="py-3 px-4 font-mono font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+                        #{joinNumber}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-slate-900 dark:text-white">
+                            {u.displayName}
+                          </span>
+                          {u.isBanned && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 text-[10px] font-bold">
+                              <Ban className="h-2.5 w-2.5" />
+                              Banned
+                            </span>
+                          )}
+                          {(u.customDailyQuestionLimit !== null ||
+                            u.customDailyRushLimit !== null ||
+                            u.customBookmarkLimit !== null) && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 text-[10px] font-mono font-semibold">
+                              Quota: {u.customDailyQuestionLimit ?? rushCfg?.freeDailyQuestionLimit ?? 25}Q ·{' '}
+                              {u.customDailyRushLimit ?? rushCfg?.freeDailyLimit ?? 3}F ·{' '}
+                              {u.customBookmarkLimit ?? rushCfg?.freeBookmarkLimit ?? 15}S
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {u.email} · Joined {new Date(u.createdAt).toLocaleDateString()}
+                        </div>
+                        {u.isBanned && u.banReason && (
+                          <div className="text-[11px] text-rose-600 dark:text-rose-400 mt-0.5">
+                            Ban reason: {u.banReason}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 capitalize font-medium">{u.role}</td>
+                      <td className="py-3 px-4">
+                        {isTrial ? (
+                          <div>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-semibold">
+                              <Sparkles className="h-3 w-3" />
+                              3-Day Trial · {formatAdminRemaining(sub.currentPeriodEnd)}
+                            </span>
+                            {sub.currentPeriodEnd && (
+                              <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                                Ends {new Date(sub.currentPeriodEnd).toLocaleString()}
+                              </div>
+                            )}
+                          </div>
+                        ) : isTimed ? (
+                          <div>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold">
+                              <Clock className="h-3 w-3" />
+                              Timed Premium · {formatAdminRemaining(sub.currentPeriodEnd)}
+                            </span>
+                            {sub.currentPeriodEnd && (
+                              <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                                Ends {new Date(sub.currentPeriodEnd).toLocaleString()}
+                              </div>
+                            )}
+                          </div>
+                        ) : isActivePremium ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold">
+                            Unlimited Premium
+                          </span>
+                        ) : (
+                          <div>
+                            <span className="font-medium text-slate-600 dark:text-slate-400">
+                              Free
+                            </span>
+                            {sub.status === 'refunded' && (
+                              <div className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                                Payment refunded
+                              </div>
+                            )}
+                            {sub.status === 'canceled' && (
+                              <div className="text-[11px] text-slate-500 font-medium">
+                                Subscription canceled
+                              </div>
+                            )}
+                            {sub.status === 'expired' && (
+                              <div className="text-[11px] text-slate-400">Previous pass expired</div>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => toggleUserRole(u)}
+                            className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold"
+                          >
+                            Make {u.role === 'admin' ? 'Student' : 'Admin'}
+                          </button>
+                          <button
+                            onClick={() =>
+                              updateUserSubscription(u, { mode: 'trial_3d' }, '3-Day Free Trial')
+                            }
+                            className="px-2.5 py-1 rounded border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 font-semibold"
+                          >
+                            3d Trial
+                          </button>
+                          <button
+                            onClick={() => {
+                              setTimedModalUser(u);
+                              setTimedDays(7);
+                            }}
+                            className="px-2.5 py-1 rounded border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/30 font-semibold"
+                          >
+                            Timed...
+                          </button>
+                          {!(isActivePremium && !isTrial && !isTimed) && (
+                            <button
+                              onClick={() =>
+                                updateUserSubscription(
+                                  u,
+                                  { mode: 'premium_lifetime' },
+                                  'Unlimited Premium'
+                                )
+                              }
+                              className="px-2.5 py-1 rounded border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 font-semibold"
+                            >
+                              Unlimited
+                            </button>
+                          )}
+                          {isActivePremium && (
+                            <button
+                              onClick={() =>
+                                updateUserSubscription(u, { mode: 'free' }, 'Free')
+                              }
+                              className="px-2.5 py-1 rounded border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 font-semibold"
+                            >
+                              Set Free
+                            </button>
+                          )}
+                          {u.isBanned && (
+                            <button
+                              disabled={cmdBusy}
+                              onClick={() => toggleUserBan(u, false)}
+                              className="px-2.5 py-1 rounded border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 font-semibold"
+                            >
+                              Unban
+                            </button>
+                          )}
+                          <button
+                            onClick={() => openUserCommands(u)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold hover:opacity-90"
+                          >
+                            <SlidersHorizontal className="h-3 w-3" />
+                            <span>Commands</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {filteredUsers.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-xs text-slate-500">
+                      No users match &ldquo;{userSearch}&rdquo;.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* RECENT PAYMENTS & REFUND TRIAGE */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Crown className="h-4 w-4 text-blue-600" />
+                  <span>Recent Payments &amp; Refunds ({adminPayments.length})</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Verified Paymob &amp; promo ledger. Refunding revokes Premium access immediately and excludes the payment from revenue.
+                </p>
+              </div>
+            </div>
+
+            {adminPayments.length === 0 ? (
+              <p className="text-xs text-slate-500 py-2">No payment records recorded yet.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                      <th className="py-2 pr-3">Student</th>
+                      <th className="py-2 px-3">Plan / Description</th>
+                      <th className="py-2 px-3">Amount</th>
+                      <th className="py-2 px-3">Status</th>
+                      <th className="py-2 px-3">Date</th>
+                      <th className="py-2 pl-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {adminPayments.map((p) => {
+                      const curr = (p.currency || 'EGP').toUpperCase();
+                      return (
+                        <tr key={p.id}>
+                          <td className="py-2.5 pr-3">
+                            <div className="font-semibold text-slate-900 dark:text-white">
+                              {p.userDisplayName}
+                            </div>
+                            <div className="text-[11px] text-slate-500">{p.userEmail}</div>
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">
+                            <div>{p.description}</div>
+                            {p.externalInvoiceId && (
+                              <div className="text-[11px] font-mono text-slate-400">
+                                Ref: {p.externalInvoiceId}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono font-semibold tabular-nums">
+                            {curr === 'USD'
+                              ? `$${(p.amountCents / 100).toFixed(2)}`
+                              : `${(p.amountCents / 100).toFixed(2)} ${curr}`}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span
+                              className={`inline-flex px-2 py-0.5 rounded font-semibold ${
+                                p.status === 'succeeded'
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                                  : p.status === 'refunded'
+                                  ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
+                                  : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
+                              }`}
+                            >
+                              {p.status}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-500 whitespace-nowrap">
+                            {new Date(p.createdAt).toLocaleDateString()}
+                          </td>
+                          <td className="py-2.5 pl-3 text-right">
+                            {p.status === 'succeeded' ? (
+                              <button
+                                type="button"
+                                disabled={refundingPaymentId === p.id}
+                                onClick={() =>
+                                  setRefundTargetPayment({
+                                    id: p.id,
+                                    email: p.userEmail,
+                                    userDisplayName: p.userDisplayName,
+                                    amountCents: p.amountCents,
+                                    currency: p.currency,
+                                    description: p.description,
+                                  })
+                                }
+                                className="px-2.5 py-1 rounded border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 font-semibold disabled:opacity-50"
+                              >
+                                {refundingPaymentId === p.id ? 'Refunding...' : 'Refund & Revoke'}
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* BANNED ACCOUNTS & RE-SIGN-UP BLOCKLIST */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Ban className="h-4 w-4 text-rose-600" />
+                  <span>Banned Accounts &amp; Blocked Emails ({bannedList.length})</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Blocked emails cannot sign in or re-register a new account even if their old profile was deleted.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={blockEmailDirectly} className="flex flex-wrap items-end gap-2.5 text-xs">
+              <div className="flex-1 min-w-[200px]">
+                <label className="block text-slate-500 dark:text-slate-400 mb-1">
+                  Email to Ban / Block
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={blockEmailInput}
+                  onChange={(e) => setBlockEmailInput(e.target.value)}
+                  placeholder="student@example.com"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div className="flex-1 min-w-[220px]">
+                <label className="block text-slate-500 dark:text-slate-400 mb-1">
+                  Reason (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={blockReasonInput}
+                  onChange={(e) => setBlockReasonInput(e.target.value)}
+                  placeholder="Terms violation, spam, chargeback..."
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={cmdBusy}
+                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-50"
+              >
+                Ban &amp; Block Email
+              </button>
+            </form>
+
+            {bannedList.length === 0 ? (
+              <p className="text-xs text-slate-500">No banned accounts or blocked emails.</p>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                {bannedList.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+                  >
+                    <div>
+                      <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                        <span>{entry.email}</span>
+                        {entry.uid && (
+                          <span className="font-mono text-[10px] text-slate-400">
+                            UID: {entry.uid.slice(0, 10)}…
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-slate-500 dark:text-slate-400 mt-0.5">
+                        {entry.reason || 'Banned by administrator'} · Blocked{' '}
+                        {new Date(entry.createdAt).toLocaleDateString()}
+                        {entry.bannedByEmail ? ` by ${entry.bannedByEmail}` : ''}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={cmdBusy}
+                      onClick={() => unblockEmailRecord(entry)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 font-semibold"
+                    >
+                      <UserCheck className="h-3.5 w-3.5" />
+                      <span>Unblock Email</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <h2 className="text-sm font-display font-bold">
+              Reported Questions ({reports.length})
+            </h2>
+            {reports.length === 0 ? (
+              <p className="text-xs text-slate-500">No question reports submitted yet.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {reports.map((r) => (
+                  <div
+                    key={r.report.id}
+                    className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+                  >
+                    <div>
+                      <div className="font-semibold text-slate-900 dark:text-white">
+                        {r.questionCode} · {r.report.reason}
+                      </div>
+                      <div className="text-slate-500 mt-0.5">
+                        By {r.userEmail} {r.report.details ? `— "${r.report.details}"` : ''}
+                      </div>
+                    </div>
+                    <select
+                      value={r.report.status}
+                      onChange={async (e) => {
+                        await apiFetch(`/api/admin/reports/${r.report.id}`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({ status: e.target.value }),
+                        });
+                        await loadAllAdmin();
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    >
+                      <option value="open">Open</option>
+                      <option value="reviewed">Reviewed</option>
+                      <option value="resolved">Resolved</option>
+                    </select>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* QUESTION CREATE/EDIT MODAL */}
+      {questionModalState && curriculum && (
+        <AdminQuestionEditModal
+          questionId={questionModalState.questionId}
+          initialQuestion={questionModalState.initialQuestion}
+          curriculum={curriculum}
+          onClose={() => setQuestionModalState(null)}
+          onSaved={handleQuestionModalSaved}
+        />
+      )}
+
+      {/* TIMED PREMIUM GRANT MODAL */}
+      {timedModalUser && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!timedDays || timedDays <= 0) return;
+              const target = timedModalUser;
+              setTimedModalUser(null);
+              await updateUserSubscription(
+                target,
+                { mode: 'premium_timed', durationDays: timedDays },
+                `${timedDays}-Day Timed Premium`
+              );
+            }}
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Clock className="h-4 w-4 text-blue-600" />
+                <span>Grant Timed Premium</span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => setTimedModalUser(null)}
+                className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="text-xs text-slate-600 dark:text-slate-300">
+              Member{' '}
+              <span className="font-mono font-bold">
+                #{timedModalUser.memberNumber ?? timedModalUser.id}
+              </span>{' '}
+              — <span className="font-semibold">{timedModalUser.displayName}</span> ({timedModalUser.email})
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                Select Duration Preset
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { days: 3, label: '3 Days' },
+                  { days: 7, label: '7 Days' },
+                  { days: 14, label: '14 Days' },
+                  { days: 30, label: '30 Days' },
+                  { days: 90, label: '90 Days' },
+                  { days: 365, label: '1 Year' },
+                ].map((preset) => (
+                  <button
+                    key={preset.days}
+                    type="button"
+                    onClick={() => setTimedDays(preset.days)}
+                    className={`py-2 px-3 rounded-lg border text-xs font-semibold transition-colors ${
+                      timedDays === preset.days
+                        ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+                Custom Duration (Days)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={3650}
+                required
+                value={timedDays}
+                onChange={(e) => setTimedDays(Math.max(1, Number(e.target.value)))}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-mono tabular-nums"
+              />
+              <p className="text-[11px] text-slate-500 mt-1.5 tabular-nums">
+                Expires:{' '}
+                {new Date(Date.now() + (timedDays || 1) * 24 * 60 * 60 * 1000).toLocaleString()}
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setTimedModalUser(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+              >
+                Grant {timedDays}-Day Premium
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* USER MODERATION & COMMANDS MODAL */}
+      {commandUser && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <SlidersHorizontal className="h-4 w-4 text-blue-600" />
+                  <span>Admin Commands · #{commandUser.memberNumber ?? commandUser.id}</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {commandUser.displayName} ({commandUser.email})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCommandUser(null)}
+                className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white"
+              >
+                Close
+              </button>
+            </div>
+
+            {/* Profile & Trial Utilities */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-bold text-slate-900 dark:text-white">
+                  Profile &amp; Trial Utilities
+                </h3>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {commandUser.onboardingCompleted ? 'Survey completed' : 'Survey pending'}
+                  {commandUser.targetScore ? ` · Goal: ${commandUser.targetScore}` : ''}
+                  {commandUser.previousScore ? ` · Last: ${commandUser.previousScore}` : ''}
+                  {commandUser.examDate ? ` · Exam: ${commandUser.examDate}` : ''}
+                  {commandUser.gradeLevel ? ` · ${commandUser.gradeLevel}` : ''}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="flex-1 min-w-[200px]">
+                  <label className="block text-slate-500 dark:text-slate-400 mb-1">
+                    Display Name (Admin override bypasses 14-day lock)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={cmdDisplayName}
+                    onChange={(e) => setCmdDisplayName(e.target.value)}
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={cmdBusy || !cmdDisplayName.trim()}
+                  onClick={saveUserDisplayName}
+                  className="px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                >
+                  Rename User
+                </button>
+              </div>
+
+              {(() => {
+                const cd = getUsernameCooldownStatus(
+                  commandUser.usernameUpdatedAt,
+                  commandUser.role
+                );
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      14-Day Username Lock:{' '}
+                      <strong className="text-slate-800 dark:text-slate-200">
+                        {cd.isLocked ? `Locked (${cd.remainingLabel} left)` : 'Unlocked'}
+                      </strong>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={cmdBusy || !cd.isLocked}
+                      onClick={unlockUserUsernameCooldown}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/30 font-semibold disabled:opacity-40"
+                    >
+                      <span>Unlock Username Edit</span>
+                    </button>
+                  </div>
+                );
+              })()}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-slate-500 dark:text-slate-400">
+                  Study Survey Status:{' '}
+                  <strong className="text-slate-800 dark:text-slate-200">
+                    {commandUser.onboardingCompleted ? 'Completed' : 'Pending Popup'}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  disabled={cmdBusy || !commandUser.onboardingCompleted}
+                  onClick={resetUserOnboarding}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/30 font-semibold disabled:opacity-40"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>Prompt Survey Again</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-slate-500 dark:text-slate-400">
+                  3-Day Trial Status:{' '}
+                  <strong className="text-slate-800 dark:text-slate-200">
+                    {commandUser.trialUsed ? 'Already Used' : 'Available'}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  disabled={cmdBusy || !commandUser.trialUsed}
+                  onClick={resetUserTrial}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 font-semibold disabled:opacity-40"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Reset Trial Eligibility</span>
+                </button>
+              </div>
+            </div>
+
+            {/* 2b. Specific User Free Quota Overrides */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-bold text-slate-900 dark:text-white">
+                  Free Plan Quota Overrides (This User)
+                </h3>
+                <span className="text-[11px] text-slate-500">
+                  Leave blank to use global defaults ({rushCfg?.freeDailyQuestionLimit ?? 25} Q /{' '}
+                  {rushCfg?.freeDailyLimit ?? 3} FLASH / {rushCfg?.freeBookmarkLimit ?? 15} Saved)
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-slate-500 dark:text-slate-400 mb-1">
+                    Daily Question Bank
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5000}
+                    value={cmdDailyQuestions}
+                    onChange={(e) => setCmdDailyQuestions(e.target.value)}
+                    placeholder={`Global (${rushCfg?.freeDailyQuestionLimit ?? 25})`}
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-500 dark:text-slate-400 mb-1">
+                    Daily FLASH Drills
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={500}
+                    value={cmdDailyRush}
+                    onChange={(e) => setCmdDailyRush(e.target.value)}
+                    placeholder={`Global (${rushCfg?.freeDailyLimit ?? 3})`}
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-500 dark:text-slate-400 mb-1">
+                    Saved Questions
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5000}
+                    value={cmdBookmarks}
+                    onChange={(e) => setCmdBookmarks(e.target.value)}
+                    placeholder={`Global (${rushCfg?.freeBookmarkLimit ?? 15})`}
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono tabular-nums"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={cmdBusy}
+                  onClick={() => saveUserQuota(true)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold disabled:opacity-50"
+                >
+                  Reset to Global
+                </button>
+                <button
+                  type="button"
+                  disabled={cmdBusy}
+                  onClick={() => saveUserQuota(false)}
+                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold disabled:opacity-50"
+                >
+                  Save User Quota
+                </button>
+              </div>
+            </div>
+
+            {/* 3. Ban Account & Prevent Re-Sign-Up */}
+            <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/40 dark:bg-rose-950/20 p-4 space-y-3 text-xs">
+              <h3 className="font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+                <Ban className="h-3.5 w-3.5" />
+                <span>Account Ban &amp; Re-Sign-Up Lock</span>
+              </h3>
+
+              {commandUser.id === profile.id ||
+              commandUser.email.toLowerCase() === 'ahmedphamouda@gmail.com' ? (
+                <p className="text-slate-600 dark:text-slate-400">
+                  Protected administrator accounts cannot be banned or deleted.
+                </p>
+              ) : commandUser.isBanned ? (
+                <div className="space-y-2.5">
+                  <p className="text-rose-700 dark:text-rose-300">
+                    This account is banned and blocked from signing back in or re-registering.
+                    {commandUser.banReason ? ` Reason: "${commandUser.banReason}"` : ''}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={cmdBusy}
+                    onClick={() => toggleUserBan(commandUser, false)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-50"
+                  >
+                    <UserCheck className="h-3.5 w-3.5" />
+                    <span>Unban Account</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <div>
+                    <label className="block text-slate-600 dark:text-slate-400 mb-1">
+                      Ban Reason (shown if they attempt to sign in)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={300}
+                      value={cmdBanReason}
+                      onChange={(e) => setCmdBanReason(e.target.value)}
+                      placeholder="e.g., Sharing account, cheating, or policy violation"
+                      className="w-full px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800 bg-white dark:bg-slate-950"
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={cmdDeleteOnBan}
+                      onChange={(e) => setCmdDeleteOnBan(e.target.checked)}
+                    />
+                    <span>
+                      Also wipe profile &amp; study data (email remains blocked from re-signing up)
+                    </span>
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={cmdBusy}
+                      onClick={() =>
+                        toggleUserBan(commandUser, true, cmdBanReason, cmdDeleteOnBan)
+                      }
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-50"
+                    >
+                      <Ban className="h-3.5 w-3.5" />
+                      <span>
+                        {cmdDeleteOnBan ? 'Ban, Wipe & Block Re-Sign-Up' : 'Ban Account'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* 4. Permanent Delete */}
+              {commandUser.id !== profile.id &&
+                commandUser.email.toLowerCase() !== 'ahmedphamouda@gmail.com' && (
+                  <div className="pt-3 border-t border-rose-200/70 dark:border-rose-900/50 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-slate-600 dark:text-slate-400 font-medium">
+                        Permanent Deletion
+                      </span>
+                      {cmdDeleteConfirm === 'none' ? (
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setCmdDeleteConfirm('delete')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-100/70 dark:hover:bg-rose-950/50 font-semibold"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            <span>Delete Only</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCmdDeleteConfirm('delete_block')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-400 dark:border-rose-700 bg-rose-100/70 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200 font-semibold"
+                          >
+                            <Ban className="h-3 w-3" />
+                            <span>Delete &amp; Block Re-Sign-Up</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-rose-700 dark:text-rose-300 font-semibold">
+                            {cmdDeleteConfirm === 'delete_block'
+                              ? 'Confirm delete & permanent block?'
+                              : 'Confirm delete account?'}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={cmdBusy}
+                            onClick={() =>
+                              deleteUserAccount(
+                                commandUser,
+                                cmdDeleteConfirm === 'delete_block'
+                              )
+                            }
+                            className="px-3 py-1 rounded bg-rose-700 hover:bg-rose-800 text-white font-semibold"
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCmdDeleteConfirm('none')}
+                            className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 font-semibold"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* REFUND CONFIRMATION MODAL */}
+      {refundTargetPayment && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <RotateCcw className="h-4 w-4 text-amber-600" />
+                <span>Confirm Refund & Return Funds</span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => setRefundTargetPayment(null)}
+                className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="text-xs text-slate-600 dark:text-slate-300 space-y-1.5">
+              <p>
+                Are you sure you want to refund payment <span className="font-mono font-bold">#{refundTargetPayment.id}</span> for{' '}
+                <span className="font-semibold">{refundTargetPayment.userDisplayName}</span> ({refundTargetPayment.email})?
+              </p>
+              <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Plan / Item:</span>
+                  <span className="font-semibold text-slate-900 dark:text-white">{refundTargetPayment.description}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Amount to Return:</span>
+                  <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
+                    {refundTargetPayment.currency === 'USD'
+                      ? `$${(refundTargetPayment.amountCents / 100).toFixed(2)}`
+                      : `${(refundTargetPayment.amountCents / 100).toFixed(2)} ${refundTargetPayment.currency}`}
+                  </span>
+                </div>
+              </div>
+              <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium pt-1">
+                This will trigger an automatic refund through Paymob to return funds to the customer&apos;s payment method and instantly revoke Pro access.
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setRefundTargetPayment(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={refundingPaymentId === refundTargetPayment.id}
+                onClick={async () => {
+                  const target = refundTargetPayment;
+                  setRefundTargetPayment(null);
+                  await refundAdminPayment(target.id, target.email);
+                }}
+                className="px-5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                {refundingPaymentId === refundTargetPayment.id ? 'Processing Refund...' : 'Confirm Refund & Return Funds'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

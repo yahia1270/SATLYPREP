@@ -1,0 +1,587 @@
+import React, { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  KeyRound,
+  LogOut,
+  Mail,
+  RefreshCw,
+  ShieldCheck,
+  X,
+  Zap,
+} from 'lucide-react';
+import { ThemeProvider } from './context/ThemeContext.tsx';
+import { AuthProvider, useAuth } from './context/AuthContext.tsx';
+import { NavRoute, SidebarLayout } from './components/SidebarLayout.tsx';
+import { DashboardPage } from './pages/DashboardPage.tsx';
+import { QuestionBankHomePage } from './pages/QuestionBankHomePage.tsx';
+import { SubjectBankPage } from './pages/SubjectBankPage.tsx';
+import { RushPage } from './pages/RushPage.tsx';
+import { FullLengthTestsPage } from './pages/FullLengthTestsPage.tsx';
+import { ProgressPage } from './pages/ProgressPage.tsx';
+import { SavedQuestionsPage } from './pages/SavedQuestionsPage.tsx';
+import { StudyPlannerPage } from './pages/StudyPlannerPage.tsx';
+import { AccountSettingsPage } from './pages/AccountSettingsPage.tsx';
+import { SubscribePage } from './pages/SubscribePage.tsx';
+import { PaymentResultPage } from './pages/PaymentResultPage.tsx';
+import { ReferralPage } from './pages/ReferralPage.tsx';
+import { OurStudentsGradesPage } from './pages/OurStudentsGradesPage.tsx';
+import { AdminDashboardPage } from './pages/AdminDashboardPage.tsx';
+import { UpgradePromptModal } from './components/UpgradePromptModal.tsx';
+import { DailyChallengePopup } from './components/DailyQuestions.tsx';
+import { StudentOnboardingModal } from './components/StudentOnboardingModal.tsx';
+import { CustomSurveyPopupModal } from './components/CustomSurveyPopupModal.tsx';
+import { AuthModal } from './components/AuthModal.tsx';
+
+const VALID_ROUTES: NavRoute[] = [
+  'dashboard',
+  'question-bank',
+  'question-bank-rw',
+  'question-bank-math',
+  'rush',
+  'tests',
+  'progress',
+  'saved',
+  'planner',
+  'student-grades',
+  'referral',
+  'settings',
+  'subscribe',
+  'payment-result',
+  'admin',
+];
+
+function parsePaymentResultIdFromLocation(): number | null {
+  if (typeof window === 'undefined') return null;
+  const pathMatch = /^\/payment-result\/(\d+)\/?$/.exec(window.location.pathname);
+  if (pathMatch) {
+    const id = Number(pathMatch[1]);
+    return Number.isInteger(id) && id > 0 ? id : null;
+  }
+  if (/^\/payment-result\/?$/.test(window.location.pathname)) {
+    const params = new URLSearchParams(window.location.search);
+    const id = Number(params.get('paymentId') || params.get('id'));
+    return Number.isInteger(id) && id > 0 ? id : null;
+  }
+  return null;
+}
+
+function getInitialRoute(): NavRoute {
+  if (typeof window === 'undefined') return 'dashboard';
+  if (/^\/payment-result(\/\d+)?\/?$/.test(window.location.pathname)) {
+    return 'payment-result';
+  }
+  const hash = window.location.hash.replace('#', '') as NavRoute;
+  return VALID_ROUTES.includes(hash) ? hash : 'dashboard';
+}
+
+function SatlyShell() {
+  const {
+    firebaseUser,
+    profile,
+    isPremium,
+    securityStatus,
+    refreshAccount,
+    resendVerificationEmail,
+    refreshEmailVerification,
+    verifyAdminTwoFactor,
+    signOut,
+  } = useAuth();
+  const [activeRoute, setActiveRoute] = useState<NavRoute>(getInitialRoute);
+  const [paymentResultId, setPaymentResultId] = useState<number | null>(
+    parsePaymentResultIdFromLocation
+  );
+  const [billingNotice, setBillingNotice] = useState<'pending_verification' | 'canceled' | null>(
+    null
+  );
+  const [rushFocusMode, setRushFocusMode] = useState(false);
+  const [activeRushSession, setActiveRushSession] = useState<{
+    sessionId: number;
+    finish: () => Promise<void>;
+    leaveToSetup: () => void;
+  } | null>(null);
+  const [pendingNavRoute, setPendingNavRoute] = useState<NavRoute | null>(null);
+  const [endingRushEarly, setEndingRushEarly] = useState(false);
+
+  // Email verification banner/modal state
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyMessage, setVerifyMessage] = useState<string | null>(null);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+
+  // Admin 2FA verification modal state
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [twoFactorBusy, setTwoFactorBusy] = useState(false);
+  const [twoFactorError, setTwoFactorError] = useState<string | null>(null);
+
+  const performNavigate = (route: NavRoute) => {
+    if (route !== 'rush') {
+      setRushFocusMode(false);
+    }
+    setActiveRoute(route);
+    if (typeof window !== 'undefined') {
+      if (route !== 'payment-result' && window.location.pathname !== '/') {
+        window.history.replaceState({}, '', `/#${route}`);
+      } else {
+        window.location.hash = route;
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const navigate = (route: NavRoute) => {
+    if (activeRoute === 'rush' && activeRushSession) {
+      setPendingNavRoute(route);
+      return;
+    }
+    performNavigate(route);
+  };
+
+  const handleLeaveFlash = () => {
+    const dest = pendingNavRoute;
+    setPendingNavRoute(null);
+    if (!dest) return;
+    if (dest === 'rush') {
+      activeRushSession?.leaveToSetup();
+      setActiveRushSession(null);
+      setRushFocusMode(false);
+    } else {
+      setActiveRushSession(null);
+      performNavigate(dest);
+    }
+  };
+
+  const handleEndFlashEarly = async () => {
+    if (!activeRushSession || endingRushEarly) return;
+    setEndingRushEarly(true);
+    try {
+      await activeRushSession.finish();
+      setPendingNavRoute(null);
+      setRushFocusMode(false);
+    } finally {
+      setEndingRushEarly(false);
+    }
+  };
+
+  useEffect(() => {
+    const syncLocation = () => {
+      if (/^\/payment-result(\/\d+)?\/?$/.test(window.location.pathname)) {
+        setPaymentResultId(parsePaymentResultIdFromLocation());
+        setRushFocusMode(false);
+        setActiveRoute('payment-result');
+        return;
+      }
+      const hash = window.location.hash.replace('#', '') as NavRoute;
+      if (VALID_ROUTES.includes(hash)) {
+        if (hash !== 'rush') {
+          setRushFocusMode(false);
+        }
+        setActiveRoute(hash);
+      }
+    };
+    window.addEventListener('hashchange', syncLocation);
+    window.addEventListener('popstate', syncLocation);
+    return () => {
+      window.removeEventListener('hashchange', syncLocation);
+      window.removeEventListener('popstate', syncLocation);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const billingParam = params.get('billing');
+    if (
+      billingParam === 'pending_verification' ||
+      billingParam === 'success' ||
+      billingParam === 'canceled'
+    ) {
+      setBillingNotice(billingParam === 'canceled' ? 'canceled' : 'pending_verification');
+      params.delete('billing');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+      void refreshAccount();
+    }
+  }, [refreshAccount]);
+
+  const renderPage = () => {
+    switch (activeRoute) {
+      case 'dashboard':
+        return <DashboardPage onNavigate={navigate} />;
+      case 'question-bank':
+        return <QuestionBankHomePage onNavigate={navigate} />;
+      case 'question-bank-rw':
+        return <SubjectBankPage subjectSlug="reading-writing" onNavigate={navigate} />;
+      case 'question-bank-math':
+        return <SubjectBankPage subjectSlug="math" onNavigate={navigate} />;
+      case 'rush':
+        return (
+          <RushPage
+            focusMode={rushFocusMode}
+            onFocusModeChange={setRushFocusMode}
+            onActiveSessionChange={setActiveRushSession}
+          />
+        );
+      case 'tests':
+        return <FullLengthTestsPage onNavigate={navigate} />;
+      case 'progress':
+        return <ProgressPage onNavigate={navigate} />;
+      case 'saved':
+        return <SavedQuestionsPage />;
+      case 'planner':
+        return <StudyPlannerPage />;
+      case 'student-grades':
+        return <OurStudentsGradesPage />;
+      case 'referral':
+        return <ReferralPage onNavigate={navigate} />;
+      case 'settings':
+        return <AccountSettingsPage onNavigate={navigate} />;
+      case 'subscribe':
+        return <SubscribePage onNavigate={navigate} />;
+      case 'payment-result':
+        return <PaymentResultPage paymentId={paymentResultId} onNavigate={navigate} />;
+      case 'admin':
+        return <AdminDashboardPage onNavigate={navigate} />;
+      default:
+        return <DashboardPage onNavigate={navigate} />;
+    }
+  };
+
+  const isFocusActive = activeRoute === 'rush' && rushFocusMode;
+  const needsEmailVerification = Boolean(
+    firebaseUser && profile && !securityStatus.emailVerified
+  );
+  const needsAdminTwoFactor = Boolean(
+    firebaseUser &&
+      profile?.role === 'admin' &&
+      !needsEmailVerification &&
+      securityStatus.requiresTwoFactor
+  );
+
+  const handleCheckVerified = async () => {
+    setVerifyBusy(true);
+    setVerifyError(null);
+    setVerifyMessage(null);
+    try {
+      const ok = await refreshEmailVerification();
+      if (!ok) {
+        setVerifyError(
+          'Your email is not verified yet. Open the verification link in your inbox and click Check Again.'
+        );
+      }
+    } catch (err) {
+      setVerifyError(err instanceof Error ? err.message : 'Unable to check verification status.');
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    setVerifyBusy(true);
+    setVerifyError(null);
+    setVerifyMessage(null);
+    try {
+      await resendVerificationEmail();
+      setVerifyMessage(`A fresh verification link was sent to ${profile?.email}.`);
+    } catch (err) {
+      setVerifyError(err instanceof Error ? err.message : 'Could not resend verification email.');
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
+
+  const handleVerifyTwoFactorSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!twoFactorCode.trim()) return;
+    setTwoFactorBusy(true);
+    setTwoFactorError(null);
+    try {
+      await verifyAdminTwoFactor(twoFactorCode.trim());
+      setTwoFactorCode('');
+    } catch (err) {
+      setTwoFactorError(err instanceof Error ? err.message : 'Invalid verification code.');
+    } finally {
+      setTwoFactorBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <SidebarLayout activeRoute={activeRoute} onNavigate={navigate} focusMode={isFocusActive}>
+        {billingNotice && (
+          <div
+            className={`max-w-7xl mx-auto mb-4 rounded-xl border px-4 py-3 text-xs sm:text-sm flex items-center justify-between gap-3 ${
+              billingNotice === 'canceled'
+                ? 'border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300'
+                : isPremium
+                ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
+                : 'border-blue-200 dark:border-blue-900 bg-blue-50 dark:bg-blue-950/30 text-blue-800 dark:text-blue-300'
+            }`}
+          >
+            <span>
+              {billingNotice === 'canceled'
+                ? 'Checkout was canceled or did not complete. Your subscription was not changed.'
+                : isPremium
+                ? 'Payment confirmed on the server — SatlyPrep Pro is now active on your account.'
+                : 'Returned from checkout. Waiting for server payment webhook confirmation — Premium activates automatically once verified.'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setBillingNotice(null)}
+              aria-label="Dismiss billing notice"
+              className="p-1 rounded-lg opacity-70 hover:opacity-100 shrink-0"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+        {renderPage()}
+      </SidebarLayout>
+      <AuthModal />
+      <UpgradePromptModal onNavigate={navigate} />
+      {!needsEmailVerification && !needsAdminTwoFactor && (
+        <>
+          <DailyChallengePopup />
+          <StudentOnboardingModal />
+          <CustomSurveyPopupModal />
+        </>
+      )}
+
+      {/* Email Verification Gate */}
+      {needsEmailVerification && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="verify-email-title"
+            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                <Mail className="h-5 w-5" />
+              </div>
+              <div>
+                <h2
+                  id="verify-email-title"
+                  className="text-base font-display font-bold text-slate-900 dark:text-white"
+                >
+                  Verify Your Email Address
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Required to protect student accounts before studying
+                </p>
+              </div>
+            </div>
+
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              We sent a verification link to{' '}
+              <span className="font-semibold text-slate-900 dark:text-white">{profile?.email}</span>.
+              Click the link in your inbox (check spam if missing), then click below to continue.
+            </p>
+
+            {verifyMessage && (
+              <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>{verifyMessage}</span>
+              </div>
+            )}
+
+            {verifyError && (
+              <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+                {verifyError}
+              </div>
+            )}
+
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                disabled={verifyBusy}
+                onClick={handleCheckVerified}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+              >
+                <RefreshCw className={`h-4 w-4 ${verifyBusy ? 'animate-spin' : ''}`} />
+                <span>I&apos;ve Verified My Email — Continue</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={verifyBusy}
+                  onClick={handleResendVerification}
+                  className="flex-1 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                >
+                  Resend Email
+                </button>
+                <button
+                  type="button"
+                  disabled={verifyBusy}
+                  onClick={signOut}
+                  className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Administrator 2FA Verification Challenge Modal */}
+      {needsAdminTwoFactor && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-2fa-challenge-title"
+            onSubmit={handleVerifyTwoFactorSubmit}
+            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-xl bg-purple-100 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <div>
+                <h2
+                  id="admin-2fa-challenge-title"
+                  className="text-base font-display font-bold text-slate-900 dark:text-white"
+                >
+                  Administrator 2FA Verification
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Enter the 6-digit authenticator code for {profile?.email}
+                </p>
+              </div>
+            </div>
+
+            {twoFactorError && (
+              <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+                {twoFactorError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+                Authenticator Code or Recovery Backup Code
+              </label>
+              <div className="relative">
+                <KeyRound className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  value={twoFactorCode}
+                  onChange={(e) => setTwoFactorCode(e.target.value)}
+                  placeholder="123456 or XXXX-XXXX"
+                  className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-mono tracking-wider"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="submit"
+                disabled={twoFactorBusy || twoFactorCode.trim().length < 6}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+              >
+                {twoFactorBusy ? 'Verifying...' : 'Verify & Continue'}
+              </button>
+              <button
+                type="button"
+                disabled={twoFactorBusy}
+                onClick={signOut}
+                className="inline-flex items-center gap-1.5 py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {pendingNavRoute && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !endingRushEarly && setPendingNavRoute(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="flash-leave-title"
+            className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="h-9 w-9 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Zap className="h-4 w-4" />
+                </div>
+                <h2
+                  id="flash-leave-title"
+                  className="text-base font-display font-bold text-slate-900 dark:text-white"
+                >
+                  Active FLASH Session
+                </h2>
+              </div>
+              <button
+                type="button"
+                disabled={endingRushEarly}
+                onClick={() => setPendingNavRoute(null)}
+                aria-label="Stay in FLASH session"
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                You are still in a FLASH session. Do you want to leave?
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                Leaving keeps your session paused so you can resume later, or end early to submit and view your results.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={endingRushEarly}
+                onClick={() => setPendingNavRoute(null)}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              >
+                Stay
+              </button>
+              <button
+                type="button"
+                disabled={endingRushEarly}
+                onClick={handleEndFlashEarly}
+                className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+              >
+                {endingRushEarly ? 'Ending...' : 'End Early'}
+              </button>
+              <button
+                type="button"
+                disabled={endingRushEarly}
+                onClick={handleLeaveFlash}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+              >
+                Leave
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <AuthProvider>
+        <SatlyShell />
+      </AuthProvider>
+    </ThemeProvider>
+  );
+}
