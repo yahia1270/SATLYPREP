@@ -45,6 +45,8 @@ res = {'ok': 0, 'bad': [], 'skip': 0}
 for _, r in d.iterrows():
     c = r.code; p = r.promptText; n = nums(re.sub(r'\$\$.*?\$\$', '', p, flags=re.S))
     pre = c.split('-')[1]
+    if r.difficulty == 'hard' and pre in ('OVD', 'TVD', 'LAT', 'INF'):
+        res['skip'] += 1; continue  # hard-tier items: checked by verify_hard.py
     exp = None; pi = False
     try:
         if pre == 'PRB' and 'table' in p:

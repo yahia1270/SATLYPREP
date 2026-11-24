@@ -1,5 +1,6 @@
 """Problem-Solving & Data Analysis generators."""
 from fractions import Fraction as F
+import re
 import statistics
 from fmt import fr
 from core import numq, textq
@@ -27,7 +28,7 @@ def pct(v):
 def table(header, rows):
     cols = '|l|' + 'c|' * (len(header) - 1)
     def cell(c):
-        return c if isinstance(c, (int, float)) or str(c).lstrip('-').replace('.', '').isdigit() else f"\\text{{{c}}}"
+        return c if isinstance(c, (int, float)) or re.fullmatch(r'-?[\d.]+(\{,\}\d+)*', str(c)) else f"\\text{{{c}}}"
     lines = [' & '.join(cell(h) for h in header)] + [' & '.join(cell(c) for c in r) for r in rows]
     return f"$$\\begin{{array}}{{{cols}}}\\hline " + ' \\\\ \\hline '.join(lines) + " \\\\ \\hline\\end{array}$$"
 

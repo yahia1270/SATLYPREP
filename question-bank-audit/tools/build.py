@@ -145,11 +145,11 @@ for items, t in [(HEM, 'EM'), (HNES, 'NES'), (HNF, 'NF')]:
 
 # ------------------------------------------------------------------ PSDA + Geometry (new domains)
 import random as _random, re as _re
-import psda, geo, alg_gen
+import psda, geo, alg_gen, hard
 _R = _random.Random(4242)
-for plan in (alg_gen.PLAN, psda.PLAN, geo.PLAN):
+for plan in (alg_gen.PLAN, psda.PLAN, geo.PLAN, hard.PLAN):
     for (dom, top, pre), fams in plan.items():
-        num = 201 if plan is alg_gen.PLAN else 1
+        num = 201 if plan is alg_gen.PLAN else max([int(c.split('-')[2]) for c in out if c.startswith(f'M-{pre}-')] + [0]) + 1
         seen = {re.sub(r'\s+', ' ', r['promptText']) for r in out.values() if r['topicSlug'] == top}
         for fn, n in fams:
             got = tries = 0
