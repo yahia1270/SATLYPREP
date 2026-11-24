@@ -32,6 +32,7 @@ TOPIC = {'LEIOV': 'leiov', 'LEITV': 'leitv', 'LF': 'lf', 'LI': 'li', 'SOTLE': 's
 CURRENCY = {  # unescaped $ used as currency -> \$
  'M-LF-070': [('a $15 pickup fee plus $5', r'a \$15 pickup fee plus \$5'), ('a $24 pickup fee plus $2', r'a \$24 pickup fee plus \$2')],
  'M-LF-099': [('$170 after', r'\$170 after'), ('$145 after', r'\$145 after'), ('be $130?', r'be \$130?'), ('the $15 decrease from $145 to $130', r'the \$15 decrease from \$145 to \$130')],
+ 'M-LEITV-062': [('pays $6 for each standard delivery and $18 for each', r'pays \$6 for each standard delivery and \$18 for each')],
  'M-LEITV-059': [('boxes for $5 each and meal boxes for $15 each', r'boxes for \$5 each and meal boxes for \$15 each')],
  'M-SOTLE-090': [('costs $20 per', r'costs \$20 per'), ('costs $32 per', r'costs \$32 per'), ('costs $28 per', r'costs \$28 per')],
  'M-LI-038': [('a $10 room', r'a \$10 room'), ('plus $5 per', r'plus \$5 per'), ('has $33 to', r'has \$33 to')],
@@ -47,11 +48,11 @@ for code, r0 in O.items():
     pre = code.split('-')[1]
     if pre not in TOPIC:
         continue
-    if code in ALG_DELETED:
-        log.append((code, 'DELETED', 'near-duplicate of another question with the same template at the same difficulty'))
-        continue
-    mod = importlib.import_module(TOPIC[pre])
     n = code.split('-')[2]
+    if code in ALG_DELETED:
+        mod = importlib.import_module('restore'); n = code[2:]
+    else:
+        mod = importlib.import_module(TOPIC[pre])
     r = dict(r0); changes = []
     for a, b in CURRENCY.get(code, []):
         for f in ['promptText'] + ['hint' + x for x in 'ABCD']:
@@ -65,6 +66,8 @@ for code, r0 in O.items():
         r['passageText'] = 'The amount of water in a tank changes during a test. The relationship between the initial amount, $t$, in liters, and the recorded changes is modeled by the equation below.'
         r['promptText'] = r'$\frac{3}{8}(t+16)-\frac{1}{4}(t+16)=9$. What was the initial amount of water, in liters?'
         changes.append('moved context sentence into passage field (matches sibling items)')
+    if n in getattr(mod, 'PROMPT', {}):
+        a, b = mod.PROMPT[n]; r['promptText'] = r['promptText'].replace(a, b); changes.append('fixed awkward prompt text')
     for X, t in getattr(mod, 'CHOICE', {}).get(n, {}).items():
         r['choice' + X] = t; changes.append(f'replaced nonsensical choice {X}')
     nd = getattr(mod, 'DIFF', {}).get(n)
@@ -88,7 +91,7 @@ for code, r0 in O.items():
     log.append((code, 'EDITED', '; '.join(changes)))
 
 # ------------------------------------------------------------------ Advanced generated
-import spec
+import spec2 as spec
 from hand_em import ITEMS as HEM
 from hand_nes import ITEMS as HNES
 from hand_nf import ITEMS as HNF
@@ -96,7 +99,7 @@ KEEP_ORIG_EM = {c for c, *_ in HEM if int(c.split('-')[2]) <= 200}
 TOP = {'EM': ('advanced-math', 'equivalent-expressions'), 'NES': ('advanced-math', 'nonlinear-equations-systems'), 'NF': ('advanced-math', 'nonlinear-functions')}
 for t in ['EM', 'NES', 'NF']:
     pool = [c for c in O if c.startswith(f'M-{t}-') and c not in KEEP_ORIG_EM]
-    qs = getattr(spec, t)()
+    qs = spec.build(t)
     # assign each generated question to an original code of the same difficulty when possible
     bydiff = collections.defaultdict(list)
     for c in pool:
@@ -104,15 +107,23 @@ for t in ['EM', 'NES', 'NF']:
     used = set()
     for q in qs:
         cands = [c for c in bydiff[q.diff] if c not in used] or [c for c in pool if c not in used]
-        code = cands[0]; used.add(code)
+        if cands:
+            code = cands[0]
+        else:
+            nxt = max([300] + [int(c.split('-')[2]) for c in used if int(c.split('-')[2]) > 300]) + 1
+            code = f'M-{t}-{nxt}'
+        used.add(code)
         r = {k: '' for k in COLS}
         r.update(code=code, subjectSlug='math', domainSlug=TOP[t][0], topicSlug=TOP[t][1], difficulty=q.diff,
                  passageText=q.passage, promptText=q.prompt, explanation=q.expl, isPublished='true',
-                 isPremium=O[code]['isPremium'], sourceInfo='SATLY Original')
+                 isPremium=O[code]['isPremium'] if code in O else 'false', sourceInfo='SATLY Original')
         r.update(q.layout(code))
         out[code] = r
-        old = O[code]
-        log.append((code, 'REBUILT', f"family {q.fam}; old: {old['difficulty']} \"{old['promptText'][:70]}\" -> new {q.diff}; LaTeX choices, error-specific hints, step-by-step explanation"))
+        if code in O:
+            old = O[code]
+            log.append((code, 'REBUILT', f"family {q.fam}; old: {old['difficulty']} \"{old['promptText'][:70]}\" -> new {q.diff}; LaTeX choices, error-specific hints, step-by-step explanation"))
+        else:
+            log.append((code, 'ADDED', f'new generated {q.diff} question (family {q.fam})'))
     for c in pool:
         if c not in used:
             log.append((c, 'DELETED', 'templated near-duplicate (same skill and wording as many others with only numbers changed)'))
@@ -132,6 +143,13 @@ for items, t in [(HEM, 'EM'), (HNES, 'NES'), (HNF, 'NF')]:
         else:
             log.append((code, 'ADDED', f'new original {diff} question'))
 
+for r in out.values():
+    for f in COLS:
+        if isinstance(r[f], str):
+            r[f] = r[f].replace('\\"', '"')
+    if r['passageText'].strip():
+        r['promptText'] = r['passageText'].strip() + '\n\n' + r['promptText'].strip()
+        r['passageText'] = ''
 final = pd.DataFrame([out[c] for c in sorted(out, key=lambda c: (c.split('-')[1], int(c.split('-')[2])))], columns=COLS)
 order = ['LEIOV', 'LEITV', 'LF', 'LI', 'SOTLE', 'EM', 'NES', 'NF']
 final['_o'] = final.code.map(lambda c: (order.index(c.split('-')[1]), int(c.split('-')[2])))

@@ -1,118 +1,68 @@
-# SATLY Math Question Bank — Deep Audit (2026-11-24)
+# SATLY Math Question Bank — Audit v2 (2026-11-24)
 
-Input: `satlyprep_all_questions_2026-11-24.csv` (1,115 math questions; no Reading & Writing).
-Output: `satlyprep_questions_audited_2026-11-24.csv` (613 questions, all published).
+The bank went from 1,115 questions to **1,535**, all published. **Every original question code is kept, so you don't need to delete anything.**
 
 ## Files
-
 | File | What it is |
 |---|---|
-| `satlyprep_questions_audited_2026-11-24.csv` | Final bank, same 22 columns as the admin export. Import it with **Admin → Bulk import**, and pick **Edit** for existing codes. |
-| `deleted_codes.txt` | 564 codes to remove with **Admin → bulk delete**. Import can't delete, so these stay live until you remove them. |
-| `changelog.csv` | One row per original or new code: `DELETED` / `EDITED` / `REBUILT` / `ADDED`, with the reason. |
-| `tools/` | Scripts that produced and checked the bank. Run `cd tools && python3 build.py` to rebuild it from the original export (needs `pandas` and `sympy`). |
+| `satlyprep_questions_v2_2026-11-24.csv` | The final bank, in the same 22 columns as the admin export. Import it in **Admin → Bulk import** and choose **Edit** for existing codes. |
+| `changelog.csv` | One row per code: `EDITED` (original kept and fixed), `REBUILT` (original code, new question on the same skill) or `ADDED` (new code). |
+| `tools/` | Scripts that build and verify the bank. Run `cd tools && python3 build.py`; it needs `pandas` and `sympy`. |
 
-## Summary
-
-| Topic | Before | After | Easy / Med / Hard (after) |
+## Counts
+| Topic | Before | After | Easy / Medium / Hard |
 |---|---|---|---|
-| Linear equations, one variable | 115 | 83 | 18 / 39 / 26 |
-| Linear equations, two variables | 100 | 71 | 18 / 36 / 17 |
-| Linear functions | 100 | 72 | 18 / 35 / 19 |
-| Linear inequalities | 100 | 68 | 16 / 35 / 17 |
-| Systems of linear equations | 100 | 69 | 16 / 36 / 17 |
-| Equivalent expressions | 200 | 85 | 20 / 40 / 25 |
-| Nonlinear equations & systems | 200 | 80 | 16 / 33 / 31 |
-| Nonlinear functions | 200 | 85 | 21 / 38 / 26 |
-| **Total** | **1,115** | **613** | 143 / 292 / 178 |
+| Linear equations (one variable) | 115 | 115 | 25 / 53 / 37 |
+| Linear equations (two variables) | 100 | 100 | 25 / 50 / 25 |
+| Linear functions | 100 | 100 | 25 / 51 / 24 |
+| Linear inequalities | 100 | 100 | 25 / 52 / 23 |
+| Systems of linear equations | 100 | 100 | 25 / 51 / 24 |
+| Equivalent expressions | 200 | 319 | 87 / 141 / 91 |
+| Nonlinear equations & systems | 200 | 342 | 79 / 138 / 125 |
+| Nonlinear functions | 200 | 359 | 107 / 156 / 96 |
+| **Total** | **1,115** | **1,535** | 398 / 692 / 445 |
 
-Answer letters after: A 155, B 171, C 152, D 135.
+## Formatting rule: no passage text in math
+The `passageText` column is empty for every question; that field is for Reading & Writing. Any context sentence is now the first paragraph of `promptText`, with a blank line before the question.
 
-## What I found
+Some "equivalent expression" items use the SAT layout: the expression on its own line, then "Which expression is equivalent to the given expression?"
 
-### 1. Answer keys
-- **Algebra (515 Qs):** I solved every question by hand and checked them with a SymPy solver. **No wrong answer keys.**
-- **Advanced Math (600 Qs):** no keys were outright wrong, but some items were broken:
-  - Some "equivalent expression" items were trivial. For example, `3x^2 - 8` had `3x^2 - 8` as its own answer.
-  - NES-089's explanation used `x^2 - 3^2 = 25`. It should be `x^2 + (-3)^2`.
-  - Quadratic-formula answers were plain text, such as `x = (-2 + sqrt(8))/2`, and were never simplified.
-  - EM-155 had two choices that were both equal to 1.
+## What was wrong in the original
+- **Answer keys:** none of the 1,115 keys was wrong. Every Algebra item was solved by hand and checked with SymPy.
+- **Repetition:** the 600 Advanced Math items came from about 120 templates. Many were the same sentence with only the numbers changed.
+- **Hints:** many didn't match the question. Advanced Math used only 85 distinct hint texts across 1,800 hints. In Algebra, 216 hints were about a different problem type.
+- **Display:**
+  - In some questions, money written as `$170` broke the math rendering.
+  - Some explanations had broken LaTeX.
+  - In 527 Advanced Math questions, choices showed raw math text such as `x^2`.
+  - Some distractors made no sense, for example "the values of a and b" when the question has no a or b.
+- **Difficulty:** several "hard" questions were really medium.
+- **Explanations:** many Advanced Math explanations were only one or two lines.
 
-### 2. Near-duplicates and variety (the biggest problem)
-- 1,115 questions came from only **458 distinct templates**.
-- Advanced Math was the worst: **600 questions from about 120 templates**, often a single sentence with the numbers changed. Examples:
-  - About 78 questions were "solve x² + bx + c = 0", in 4 wordings.
-  - 24 were "which expression is equivalent to x² + bx + c".
-- Algebra had clone word problems, such as 15 copies of the `(v+12)` lab-equation template and 4 "cupcakes & muffins" items.
-- Advanced Math had no real-world contexts at all: no projectiles, revenue, area or percent interpretation.
+## What changed
+1. **Algebra (515, all kept).**
+   - Every hint was rewritten for its specific wrong answer. A hint either names the mistake or gives a quick check, for example "with x = −38/9, the left side is −40, not −56".
+   - Money signs, broken LaTeX and bad distractors were fixed.
+   - About 30 difficulty labels were corrected.
+2. **Advanced Math, original codes (585 rebuilt, 15 repaired).** Each code keeps its skill.
+   - Math in the choices now renders as proper LaTeX.
+   - Each wrong choice comes from a real mistake, and its hint targets that mistake.
+   - Explanations are 3–5 steps.
+3. **New Advanced Math (420 new codes).**
+   - 62 are hand-written original items on skills the bank didn't have: projectiles, revenue, half-life, transformations, extraneous solutions, radicals and more. Their codes are EM-201…, NES-201… and NF-201….
+   - 358 are generated items with new numbers, codes 301 and up.
 
-### 3. Hints
-- **Advanced Math:** only **85 distinct hint texts across 1,800 hints**.
-  - 431 hints read "substitute x = 2 into your chosen option", even when the answer was a plain number.
-  - 169 questions showed the *same* hint on every wrong choice.
-- **Algebra:** 216 hints were clearly about a different kind of problem. For example, a trains problem had the hint "keep the x- and y-values in the correct order". Many others were generic sign or parentheses reminders that didn't match the error.
+## Verification of the final file
+- **Answer checks:** 874 generated items were checked independently with SymPy, with 0 errors. The remaining interpretation-style items and all hand-written items were checked by hand.
+- **Structure checks**, each with 0 problems:
+  - duplicate prompts or codes
+  - hint on the correct choice
+  - wrong choice missing a hint
+  - unbalanced `$`
+  - English text inside math
+- **Import check:** the file parses with papaparse, the parser the app uses: 1,535 rows, 0 errors.
 
-### 4. Formatting and rendering
-- **Unescaped `$` used for money** broke KaTeX in LF-070, LF-099, LEITV-059, LEITV-062, SOTLE-090, LI-038 and LI-087. For example, "$170 after 2 months and $145" rendered as math.
-- **LI-026 and LI-090** had broken LaTeX in their explanations: "Add $6: $1x ≤ 5".
-- **527 Advanced Math questions (over 2,000 choices) had plain-text math**, such as `x^2 + 2x`, `(x - 1)(x + 6)` and `215(1.50)^3`, so carets showed literally.
-- **Inconsistent layout:** LEIOV-104 put its context inside the prompt while its sibling items used the passage field.
-
-### 5. Difficulty labels
-- Examples of "hard" items that are really medium:
-  - LEIOV-088/089: if 4x − 8 = 16, find 8x − 16.
-  - LI-075/077: for which c is 6x+5 < 6x+c always true?
-  - LF-074/075: simple inverse functions.
-  - SOTLE-091/092: substitute one point.
-- **Advanced Math "easy" was overused** (255 items), mostly one-step drills.
-
-### 6. Distractors
-- LI-067 to LI-070 had the choice "It depends on the values of $a$ and $b$ only". The question has no a or b.
-- LI-076 printed `3x + 0`.
-
-### 7. Explanations
-- Advanced Math explanations were often 1–2 sentences, for example "Substitute 3 for x: f(3)=…=30".
-
-## What I changed
-
-1. **Removed 564 near-duplicates** (see `deleted_codes.txt`).
-   - Algebra: removed 152, keeping at most about 2 items per template per difficulty.
-   - Advanced Math: removed 412 template clones.
-2. **Rebuilt 173 Advanced Math questions** on their original codes, across 40 skill families.
-   - Numbers are chosen so that no two kept items are clones.
-   - Choices are proper LaTeX, and numeric choices are sorted in ascending order, as on the SAT.
-   - Each distractor comes from a named mistake, and its hint targets that mistake. For example, "Expand this choice: it equals x² − 7x + 10, not x² + 7x + 10…".
-   - Explanations are 3–5 step sentences, which suits the app's step-by-step splitter.
-3. **Kept and repaired 15 good original items** (EM-145–160): new hints, and a fixed duplicate choice in EM-155.
-4. **Added 62 new original Advanced Math questions** (EM-201–218, NES-201–220, NF-201–224). They cover skills the bank was missing:
-   - projectile and revenue models, maximum area
-   - percent decay and growth-factor interpretation, half-life
-   - transformations of graphs, axis of symmetry
-   - discriminant and number of solutions, extraneous solutions
-   - equations in quadratic form, radicals, rational exponents, GCF factoring, polynomial identities
-5. **Rewrote all 1,089 Algebra hints**, so each one targets its specific wrong answer, in one of two ways:
-   - It names the error, such as "This is the value of 9x. One more step is needed."
-   - Or it gives a concrete computed check, such as "with x = −38/9, the left side is −40 but the right side is −56". For systems, it names the equation the pair fails.
-6. **Fixed the rendering bugs**: currency, broken LaTeX, the LEIOV-104 layout, and the nonsense distractors.
-7. **Relabelled 23 difficulty levels** in kept questions (listed in `changelog.csv`).
-8. **Set every kept question to `isPublished = true`.**
-
-## Checks run on the final file
-
-| Check | Result |
-|---|---|
-| Independent SymPy check of every generated item (key is the only correct choice) | 160/160 pass; the other 13 are interpretation items, checked by hand |
-| Single-equation solver over the whole bank | All mismatches are "sum of solutions" or "how many solutions" items, verified separately |
-| Unbalanced `$` or braces, English text inside math | 0 (only the formula `I = Prt`) |
-| Duplicate choices, hint on the correct choice, missing hints on wrong choices | 0 / 0 / 0 |
-| Exact duplicate prompts or codes | 0 / 0 |
-| Largest group with the same template and difficulty | 5 (it was 24) |
-| Distinct hint texts | 1,518 of 1,839 (it was 307 of 3,345) |
-| Parse with papaparse, which the app uses | 613 rows, 0 errors |
-
-## Recommendations
-
-- **Delete before you import.** Importing alone leaves the 564 removed codes live.
-- **The bank has no Reading & Writing questions yet**, and no Math questions for Problem-Solving & Data Analysis or Geometry & Trigonometry. The SAT's math section is roughly 35% Algebra, 35% Advanced Math, 15% PSDA and 15% Geometry/Trig.
-- **The bank has no student-produced-response (grid-in) items.** The schema is multiple-choice only, but about 25% of SAT math questions are grid-ins.
-- **`tools/gen/spec.py` can make more questions.** Add parameter sets to the generator families and you get more verified, non-clone items.
+## Still missing from the bank
+- Reading & Writing questions.
+- Problem-Solving & Data Analysis and Geometry/Trigonometry math questions.
+- Grid-in (student-produced response) questions.
