@@ -18,6 +18,8 @@ import {
   type WatermarkedImageResult,
 } from '../lib/watermarkImage.ts';
 import { WatermarkedGradeImage } from './WatermarkedGradeImage.tsx';
+import { ScoreImageRedactor, type RedactionBox } from './ScoreImageRedactor.tsx';
+import { checkPublicStudentName } from '../lib/publicStudentName.ts';
 
 interface AdminStudentGradesPanelProps {
   onChanged?: () => void;
@@ -62,10 +64,12 @@ export function AdminStudentGradesPanel({
   const [examSession, setExamSession] = useState('');
   const [caption, setCaption] = useState('');
   const [watermarkStampText, setWatermarkStampText] = useState(
-    'SatlyPrep · Verified Student Result'
+    'SatlyPrep · Student Result'
   );
   const [sortOrder, setSortOrder] = useState('0');
   const [isPublished, setIsPublished] = useState(true);
+  const [redactions, setRedactions] = useState<RedactionBox[]>([]);
+  const [privacyConfirmed, setPrivacyConfirmed] = useState(false);
 
   // Edit modal state
   const [editingItem, setEditingItem] = useState<StudentGradeItem | null>(null);
@@ -132,6 +136,7 @@ export function AdminStudentGradesPanel({
       primaryText: watermarkStampText,
       studentLabel: studentName,
       examSession,
+      redactions,
     })
       .then((result) => {
         if (!cancelled) {
@@ -151,12 +156,14 @@ export function AdminStudentGradesPanel({
     return () => {
       cancelled = true;
     };
-  }, [selectedFile, watermarkStampText, studentName, examSession, reportError]);
+  }, [selectedFile, watermarkStampText, studentName, examSession, reportError, redactions]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] || null;
     if (!file) return;
     setSelectedFile(file);
+    setRedactions([]);
+    setPrivacyConfirmed(false);
     setLocalError(null);
   };
 
@@ -169,9 +176,11 @@ export function AdminStudentGradesPanel({
     setMathScore('');
     setExamSession('');
     setCaption('');
-    setWatermarkStampText('SatlyPrep · Verified Student Result');
+    setWatermarkStampText('SatlyPrep · Student Result');
     setSortOrder('0');
     setIsPublished(true);
+    setRedactions([]);
+    setPrivacyConfirmed(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -182,6 +191,17 @@ export function AdminStudentGradesPanel({
 
     if (!watermarked) {
       reportError('Please choose a student grade screenshot image first.');
+      return;
+    }
+    if (!privacyConfirmed) {
+      reportError(
+        'Confirm that the image hides the student’s full name, registration number and other personal data.'
+      );
+      return;
+    }
+    const nameCheck = checkPublicStudentName(studentName);
+    if (nameCheck) {
+      reportError(nameCheck);
       return;
     }
 
@@ -200,17 +220,18 @@ export function AdminStudentGradesPanel({
       await apiFetch<{ grade: StudentGradeItem }>('/api/admin/student-grades', {
         method: 'POST',
         body: JSON.stringify({
-          studentName: studentName.trim() || 'Verified Student',
+          studentName: studentName.trim() || 'SatlyPrep Student',
           scoreText: scoreText.trim(),
           rwScore: parsedRw,
           mathScore: parsedMath,
           examSession: examSession.trim(),
           caption: caption.trim(),
           watermarkStampText:
-            watermarkStampText.trim() || 'SatlyPrep · Verified Student Result',
+            watermarkStampText.trim() || 'SatlyPrep · Student Result',
           sortOrder: Number.isFinite(Number(sortOrder)) ? Math.trunc(Number(sortOrder)) : 0,
           isPublished,
           imageDataUrl: watermarked.dataUrl,
+          privacyConfirmed: true,
         }),
       });
 
@@ -222,6 +243,28 @@ export function AdminStudentGradesPanel({
       reportError(err instanceof Error ? err.message : 'Failed to upload student grade image.');
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleToggleVerified = async (item: StudentGradeItem) => {
+    const next = !item.isVerifiedPlatformStudent;
+    if (
+      next &&
+      !window.confirm(
+        `Confirm that ${item.studentName} is a SatlyPrep student who prepared on the platform before this test (${item.examSession || 'this SAT'})?`
+      )
+    ) {
+      return;
+    }
+    try {
+      await apiFetch(`/api/admin/student-grades/${item.id}/verification`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isVerifiedPlatformStudent: next }),
+      });
+      await loadAdminGrades();
+      onChanged?.();
+    } catch (err) {
+      reportError(err instanceof Error ? err.message : 'Failed to update verification.');
     }
   };
 
@@ -245,7 +288,7 @@ export function AdminStudentGradesPanel({
     if (!file) return;
     try {
       const processed = await applyMultipleWatermarksToFile(file, {
-        primaryText: editWatermarkText || 'SatlyPrep · Verified Student Result',
+        primaryText: editWatermarkText || 'SatlyPrep · Student Result',
         studentLabel: editStudentName,
         examSession: editExamSession,
       });
@@ -269,25 +312,41 @@ export function AdminStudentGradesPanel({
       return;
     }
 
+    const editNameError = checkPublicStudentName(editStudentName);
+    if (editNameError) {
+      reportError(editNameError);
+      return;
+    }
+    if (
+      editReplacementImage &&
+      !window.confirm(
+        'Before uploading: does the replacement image hide the student’s full name, registration/ID number, date of birth, school and photo?'
+      )
+    ) {
+      return;
+    }
+
     setSavingEdit(true);
     setLocalError(null);
     try {
       await apiFetch(`/api/admin/student-grades/${editingItem.id}`, {
         method: 'PATCH',
         body: JSON.stringify({
-          studentName: editStudentName.trim() || 'Verified Student',
+          studentName: editStudentName.trim() || 'SatlyPrep Student',
           scoreText: editScoreText.trim(),
           rwScore: parsedRw,
           mathScore: parsedMath,
           examSession: editExamSession.trim(),
           caption: editCaption.trim(),
           watermarkStampText:
-            editWatermarkText.trim() || 'SatlyPrep · Verified Student Result',
+            editWatermarkText.trim() || 'SatlyPrep · Student Result',
           sortOrder: Number.isFinite(Number(editSortOrder))
             ? Math.trunc(Number(editSortOrder))
             : 0,
           isPublished: editPublished,
-          ...(editReplacementImage ? { imageDataUrl: editReplacementImage.dataUrl } : {}),
+          ...(editReplacementImage
+            ? { imageDataUrl: editReplacementImage.dataUrl, privacyConfirmed: true }
+            : {}),
         }),
       });
       setEditingItem(null);
@@ -313,7 +372,7 @@ export function AdminStudentGradesPanel({
       reportNotice(
         item.isPublished
           ? `Moved "${item.studentName}" to draft.`
-          : `Published "${item.studentName}" to Our Students' Grades.`
+          : `Published "${item.studentName}" to Student Results.`
       );
     } catch (err) {
       reportError(err instanceof Error ? err.message : 'Failed to update publish status.');
@@ -430,6 +489,8 @@ export function AdminStudentGradesPanel({
                     />
                   ) : null}
                 </div>
+
+                <ScoreImageRedactor file={selectedFile} boxes={redactions} onChange={setRedactions} />
 
                 <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <span className="truncate">
@@ -586,12 +647,25 @@ export function AdminStudentGradesPanel({
                   onChange={(e) => setIsPublished(e.target.checked)}
                   className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                 />
-                <span>Publish immediately to Our Students&apos; Grades</span>
+                <span>Publish immediately to Student Results</span>
+              </label>
+
+              <label className="basis-full inline-flex items-start gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={privacyConfirmed}
+                  onChange={(e) => setPrivacyConfirmed(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+                <span>
+                  I checked the preview: the student’s full name, registration/ID number, date of birth,
+                  school and photo are hidden, and the student agreed to share this result.
+                </span>
               </label>
 
               <button
                 type="submit"
-                disabled={uploading || processingImage || !watermarked}
+                disabled={uploading || processingImage || !watermarked || !privacyConfirmed}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
               >
                 {uploading ? (
@@ -666,6 +740,7 @@ export function AdminStudentGradesPanel({
                         item.rwScore ? `${item.rwScore} RW` : null,
                         item.mathScore ? `${item.mathScore} Math` : null,
                         item.isPublished ? 'Published' : 'Draft',
+                        item.isVerifiedPlatformStudent ? 'Verified SatlyPrep student' : 'Not verified',
                         `Order ${item.sortOrder}`,
                       ]
                         .filter(Boolean)
@@ -697,6 +772,20 @@ export function AdminStudentGradesPanel({
                       )}
                     </button>
                     <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleVerified(item)}
+                        aria-pressed={Boolean(item.isVerifiedPlatformStudent)}
+                        title="Confirm this result belongs to a SatlyPrep student who prepared on the platform"
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium ${
+                          item.isVerifiedPlatformStudent
+                            ? 'border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        <ShieldCheck className="h-3 w-3" />
+                        <span>{item.isVerifiedPlatformStudent ? 'Verified' : 'Verify'}</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => openEditModal(item)}
@@ -916,7 +1005,7 @@ export function AdminStudentGradesPanel({
               Delete Student Grade Image?
             </h3>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              This will permanently remove <span className="font-semibold">{deleteTarget.studentName}</span> from Our Students&apos; Grades.
+              This will permanently remove <span className="font-semibold">{deleteTarget.studentName}</span> from Student Results.
             </p>
             <div className="flex justify-end gap-2">
               <button

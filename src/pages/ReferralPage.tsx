@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { pluralize } from '../lib/pluralize.ts';
 import {
   Check,
   Clock,
@@ -229,7 +230,7 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
       await Promise.all([loadReferrals(), refreshAccount()]);
       if (res.status === 'credited') {
         setFeedback(
-          `Invite code applied! ${res.referrerDisplayName} earned +${res.rewardDaysGranted} days of SatlyPrep Pro.`
+          `Invite code applied! ${res.referrerDisplayName} earned +${pluralize(res.rewardDaysGranted, 'day')} of SatlyPrep Pro.`
         );
       } else {
         const remaining = Math.max(0, res.requiredQuestions - res.questionsSolved);
@@ -373,7 +374,7 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
             <Gift className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
           </div>
           <div className="text-2xl font-display font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-2">
-            {loading && !data ? '—' : `+${data?.totalDaysEarned ?? 0} days`}
+            {loading && !data ? '—' : `+${pluralize(data?.totalDaysEarned ?? 0, 'day')}`}
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
             +{rewardDaysPerSignup} days after {requiredQuestions} solved Qs

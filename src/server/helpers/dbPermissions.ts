@@ -721,6 +721,9 @@ export async function hasPremiumEntitlement(
   adminGateVerified?: boolean
 ): Promise<boolean> {
   if (isAdminUser(adminUser, twoFactorVerified, adminGateVerified)) return true;
+  // Unlimited *study* access for every admin account, even before the admin gate is unlocked.
+  // (Admin powers such as drafts and answer keys still require isAdminUser().)
+  if (adminUser?.role === 'admin') return true;
   return isUserPremium(userId);
 }
 

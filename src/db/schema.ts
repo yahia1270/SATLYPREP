@@ -778,6 +778,19 @@ export const studentGradeImages = pgTable(
   ]
 );
 
+/**
+ * Admin confirmation that a published score belongs to a SatlyPrep student who prepared on the
+ * platform. Separate table so existing student_grade_images queries keep working pre-migration.
+ */
+export const studentGradeVerifications = pgTable('student_grade_verifications', {
+  gradeImageId: integer('grade_image_id')
+    .primaryKey()
+    .references(() => studentGradeImages.id, { onDelete: 'cascade' }),
+  isVerifiedPlatformStudent: boolean('is_verified_platform_student').notNull().default(false),
+  confirmedByEmail: text('confirmed_by_email'),
+  confirmedAt: timestamp('confirmed_at'),
+});
+
 export const newsAnnouncements = pgTable(
   'news_announcements',
   {

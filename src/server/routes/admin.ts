@@ -1851,7 +1851,7 @@ router.get('/rush-settings', async (_req: AuthRequest, res) => {
     res.json({ settings });
   } catch (error) {
     console.error('Error loading rush settings:', error);
-    res.status(500).json({ error: 'Failed to load Rush settings.' });
+    res.status(500).json({ error: 'Failed to load FLASH settings.' });
   }
 });
 

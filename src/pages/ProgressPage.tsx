@@ -252,7 +252,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
             {a?.studyStreak ?? 0}d
           </div>
           <div className="text-[11px] text-slate-400 tabular-nums mt-0.5">
-            {a?.rushSessionsCompleted ?? 0} Rush · {a?.fullTestsCompleted ?? 0} Tests
+            {a?.rushSessionsCompleted ?? 0} FLASH · {a?.fullTestsCompleted ?? 0} Tests
           </div>
         </div>
       </div>
@@ -318,7 +318,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
             <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
               Accuracy by SAT Domain
             </h2>
-            <span className="text-xs text-slate-400">Official Digital SAT domains</span>
+            <span className="text-xs text-slate-400">Digital SAT content domains</span>
           </div>
 
           {domainChartData.some((d) => d.attempts > 0) ? (

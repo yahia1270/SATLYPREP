@@ -107,6 +107,7 @@ function DailySubjectMiniCard({
       </div>
 
       <div className="space-y-2.5 pt-2 border-t border-slate-200/80 dark:border-slate-800">
+        {item.stats.attemptCount > 0 && (
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
             <div className="flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
@@ -128,12 +129,13 @@ function DailySubjectMiniCard({
             </div>
           </div>
         </div>
+        )}
 
         <div className="flex items-center justify-between gap-2 text-[11px]">
           <span className="text-slate-500 dark:text-slate-400 tabular-nums">
             {item.stats.attemptCount > 0
               ? `${item.stats.studentCount} ${item.stats.studentCount === 1 ? 'student' : 'students'} (${item.stats.attemptCount} tries)`
-              : 'No student attempts yet'}
+              : 'Be the first to solve this one'}
           </span>
 
           {signedIn && item.userStatus.solvedToday ? (
@@ -295,7 +297,9 @@ export function DailyChallengePopup() {
                     : 'Kick off today with 2 quick Question Bank picks'}
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                  Solve today’s random Reading &amp; Writing and Math questions and see how your pace and accuracy stack up against other students.
+                  {daily.rw.stats.attemptCount + daily.math.stats.attemptCount > 0
+                    ? 'Solve today’s random Reading & Writing and Math questions and see how your pace and accuracy stack up against other students.'
+                    : 'Solve today’s random Reading & Writing and Math questions — be one of the first students to try them.'}
                 </p>
               </div>
               <button
@@ -459,7 +463,7 @@ export function DailyQuestionsSection() {
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Two random Question Bank picks refreshed daily with real student average time and accuracy.
+              Two random Question Bank picks refreshed daily. Once students have solved them, you’ll see their average time and accuracy here.
             </p>
           </div>
 

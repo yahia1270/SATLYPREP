@@ -574,7 +574,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
               Practice All Topics
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
-              Open all available {subjectTitle} questions across all four official domains with mixed difficulties and detailed explanations.
+              Open all available {subjectTitle} questions across all four Digital SAT content domains with mixed difficulties and detailed explanations.
             </p>
           </div>
           <div className="mt-5">

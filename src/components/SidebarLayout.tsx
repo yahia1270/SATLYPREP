@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { navLinkClick } from '../lib/navLink.ts';
 import {
   Award,
   BarChart3,
@@ -75,7 +76,7 @@ export function SidebarLayout({
     { id: 'progress', label: 'My Progress', icon: BarChart3 },
     { id: 'saved', label: 'Saved Questions', icon: Bookmark },
     { id: 'planner', label: 'Study Planner', icon: Calendar },
-    { id: 'student-grades', label: "Our Students' Grades", icon: Award },
+    { id: 'student-grades', label: 'Student Results', icon: Award },
     { id: 'referral', label: 'Referral', icon: Gift },
     {
       id: 'settings',
@@ -95,9 +96,10 @@ export function SidebarLayout({
       <div className="shrink-0">
         {/* Brand Wordmark */}
         <div className="flex items-center justify-between px-2 mb-6 gap-2">
-          <button
-            onClick={() => handleNav('dashboard')}
-            className="flex items-center gap-2 text-left focus:outline-none min-w-0"
+          <a
+            href="#dashboard"
+            onClick={(e) => navLinkClick(e, () => handleNav('dashboard'))}
+            className="flex items-center gap-2 text-left min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
           >
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white font-display font-bold text-base">
               S
@@ -129,7 +131,7 @@ export function SidebarLayout({
                 </span>
               )}
             </div>
-          </button>
+          </a>
           <button
             onClick={() => setMobileOpen(false)}
             className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:bg-slate-800"
@@ -147,40 +149,43 @@ export function SidebarLayout({
               ? item.matchRoutes.includes(activeRoute)
               : activeRoute === item.id;
             return (
-              <button
+              <a
                 key={item.id}
-                onClick={() => handleNav(item.id)}
+                href={`#${item.id}`}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={(e) => navLinkClick(e, () => handleNav(item.id))}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                   isActive
                     ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/70'
-                }`}
+                } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
                 <span className="truncate">{item.label}</span>
-              </button>
+              </a>
             );
           })}
 
           {profile?.role === 'admin' && (
-            <button
-              onClick={() => handleNav('admin')}
+            <a
+              href="#admin"
+            onClick={(e) => navLinkClick(e, () => handleNav('admin'))}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 mt-2 ${
                 activeRoute === 'admin'
                   ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/70'
-              }`}
+              } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600`}
             >
               <ShieldCheck className="h-4 w-4 shrink-0" />
               <span className="truncate">Admin Dashboard</span>
-            </button>
+            </a>
           )}
         </nav>
       </div>
 
       {/* Bottom Controls: Theme, Subscription, Profile */}
       <div className="mt-auto shrink-0 space-y-3 pt-4 border-t border-slate-200 dark:border-slate-800">
-        {!isPremium && (
+        {!isPremium && profile?.role !== 'admin' && (
           <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 p-3">
             <div className="flex items-center justify-between text-xs font-semibold text-slate-900 dark:text-slate-100 mb-1">
               <span>{profile ? 'Free Plan' : 'SatlyPrep Freemium'}</span>
@@ -189,12 +194,13 @@ export function SidebarLayout({
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-2.5 leading-relaxed">
               Unlock unlimited Question Bank, FLASH drills, and all adaptive tests.
             </p>
-            <button
-              onClick={() => handleNav('settings')}
-              className="w-full py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+            <a
+              href="#settings"
+            onClick={(e) => navLinkClick(e, () => handleNav('settings'))}
+              className="inline-block w-full py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
             >
               Upgrade to Premium
-            </button>
+            </a>
           </div>
         )}
 
@@ -212,10 +218,10 @@ export function SidebarLayout({
         {loading ? (
           <div className="px-3 py-2 text-xs text-slate-400">Checking session...</div>
         ) : profile ? (
-          <button
-            type="button"
-            onClick={() => handleNav('settings')}
-            className="w-full text-left flex items-center gap-2.5 px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-colors"
+          <a
+            href="#settings"
+            onClick={(e) => navLinkClick(e, () => handleNav('settings'))}
+            className="w-full text-left flex items-center gap-2.5 px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
           >
             {profile.photoUrl ? (
               <img
@@ -235,15 +241,16 @@ export function SidebarLayout({
               </p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
                 {profile.memberNumber ? `#${profile.memberNumber} · ` : ''}
-                {isPremium
+                {profile.role === 'admin'
+                  ? 'Admin · Unlimited'
+                  : isPremium
                   ? subscription?.status === 'trialing'
                     ? '3-Day Trial'
                     : 'Premium'
-                  : 'Free'}{' '}
-                · {profile.role}
+                  : 'Free'}
               </p>
             </div>
-          </button>
+          </a>
         ) : (
           <button
             onClick={() => openAuthModal('signin')}

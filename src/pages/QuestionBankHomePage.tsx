@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { navLinkClick } from '../lib/navLink.ts';
 import {
   ArrowRight,
   BarChart3,
@@ -251,13 +252,14 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
               </div>
             </div>
 
-            <button
-              onClick={() => onNavigate('question-bank-rw')}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-purple-700 hover:bg-purple-50 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+            <a
+              href="#question-bank-rw"
+            onClick={(e) => navLinkClick(e, () => onNavigate('question-bank-rw'))}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-purple-700 hover:bg-purple-50 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
             >
               <span>Open</span>
               <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+            </a>
           </div>
 
           <div className="w-32 sm:w-40 h-28 rounded-xl overflow-hidden bg-white/15 border border-white/20 shrink-0">
@@ -291,13 +293,14 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
               </div>
             </div>
 
-            <button
-              onClick={() => onNavigate('question-bank-math')}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-blue-700 hover:bg-sky-50 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+            <a
+              href="#question-bank-math"
+            onClick={(e) => navLinkClick(e, () => onNavigate('question-bank-math'))}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-blue-700 hover:bg-sky-50 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
             >
               <span>Open</span>
               <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+            </a>
           </div>
 
           <div className="w-32 sm:w-40 h-28 rounded-xl overflow-hidden bg-white/15 border border-white/20 shrink-0">
@@ -320,13 +323,14 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
               Question Analytics
             </h2>
           </div>
-          <button
-            onClick={() => onNavigate('progress')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+          <a
+            href="#progress"
+            onClick={(e) => navLinkClick(e, () => onNavigate('progress'))}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
           >
             <span>View all analytics</span>
             <ArrowRight className="h-3.5 w-3.5" />
-          </button>
+          </a>
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800 overflow-hidden">
@@ -353,12 +357,13 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
                 {stats.savedQuestions}
               </div>
             </div>
-            <button
-              onClick={() => onNavigate('saved')}
-              className="relative z-10 px-3 py-1 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+            <a
+              href="#saved"
+            onClick={(e) => navLinkClick(e, () => onNavigate('saved'))}
+              className="inline-block relative z-10 px-3 py-1 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
             >
               View
-            </button>
+            </a>
             <Bookmark className="absolute -bottom-2 right-3 h-11 w-11 text-slate-100 dark:text-slate-800/80 pointer-events-none" />
           </div>
 
@@ -433,7 +438,7 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
         ) : (
           <div className="h-44 flex items-center justify-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 text-center px-6">
             {profile
-              ? 'Solve questions in the Question Bank, Rush, or Full-Length Tests to plot your activity trend.'
+              ? 'Solve questions in the Question Bank, FLASH, or Full-Length Tests to plot your activity trend.'
               : 'Sign in with Google to view your daily correct and incorrect question trend.'}
           </div>
         )}

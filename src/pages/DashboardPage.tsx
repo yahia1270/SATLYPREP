@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { pluralize } from '../lib/pluralize.ts';
+import { navLinkClick } from '../lib/navLink.ts';
 import { usePublishedExamCount } from '../hooks/usePublishedExamCount.ts';
 import {
   AlertTriangle,
@@ -156,7 +158,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                 ? `${profile.studyGoal} · Target Score: ${profile.targetScore}${
                     profile.previousScore ? ` (Last: ${profile.previousScore})` : ''
                   }`
-                : 'Practice with official-aligned Question Banks, timed FLASH drills, and adaptive Full-Length Tests.'}
+                : 'Practice with Question Banks organized by Digital SAT skill, timed FLASH drills, and adaptive full-length simulations modeled on the Digital SAT format.'}
             </p>
           </div>
 
@@ -175,14 +177,14 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">Study Streak</div>
                 <div className="flex items-center gap-1.5 text-lg font-display font-bold tabular-nums mt-0.5">
                   <Flame className="h-4 w-4 text-orange-500" />
-                  <span>{dashboardData?.analytics.studyStreak ?? 0} days</span>
+                  <span>{pluralize(dashboardData?.analytics.studyStreak ?? 0, 'day')}</span>
                 </div>
               </div>
               {isPremium ? (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('settings')}
-                  className="text-left rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/60 dark:bg-amber-950/30 px-4 py-3 hover:bg-amber-50 dark:hover:bg-amber-950/50 transition-colors"
+                <a
+                  href="#settings"
+            onClick={(e) => navLinkClick(e, () => onNavigate('settings'))}
+                  className="inline-block text-left rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/60 dark:bg-amber-950/30 px-4 py-3 hover:bg-amber-50 dark:hover:bg-amber-950/50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
                   <div className="flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-300 font-semibold">
                     <Crown className="h-3.5 w-3.5 text-amber-500" />
@@ -201,7 +203,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                         ).toLocaleDateString()}`
                       : 'Active'}
                   </div>
-                </button>
+                </a>
               ) : usage ? (
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-4 py-3">
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">Today’s Free Quota</div>
@@ -336,13 +338,13 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('settings')}
-            className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shrink-0"
+          <a
+            href="#settings"
+            onClick={(e) => navLinkClick(e, () => onNavigate('settings'))}
+            className="inline-block px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
           >
             Manage Billing
-          </button>
+          </a>
         </section>
       )}
 
@@ -354,13 +356,13 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
               Your previous recurring renewal could not be collected. Resubscribe anytime to restore unlimited access.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('subscribe')}
-            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shrink-0"
+          <a
+            href="#subscribe"
+            onClick={(e) => navLinkClick(e, () => onNavigate('subscribe'))}
+            className="inline-block px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
           >
             View Plans
-          </button>
+          </a>
         </section>
       )}
 
@@ -369,9 +371,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
 
       {/* Quick Actions */}
       <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <button
-          onClick={() => onNavigate('question-bank')}
-          className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-blue-400 dark:hover:border-blue-600 transition-colors group"
+        <a
+          href="#question-bank"
+            onClick={(e) => navLinkClick(e, () => onNavigate('question-bank'))}
+          className="inline-block text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-blue-400 dark:hover:border-blue-600 transition-colors group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
         >
           <div className="flex items-center justify-between mb-3">
             <BookOpen className="h-5 w-5 text-blue-600 dark:text-blue-400" />
@@ -383,11 +386,12 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             Practice Reading &amp; Writing and Math across all 29 Digital SAT skills.
           </p>
-        </button>
+        </a>
 
-        <button
-          onClick={() => onNavigate('rush')}
-          className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-amber-400 dark:hover:border-amber-500 transition-colors group"
+        <a
+          href="#rush"
+            onClick={(e) => navLinkClick(e, () => onNavigate('rush'))}
+          className="inline-block text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-amber-400 dark:hover:border-amber-500 transition-colors group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
         >
           <div className="flex items-center justify-between mb-3">
             <Zap className="h-5 w-5 text-amber-500" />
@@ -399,7 +403,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             Timed high-speed drills (15s–60s/question) to sharpen pacing and accuracy.
           </p>
-        </button>
+        </a>
 
         {publishedExamCount === 0 ? (
           <div
@@ -420,9 +424,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             </p>
           </div>
         ) : (
-        <button
-          onClick={() => onNavigate('tests')}
-          className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-purple-400 dark:hover:border-purple-500 transition-colors group"
+        <a
+          href="#tests"
+            onClick={(e) => navLinkClick(e, () => onNavigate('tests'))}
+          className="inline-block text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-purple-400 dark:hover:border-purple-500 transition-colors group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
         >
           <div className="flex items-center justify-between mb-3">
             <FileCheck2 className="h-5 w-5 text-purple-600 dark:text-purple-400" />
@@ -434,7 +439,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             Full 98-question, 134-minute adaptive simulation modeled on the Digital SAT format.
           </p>
-        </button>
+        </a>
         )}
       </section>
 
@@ -446,24 +451,26 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
               Question Bank Completion
             </h2>
-            <button
-              onClick={() => onNavigate('question-bank')}
-              className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+            <a
+              href="#question-bank"
+            onClick={(e) => navLinkClick(e, () => onNavigate('question-bank'))}
+              className="inline-block text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
             >
               Open Bank
-            </button>
+            </a>
           </div>
 
           <div className="space-y-4">
             {/* Reading & Writing */}
             <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40">
               <div className="flex items-center justify-between mb-2">
-                <button
-                  onClick={() => onNavigate('question-bank-rw')}
-                  className="text-sm font-semibold text-slate-900 dark:text-white hover:text-purple-600 dark:hover:text-purple-400"
+                <a
+                  href="#question-bank-rw"
+            onClick={(e) => navLinkClick(e, () => onNavigate('question-bank-rw'))}
+                  className="inline-block text-sm font-semibold text-slate-900 dark:text-white hover:text-purple-600 dark:hover:text-purple-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
                   Reading &amp; Writing
-                </button>
+                </a>
                 <span className="text-xs font-mono text-slate-600 dark:text-slate-300 tabular-nums">
                   {rw ? `${rw.uniqueSolved}/${rw.totalQuestions} (${rw.completionPct}%)` : '—'}
                 </span>
@@ -479,12 +486,13 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             {/* Math */}
             <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40">
               <div className="flex items-center justify-between mb-2">
-                <button
-                  onClick={() => onNavigate('question-bank-math')}
-                  className="text-sm font-semibold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400"
+                <a
+                  href="#question-bank-math"
+            onClick={(e) => navLinkClick(e, () => onNavigate('question-bank-math'))}
+                  className="inline-block text-sm font-semibold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
                   Math
-                </button>
+                </a>
                 <span className="text-xs font-mono text-slate-600 dark:text-slate-300 tabular-nums">
                   {math ? `${math.uniqueSolved}/${math.totalQuestions} (${math.completionPct}%)` : '—'}
                 </span>
@@ -505,17 +513,18 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
               Performance Snapshot
             </h2>
-            <button
-              onClick={() => onNavigate('progress')}
-              className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+            <a
+              href="#progress"
+            onClick={(e) => navLinkClick(e, () => onNavigate('progress'))}
+              className="inline-block text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
             >
               Detailed Progress
-            </button>
+            </a>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800">
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                <span>Total Attempts</span>
+                <span>Questions Answered</span>
                 <TrendingUp className="h-4 w-4 text-blue-500" />
               </div>
               <div className="text-2xl font-display font-bold tabular-nums mt-2">
@@ -595,12 +604,13 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                   </div>
                 ))}
                 {dashboardData.recommendations.recentIncorrectQuestions.length > 0 && (
-                  <button
-                    onClick={() => onNavigate('saved')}
-                    className="w-full mt-2 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  <a
+                    href="#saved"
+            onClick={(e) => navLinkClick(e, () => onNavigate('saved'))}
+                    className="inline-block w-full mt-2 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                   >
                     Review {dashboardData.recommendations.recentIncorrectQuestions.length} Recent Mistakes
-                  </button>
+                  </a>
                 )}
               </div>
             ) : (
@@ -608,12 +618,13 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                 <p className="text-sm text-slate-600 dark:text-slate-400">
                   Complete a few Question Bank or FLASH items to generate personalized weak-topic recommendations.
                 </p>
-                <button
-                  onClick={() => onNavigate('question-bank')}
-                  className="mt-3 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold"
+                <a
+                  href="#question-bank"
+            onClick={(e) => navLinkClick(e, () => onNavigate('question-bank'))}
+                  className="inline-block mt-3 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
                   Start Practicing
-                </button>
+                </a>
               </div>
             )}
           </section>

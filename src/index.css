@@ -51,3 +51,14 @@
   top: 0;
   z-index: 10;
 }
+
+/* Visible keyboard focus for every interactive element (mouse clicks don't show it). */
+a:focus-visible,
+button:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+[role='button']:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}

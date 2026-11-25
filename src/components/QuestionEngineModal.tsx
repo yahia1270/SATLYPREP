@@ -699,8 +699,9 @@ export function QuestionEngineModal({
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-white dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
       {/* Full-Screen Top Bar */}
-      <div className="flex items-center justify-between px-5 sm:px-8 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/80 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 sm:px-8 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/80 shrink-0">
+        {/* Left: exit + question counter + meta. Wraps under the tools instead of overlapping them. */}
+        <div className="flex items-center gap-3 min-w-0 flex-1 basis-[18rem]">
           <button
             onClick={() => {
               onSessionUpdated();
@@ -737,7 +738,7 @@ export function QuestionEngineModal({
               }`}
             />
           </button>
-          <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+          <span className="min-w-0 flex-1 text-xs text-slate-500 dark:text-slate-400 truncate">
             {currentQ.subjectName} · {currentQ.topicName} ·{' '}
             <span
               className={`capitalize font-semibold ${
@@ -772,7 +773,7 @@ export function QuestionEngineModal({
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-2 ml-auto max-w-full">
           <QuestionToolsBar
             highlightMode={highlightMode}
             onToggleHighlightMode={() => setHighlightMode((h) => !h)}

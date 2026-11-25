@@ -106,7 +106,10 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
     await ensureSeeded();
     const user = req.dbUser!;
     const effectiveSub = await getEffectiveSubscription(user.id);
-    const { isPremium: premium, inGracePeriod } = computeSubscriptionEntitlement(effectiveSub);
+    const entitlement = computeSubscriptionEntitlement(effectiveSub);
+    // Administrators always have unlimited access (same rule as hasPremiumEntitlement).
+    const premium = user.role === 'admin' || entitlement.isPremium;
+    const inGracePeriod = entitlement.inGracePeriod;
     const usage = await getUserDailyUsage(user.id);
     const paymobConfigured = isPaymobConfigured();
     const recurringConfigured = isPaymobRecurringConfigured();
@@ -496,7 +499,9 @@ router.get('/billing', requireAuth, billingActionLimiter, async (req: AuthReques
   try {
     const userId = req.dbUser!.id;
     const effectiveSub = await getEffectiveSubscription(userId);
-    const { isPremium: premium, inGracePeriod } = computeSubscriptionEntitlement(effectiveSub);
+    const entitlement = computeSubscriptionEntitlement(effectiveSub);
+    const premium = req.dbUser!.role === 'admin' || entitlement.isPremium;
+    const inGracePeriod = entitlement.inGracePeriod;
     const history = await db
       .select()
       .from(payments)
@@ -1032,7 +1037,8 @@ router.get('/news', optionalAuth, async (req: AuthRequest, res) => {
 
     if (currentUser) {
       const effectiveSub = await getEffectiveSubscription(currentUser.id);
-      isPremiumUser = computeSubscriptionEntitlement(effectiveSub).isPremium;
+      isPremiumUser =
+        currentUser.role === 'admin' || computeSubscriptionEntitlement(effectiveSub).isPremium;
       isNewUser =
         !isPremiumUser &&
         now.getTime() - new Date(currentUser.createdAt).getTime() <= NEW_USER_WINDOW_MS;

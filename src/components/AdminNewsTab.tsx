@@ -188,7 +188,7 @@ export function AdminNewsTab({
     setBadgeLabel('NEW');
     setCategory('update');
     setBody(
-      'We just published fresh official-style Reading & Writing and Math problems with full step-by-step explanations.'
+      'We just published fresh SAT-style Reading & Writing and Math problems with full step-by-step explanations.'
     );
     setPromoCode('');
     setCtaLabel('Open Question Bank');

@@ -277,7 +277,7 @@ export async function getOrCreateUser(params: {
           },
           {
             id: 'task-2',
-            title: 'Run a 10-question Math Rush session at 45s/question',
+            title: 'Run a 10-question Math FLASH session at 45s/question',
             subject: 'math',
             completed: false,
             dueDay: 'Wednesday',
