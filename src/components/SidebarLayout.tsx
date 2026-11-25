@@ -38,7 +38,9 @@ export type NavRoute =
   | 'settings'
   | 'subscribe'
   | 'payment-result'
-  | 'admin';
+  | 'admin'
+  | 'terms'
+  | 'privacy';
 
 interface SidebarLayoutProps {
   activeRoute: NavRoute;
@@ -368,6 +370,21 @@ export function SidebarLayout({
                 <span className="font-semibold text-slate-700 dark:text-slate-300">Legal Notice:</span>{' '}
                 SatlyPrep is a standalone, independent website and is not affiliated with, endorsed by, or connected to any other websites, the SAT®, or the College Board. SAT® is a registered trademark of the College Board.
               </p>
+              <div className="flex flex-wrap items-center gap-3 self-start sm:self-center shrink-0">
+              <a
+                href="#terms"
+                onClick={(e) => navLinkClick(e, () => onNavigate('terms'))}
+                className="font-semibold text-slate-700 dark:text-slate-200 hover:underline"
+              >
+                Terms
+              </a>
+              <a
+                href="#privacy"
+                onClick={(e) => navLinkClick(e, () => onNavigate('privacy'))}
+                className="font-semibold text-slate-700 dark:text-slate-200 hover:underline"
+              >
+                Privacy
+              </a>
               <button
                 type="button"
                 onClick={() => setLegalModalOpen(true)}
@@ -376,6 +393,7 @@ export function SidebarLayout({
                 <Scale className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
                 <span>Legal Info</span>
               </button>
+              </div>
             </div>
           </footer>
         )}

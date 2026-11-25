@@ -23,6 +23,11 @@ import {
   normalizeReferralCode,
 } from '../lib/referrals.ts';
 import type { SessionPolicyDTO } from '../lib/newsTypes.ts';
+import {
+  LEGAL_DOCUMENTS_VERSION,
+  PENDING_LEGAL_ACCEPT_KEY,
+  type LegalStatus,
+} from '../lib/legal.ts';
 
 export type AuthModalMode = 'signin' | 'signup' | 'reset';
 
@@ -165,6 +170,9 @@ interface AuthContextValue {
   signOut: () => Promise<void>;
   logoutAllDevices: () => Promise<void>;
   deleteAccount: () => Promise<void>;
+  /** Terms & Privacy acceptance status for the signed-in user (null when signed out). */
+  legalStatus: LegalStatus | null;
+  acceptLegal: () => Promise<void>;
   refreshAccount: () => Promise<void>;
   refreshPricing: () => Promise<void>;
   apiFetch: <T = unknown>(url: string, options?: RequestInit) => Promise<T>;
@@ -221,6 +229,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isPremium, setIsPremium] = useState(false);
   const [inGracePeriod, setInGracePeriod] = useState(false);
   const [usage, setUsage] = useState<DailyUsage | null>(null);
+  const [legalStatus, setLegalStatus] = useState<LegalStatus | null>(null);
   const [paymobConfigured, setPaymobConfigured] = useState(false);
   const [recurringConfigured, setRecurringConfigured] = useState(false);
   const [monthlyPriceEgp, setMonthlyPriceEgp] = useState<number>(DEFAULT_MONTHLY_PRICE_EGP);
@@ -289,6 +298,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
     setProfile(null);
+    setLegalStatus(null);
     setSecurityStatus(DEFAULT_SECURITY_STATUS);
     setSessionPolicy(DEFAULT_SESSION_POLICY);
     setSubscription(null);
@@ -511,6 +521,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isPremium: boolean;
         inGracePeriod?: boolean;
         usage: DailyUsage;
+        legal?: LegalStatus;
         billing: {
           paymobConfigured: boolean;
           recurringConfigured?: boolean;
@@ -552,6 +563,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsPremium(data.isPremium);
       setInGracePeriod(Boolean(data.inGracePeriod ?? data.subscription?.inGracePeriod));
       setUsage(data.usage);
+      setLegalStatus(data.legal ?? null);
+      // The visitor ticked "I agree" on the sign-up form before the account existed: record it.
+      if (data.legal?.needsAcceptance && typeof window !== 'undefined') {
+        let pending: string | null = null;
+        try {
+          pending = window.sessionStorage.getItem(PENDING_LEGAL_ACCEPT_KEY);
+        } catch {
+          pending = null;
+        }
+        if (pending === data.legal.requiredVersion) {
+          try {
+            const accepted = await apiFetch<{ legal: LegalStatus }>('/api/account/legal/accept', {
+              method: 'POST',
+              body: JSON.stringify({ version: pending, agreed: true }),
+            });
+            setLegalStatus(accepted.legal);
+          } catch {
+            // The acceptance popup will ask again.
+          }
+          try {
+            window.sessionStorage.removeItem(PENDING_LEGAL_ACCEPT_KEY);
+          } catch {
+            // ignore
+          }
+        }
+      }
       setPaymobConfigured(Boolean(data.billing?.paymobConfigured));
       setRecurringConfigured(Boolean(data.billing?.recurringConfigured));
       if (data.billing?.monthlyPriceEgp !== undefined) {
@@ -1058,6 +1095,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
   };
 
+  const acceptLegal = useCallback(async () => {
+    const res = await apiFetch<{ legal: LegalStatus }>('/api/account/legal/accept', {
+      method: 'POST',
+      body: JSON.stringify({ version: LEGAL_DOCUMENTS_VERSION, agreed: true }),
+    });
+    setLegalStatus(res.legal);
+  }, [apiFetch]);
+
   const deleteAccount = async () => {
     await apiFetch('/api/account/me', { method: 'DELETE' });
     if (auth.currentUser) {
@@ -1118,6 +1163,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signOut,
         logoutAllDevices,
         deleteAccount,
+        legalStatus,
+        acceptLegal,
         refreshAccount,
         refreshPricing,
         apiFetch,

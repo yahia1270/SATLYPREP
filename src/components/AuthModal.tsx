@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { LEGAL_DOCUMENTS_VERSION, PENDING_LEGAL_ACCEPT_KEY } from '../lib/legal.ts';
 import { EscapeToClose } from '../hooks/useEscapeToClose.ts';
 import {
   AlertCircle,
@@ -67,7 +68,25 @@ export function AuthModal() {
     setResetSent(false);
   };
 
+  // Sign-up requires agreeing to the Terms & Privacy Policy. The agreement is remembered for this
+  // tab and saved to the account as soon as it exists (see refreshAccount in AuthContext).
+  const [legalAgreed, setLegalAgreed] = useState(false);
+  const rememberLegalAgreement = () => {
+    try {
+      window.sessionStorage.setItem(PENDING_LEGAL_ACCEPT_KEY, LEGAL_DOCUMENTS_VERSION);
+    } catch {
+      // If storage is blocked, the acceptance popup will ask after sign-up.
+    }
+  };
+
   const handleGoogle = async () => {
+    if (mode === 'signup') {
+      if (!legalAgreed) {
+        setError('Please agree to the Terms & Conditions and Privacy Policy to create an account.');
+        return;
+      }
+      rememberLegalAgreement();
+    }
     setBusy(true);
     setError(null);
     try {
@@ -113,6 +132,11 @@ export function AuthModal() {
         setError('Passwords do not match.');
         return;
       }
+      if (!legalAgreed) {
+        setError('Please agree to the Terms & Conditions and Privacy Policy to create an account.');
+        return;
+      }
+      rememberLegalAgreement();
       setBusy(true);
       try {
         await emailSignUp({
@@ -223,12 +247,35 @@ export function AuthModal() {
           </div>
         )}
 
+        {mode === 'signup' && (
+          <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-3 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={legalAgreed}
+              onChange={(e) => setLegalAgreed(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300"
+              aria-describedby="signup-legal-note"
+            />
+            <span id="signup-legal-note">
+              I agree to the{' '}
+              <a href="/#terms" target="_blank" rel="noopener" className="font-semibold text-blue-600 dark:text-blue-400 underline">
+                Terms &amp; Conditions
+              </a>{' '}
+              and{' '}
+              <a href="/#privacy" target="_blank" rel="noopener" className="font-semibold text-blue-600 dark:text-blue-400 underline">
+                Privacy Policy
+              </a>
+              . I am 18 or older, or my parent or guardian has agreed to them for me.
+            </span>
+          </label>
+        )}
+
         {/* Google Trusted OAuth */}
         {mode !== 'reset' && (
           <>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || (mode === 'signup' && !legalAgreed)}
               onClick={handleGoogle}
               className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-100 transition-colors disabled:opacity-50"
             >
@@ -426,7 +473,7 @@ export function AuthModal() {
 
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || (mode === 'signup' && !legalAgreed)}
               className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors"
             >
               {busy

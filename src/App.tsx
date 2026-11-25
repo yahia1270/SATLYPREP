@@ -27,6 +27,8 @@ import { SubscribePage } from './pages/SubscribePage.tsx';
 import { PaymentResultPage } from './pages/PaymentResultPage.tsx';
 import { ReferralPage } from './pages/ReferralPage.tsx';
 import { OurStudentsGradesPage } from './pages/OurStudentsGradesPage.tsx';
+import { LegalDocumentPage } from './pages/LegalDocumentPage.tsx';
+import { LegalAcceptanceModal } from './components/LegalAcceptanceModal.tsx';
 import { AdminDashboardPage } from './pages/AdminDashboardPage.tsx';
 import { UpgradePromptModal } from './components/UpgradePromptModal.tsx';
 import { DailyChallengePopup } from './components/DailyQuestions.tsx';
@@ -51,6 +53,8 @@ const VALID_ROUTES: NavRoute[] = [
   'subscribe',
   'payment-result',
   'admin',
+  'terms',
+  'privacy',
 ];
 
 function parsePaymentResultIdFromLocation(): number | null {
@@ -94,6 +98,7 @@ function SatlyShell() {
     dismissSessionTimedOutNotice,
     openAuthModal,
     signOut,
+    legalStatus,
   } = useAuth();
   const [extendingSession, setExtendingSession] = useState(false);
   const [activeRoute, setActiveRoute] = useState<NavRoute>(getInitialRoute);
@@ -246,6 +251,10 @@ function SatlyShell() {
         return <StudyPlannerPage />;
       case 'student-grades':
         return <OurStudentsGradesPage />;
+      case 'terms':
+        return <LegalDocumentPage doc="terms" onNavigate={navigate} />;
+      case 'privacy':
+        return <LegalDocumentPage doc="privacy" onNavigate={navigate} />;
       case 'referral':
         return <ReferralPage onNavigate={navigate} />;
       case 'settings':
@@ -377,7 +386,13 @@ function SatlyShell() {
       </SidebarLayout>
       <AuthModal />
       <UpgradePromptModal onNavigate={navigate} />
-      {!needsEmailVerification && !needsAdminTwoFactor && !needsAdminGate && (
+      {!needsEmailVerification && activeRoute !== 'terms' && activeRoute !== 'privacy' && (
+        <LegalAcceptanceModal />
+      )}
+      {!needsEmailVerification &&
+        !needsAdminTwoFactor &&
+        !needsAdminGate &&
+        !legalStatus?.needsAcceptance && (
         <>
           <DailyChallengePopup />
           <StudentOnboardingModal />

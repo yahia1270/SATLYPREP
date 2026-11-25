@@ -791,6 +791,27 @@ export const studentGradeVerifications = pgTable('student_grade_verifications', 
   confirmedAt: timestamp('confirmed_at'),
 });
 
+/**
+ * Each time a user accepts the Terms & Conditions and Privacy Policy (by document version).
+ * Kept as its own table so a pending migration can't break reads of the users table.
+ */
+export const legalAcceptances = pgTable(
+  'legal_acceptances',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    documentVersion: text('document_version').notNull(),
+    acceptedAt: timestamp('accepted_at').defaultNow().notNull(),
+    ipAddress: text('ip_address').notNull().default(''),
+    userAgent: text('user_agent').notNull().default(''),
+  },
+  (table) => [
+    uniqueIndex('legal_acceptances_user_version_idx').on(table.userId, table.documentVersion),
+  ]
+);
+
 export const newsAnnouncements = pgTable(
   'news_announcements',
   {
