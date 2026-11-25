@@ -31,7 +31,7 @@ import {
 import { isUpgradeRequiredError, useAuth } from '../context/AuthContext.tsx';
 import { MathText } from '../components/MathText.tsx';
 import { StepByStepExplanation } from '../components/StepByStepExplanation.tsx';
-import { DesmosCalculatorPanel } from '../components/DesmosCalculatorPanel.tsx';
+import { GraphingCalculatorPanel } from '../components/GraphingCalculatorPanel.tsx';
 import { QuestionToolsBar } from '../components/QuestionToolsBar.tsx';
 import { QuestionNotesPanel } from '../components/QuestionNotesPanel.tsx';
 import {
@@ -789,7 +789,7 @@ export function RushPage({
                 }`}
               >
                 <Calculator className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Desmos</span>
+                <span className="hidden sm:inline">Calculator</span>
               </button>
             )}
 
@@ -884,7 +884,7 @@ export function RushPage({
 
         <div className="flex flex-col lg:flex-row gap-5 items-stretch">
           {q.subjectName === 'Math' && (
-            <DesmosCalculatorPanel
+            <GraphingCalculatorPanel
               isOpen={desmosOpen}
               onClose={() => setDesmosOpen(false)}
               className="w-full lg:w-[460px] xl:w-[500px] h-[420px] lg:h-[560px] shrink-0 rounded-2xl border border-slate-200 dark:border-slate-800"

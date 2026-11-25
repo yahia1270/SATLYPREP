@@ -12,7 +12,7 @@ import {
 import { isUpgradeRequiredError, useAuth } from '../context/AuthContext.tsx';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 import { EngineQuestion, QuestionEngineModal } from '../components/QuestionEngineModal.tsx';
-import { DesmosCalculatorPanel } from '../components/DesmosCalculatorPanel.tsx';
+import { GraphingCalculatorPanel } from '../components/GraphingCalculatorPanel.tsx';
 import { DailyGoalBar } from '../components/DailyGoalBar.tsx';
 
 interface TopicItem {
@@ -303,7 +303,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
               }`}
             >
               <Calculator className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              <span>Desmos Calculator</span>
+              <span>Graphing Calculator</span>
             </button>
           )}
           <div className="relative">
@@ -373,10 +373,10 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
 
       <DailyGoalBar />
 
-      {/* Main Content Split: Docked Left Desmos (Math) + Right Bank Filters & Topics */}
+      {/* Main Content Split: Docked Left Calculator (Math) + Right Bank Filters & Topics */}
       <div className="flex flex-col lg:flex-row gap-6 items-start">
         {subjectSlug === 'math' && !activeSession && (
-          <DesmosCalculatorPanel
+          <GraphingCalculatorPanel
             isOpen={desmosOpen}
             onClose={() => setDesmosOpen(false)}
             className="w-full lg:w-[440px] xl:w-[480px] h-[460px] lg:h-[calc(100vh-8rem)] shrink-0 lg:sticky lg:top-4 rounded-2xl border border-slate-200 dark:border-slate-800"

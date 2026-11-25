@@ -26,7 +26,7 @@ import { isUpgradeRequiredError, useAuth } from '../context/AuthContext.tsx';
 import { MathText } from './MathText.tsx';
 import { StepByStepExplanation } from './StepByStepExplanation.tsx';
 import { AdminQuestionEditModal, type EditableAdminQuestion } from './AdminQuestionEditModal.tsx';
-import { DesmosCalculatorPanel } from './DesmosCalculatorPanel.tsx';
+import { GraphingCalculatorPanel } from './GraphingCalculatorPanel.tsx';
 import { DailyGoalBar } from './DailyGoalBar.tsx';
 import { QuestionToolsBar } from './QuestionToolsBar.tsx';
 import { QuestionNotesPanel } from './QuestionNotesPanel.tsx';
@@ -789,7 +789,7 @@ export function QuestionEngineModal({
           {currentQ.subjectName === 'Math' && (
             <button
               onClick={() => setDesmosOpen((o) => !o)}
-              title="Open Desmos Graphing Calculator (C)"
+              title="Open graphing calculator (C)"
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
                 desmosOpen
                   ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-300'
@@ -870,10 +870,10 @@ export function QuestionEngineModal({
         </form>
       )}
 
-      {/* Split Workspace: Docked Left Desmos + Right Question Body */}
+      {/* Split Workspace: Docked Left Calculator + Right Question Body */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
         {currentQ.subjectName === 'Math' && (
-          <DesmosCalculatorPanel
+          <GraphingCalculatorPanel
             isOpen={desmosOpen}
             onClose={() => setDesmosOpen(false)}
             className="w-full lg:w-[46%] xl:w-[44%] h-[380px] lg:h-auto lg:self-stretch shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800"

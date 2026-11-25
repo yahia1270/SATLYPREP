@@ -51,7 +51,6 @@ async function startServer() {
   app.use('/api', (req, res, next) => {
     if (
       req.path === '/health' ||
-      req.path === '/desmos/calculator.js' ||
       req.path === '/webhooks/paymob' ||
       req.path === '/account/billing/paymob/callback'
     ) {
@@ -77,83 +76,6 @@ async function startServer() {
   app.use('/api/subscriptions', subscriptionsRoutes);
   app.use('/api/webhooks', webhooksRoutes);
   app.use('/api/student-grades', studentGradesRouter);
-
-  // Same-origin cached Desmos API proxy so third-party blockers/redirects don't break the calculator
-  let cachedDesmosJs: { body: Buffer; fetchedAt: number } | null = null;
-  let pendingDesmosFetch: Promise<Buffer> | null = null;
-
-  const DEFAULT_DESMOS_API_KEY = 'dcb31709b452b1cf9dc26972add0fda6';
-
-  const fetchDesmosBundle = async (): Promise<Buffer> => {
-    const envKey = (
-      process.env.VITE_DESMOS_API_KEY ||
-      process.env.DESMOS_API_KEY ||
-      ''
-    ).trim();
-    const isValidKeyFormat = /^[a-z0-9_-]{16,}$/i.test(envKey);
-    const candidateKeys = isValidKeyFormat && envKey !== DEFAULT_DESMOS_API_KEY
-      ? [envKey, DEFAULT_DESMOS_API_KEY]
-      : [DEFAULT_DESMOS_API_KEY];
-    const versions = ['v1.12', 'v1.11', 'v1.9'];
-    let lastError = 'Unable to fetch Desmos bundle';
-
-    for (const apiKey of candidateKeys) {
-      for (const version of versions) {
-        try {
-          const upstream = await fetch(
-            `https://www.desmos.com/api/${version}/calculator.js?apiKey=${encodeURIComponent(
-              apiKey
-            )}`,
-            {
-              redirect: 'follow',
-              headers: {
-                'User-Agent':
-                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-                Accept: '*/*',
-              },
-            }
-          );
-          if (!upstream.ok) {
-            lastError = `Desmos upstream HTTP ${upstream.status}`;
-            continue;
-          }
-          const arrBuf = await upstream.arrayBuffer();
-          const buf = Buffer.from(arrBuf);
-          if (buf.length > 100_000 && buf.includes('GraphingCalculator')) {
-            return buf;
-          }
-          lastError = 'Desmos upstream returned unexpected payload';
-        } catch (err) {
-          lastError = err instanceof Error ? err.message : 'Desmos upstream error';
-        }
-      }
-    }
-    throw new Error(lastError);
-  };
-
-  app.get('/api/desmos/calculator.js', async (_req, res) => {
-    try {
-      const now = Date.now();
-      const maxAgeMs = 6 * 60 * 60 * 1000;
-      if (!cachedDesmosJs || now - cachedDesmosJs.fetchedAt > maxAgeMs) {
-        if (!pendingDesmosFetch) {
-          pendingDesmosFetch = fetchDesmosBundle().finally(() => {
-            pendingDesmosFetch = null;
-          });
-        }
-        const body = await pendingDesmosFetch;
-        cachedDesmosJs = { body, fetchedAt: Date.now() };
-      }
-
-      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-      res.send(cachedDesmosJs.body);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Desmos proxy failed';
-      res.status(502).type('text/plain').send(`// ${msg}`);
-    }
-  });
 
   // JSON 404 for unmatched /api/* routes
   app.use('/api', (_req, res) => {

@@ -316,7 +316,6 @@ const PRIVACY: Section[] = [
           <li>Google (Firebase Authentication, cloud hosting and database);</li>
           <li>Paymob (payment processing);</li>
           <li>our email delivery provider (for account and service emails);</li>
-          <li>Desmos (the graphing calculator inside Math questions).</li>
         </ul>
         <p>
           We may also share data if the law requires it, or to protect our users or the platform.
