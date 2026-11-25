@@ -160,12 +160,12 @@ export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onS
       }
       ctx.stroke();
     };
-    drawGrid(xs / 5, ys / 5, '#f1f5f9');
-    drawGrid(xs, ys, '#e2e8f0');
+    drawGrid(xs / 5, ys / 5, '#ececec');
+    drawGrid(xs, ys, '#c9c9c9');
 
     // axes
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#1a1a1a';
+    ctx.lineWidth = 1.25;
     ctx.beginPath();
     const ax = X(0);
     const ay = Y(0);
@@ -180,8 +180,16 @@ export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onS
     ctx.stroke();
 
     // axis numbers
-    ctx.fillStyle = '#475569';
-    ctx.font = '11px ui-sans-serif, system-ui, sans-serif';
+    ctx.font = '12px "DM Sans", ui-sans-serif, system-ui, sans-serif';
+    ctx.lineJoin = 'round';
+    /** Text with a white halo so it stays readable over grid lines and curves. */
+    const haloText = (t: string, x: number, y: number) => {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3;
+      ctx.strokeText(t, x, y);
+      ctx.fillStyle = '#222222';
+      ctx.fillText(t, x, y);
+    };
     const labelY = Math.min(h - 4, Math.max(12, ay + 13));
     ctx.textAlign = 'center';
     for (let gx = Math.ceil(view.xmin / xs) * xs; gx <= view.xmax; gx += xs) {
@@ -190,10 +198,7 @@ export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onS
       const tx = X(gx);
       const tw = ctx.measureText(t).width;
       if (tx - tw / 2 < 2 || tx + tw / 2 > w - 2) continue; // would be cut off at the edge
-      ctx.fillStyle = '#ffffffcc';
-      ctx.fillRect(tx - tw / 2 - 1, labelY - 10, tw + 2, 12);
-      ctx.fillStyle = '#475569';
-      ctx.fillText(t, tx, labelY);
+      haloText(t, tx, labelY);
     }
     ctx.textAlign = 'right';
     const labelX = Math.min(w - 4, Math.max(28, ax - 4));
@@ -202,15 +207,11 @@ export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onS
       const t = formatNumber(Number(gy.toPrecision(10)), 6);
       const ty = Y(gy) + 4;
       if (ty - 10 < 2 || ty > h - 2) continue;
-      const tw = ctx.measureText(t).width;
-      ctx.fillStyle = '#ffffffcc';
-      ctx.fillRect(labelX - tw - 1, ty - 10, tw + 2, 12);
-      ctx.fillStyle = '#475569';
-      ctx.fillText(t, labelX, ty);
+      haloText(t, labelX, ty);
     }
     if (ax >= 0 && ax <= w && ay >= 0 && ay <= h) {
       ctx.textAlign = 'right';
-      ctx.fillText('0', ax - 4, ay + 13);
+      haloText('0', ax - 4, ay + 13);
     }
 
     const visible = items.filter((it) => !it.hidden);
@@ -251,7 +252,7 @@ export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onS
       }
       // contour H = 0 (marching squares)
       ctx.strokeStyle = it.color;
-      ctx.lineWidth = selectedId === it.id ? 3 : 2.25;
+      ctx.lineWidth = selectedId === it.id ? 3.25 : 2.5;
       ctx.setLineDash(it.strict ? [7, 5] : []);
       ctx.beginPath();
       for (let j = 0; j < rows - 1; j++) {
@@ -381,7 +382,7 @@ export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onS
     };
 
     for (const it of visible) {
-      const width = selectedId === it.id ? 3 : 2.25;
+      const width = selectedId === it.id ? 3.25 : 2.5;
       if ((it.kind === 'explicit-y' || it.kind === 'funcdef') && it.fx) plotFx(it.fx, it.color, width);
       if (it.kind === 'ineq-y' && it.fx) plotFx(it.fx, it.color, width, it.strict, it.shade);
       if (it.kind === 'explicit-x' && it.fy) plotFy(it.fy, it.color, width);
@@ -397,13 +398,13 @@ export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onS
       ctx.arc(px, py, 4.5, 0, Math.PI * 2);
       ctx.fill();
       if (label) {
-        ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
+        ctx.font = '13px "DM Sans", ui-sans-serif, system-ui, sans-serif';
         ctx.textAlign = 'left';
-        const tw = ctx.measureText(label).width;
-        ctx.fillStyle = '#ffffffe6';
-        ctx.fillRect(px + 7, py - 19, tw + 6, 16);
-        ctx.fillStyle = '#0f172a';
-        ctx.fillText(label, px + 10, py - 7);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 4;
+        ctx.strokeText(label, px + 9, py - 8);
+        ctx.fillStyle = '#333333';
+        ctx.fillText(label, px + 9, py - 8);
       }
     };
     for (const it of visible) {
@@ -418,8 +419,8 @@ export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onS
       const [px, py] = [X(k.x), Y(k.y)];
       if (px < -10 || px > w + 10 || py < -10 || py > h + 10) continue;
       ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#8a8a8a';
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.arc(px, py, 5, 0, Math.PI * 2);
       ctx.fill();
