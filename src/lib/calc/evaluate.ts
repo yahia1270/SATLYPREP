@@ -11,6 +11,8 @@ export interface UserFunction {
 export interface EvalEnv {
   angleMode: 'rad' | 'deg';
   functions: Record<string, UserFunction>;
+  /** Table columns (x_1, y_1, …) usable inside statistics functions: mean(y_1). */
+  lists?: Record<string, number[]>;
 }
 
 const MAX_CALL_DEPTH = 64;
@@ -76,6 +78,10 @@ export function compile(node: Node, env: EvalEnv, active: ReadonlySet<string> = 
 
   const compileMany = (args: Node[]): Array<(s: Scope) => number[]> =>
     args.map((a) => {
+      if (a.type === 'var' && env.lists && a.name in env.lists) {
+        const values = env.lists[a.name];
+        return () => values;
+      }
       if (a.type === 'list') {
         const items = a.items.map((i) => compile(i, env, active));
         return (s: Scope) => items.map((f) => f(s));

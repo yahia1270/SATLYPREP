@@ -162,77 +162,314 @@ export function solveEquation(h: Fn1): number[] {
 // Regression
 // ---------------------------------------------------------------------------
 
-export type RegressionKind = 'linear' | 'quadratic' | 'exponential';
+export type RegressionKind =
+  | 'linear'
+  | 'quadratic'
+  | 'cubic'
+  | 'quartic'
+  | 'exponential'
+  | 'logarithmic'
+  | 'power'
+  | 'logistic'
+  | 'sinusoidal';
+
+export const REGRESSION_LABELS: Record<RegressionKind, string> = {
+  linear: 'Linear Regression',
+  quadratic: 'Quadratic Regression',
+  cubic: 'Cubic Regression',
+  quartic: 'Quartic Regression',
+  exponential: 'Exponential Regression',
+  logarithmic: 'Logarithmic Regression',
+  power: 'Power Regression',
+  logistic: 'Logistic Regression',
+  sinusoidal: 'Sinusoidal Regression',
+};
 
 export interface RegressionResult {
   kind: RegressionKind;
   params: Record<string, number>;
   r2: number;
+  /** Correlation coefficient (linear regression only). */
+  r?: number;
   predict: Fn1;
+  /** Plain text "y = 2x + 1" and LaTeX version. */
   equation: string;
+  latex: string;
+  residuals: number[];
 }
 
 function rSquared(xs: number[], ys: number[], predict: Fn1): number {
   const mu = ys.reduce((a, b) => a + b, 0) / ys.length;
   const ssTot = ys.reduce((a, y) => a + (y - mu) ** 2, 0);
   const ssRes = ys.reduce((a, y, i) => a + (y - predict(xs[i])) ** 2, 0);
-  return ssTot === 0 ? 1 : 1 - ssRes / ssTot;
+  return ssTot === 0 ? (ssRes < 1e-20 ? 1 : 0) : 1 - ssRes / ssTot;
 }
 
-function solve3(m: number[][], v: number[]): number[] | null {
-  // Gaussian elimination for 3x3
-  const a = m.map((row, i) => [...row, v[i]]);
-  for (let c = 0; c < 3; c++) {
+/** Solves A·x = b (square) by Gaussian elimination with partial pivoting; null if singular. */
+function solveLinear(A: number[][], b: number[]): number[] | null {
+  const n = b.length;
+  const m = A.map((row, i) => [...row, b[i]]);
+  for (let c = 0; c < n; c++) {
     let p = c;
-    for (let r = c + 1; r < 3; r++) if (Math.abs(a[r][c]) > Math.abs(a[p][c])) p = r;
-    if (Math.abs(a[p][c]) < 1e-12) return null;
-    [a[c], a[p]] = [a[p], a[c]];
-    for (let r = 0; r < 3; r++) {
+    for (let r = c + 1; r < n; r++) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
+    if (Math.abs(m[p][c]) < 1e-14) return null;
+    [m[c], m[p]] = [m[p], m[c]];
+    for (let r = 0; r < n; r++) {
       if (r === c) continue;
-      const f = a[r][c] / a[c][c];
-      for (let k = c; k < 4; k++) a[r][k] -= f * a[c][k];
+      const f = m[r][c] / m[c][c];
+      for (let k = c; k <= n; k++) m[r][k] -= f * m[c][k];
     }
   }
-  return [a[0][3] / a[0][0], a[1][3] / a[1][1], a[2][3] / a[2][2]];
+  return m.map((row, i) => row[n] / row[i]);
 }
 
-const fmt = (v: number) => String(Number(v.toPrecision(6)));
+/** Polynomial least squares of the given degree; coefficients from highest power to constant. */
+function polyFit(xs: number[], ys: number[], degree: number): number[] | null {
+  const n = xs.length;
+  const mu = xs.reduce((a, b) => a + b, 0) / n;
+  const sd = Math.sqrt(xs.reduce((a, x) => a + (x - mu) ** 2, 0) / n) || 1;
+  const u = xs.map((x) => (x - mu) / sd);
+  const k = degree + 1;
+  const A: number[][] = Array.from({ length: k }, () => new Array(k).fill(0));
+  const b: number[] = new Array(k).fill(0);
+  for (let i = 0; i < n; i++) {
+    const pw: number[] = [1];
+    for (let j = 1; j < 2 * k; j++) pw.push(pw[j - 1] * u[i]);
+    for (let r = 0; r < k; r++) {
+      b[r] += pw[r] * ys[i];
+      for (let c = 0; c < k; c++) A[r][c] += pw[r + c];
+    }
+  }
+  const sol = solveLinear(A, b); // sol[j] multiplies u^j
+  if (!sol) return null;
+  // expand Σ sol[j] ((x-mu)/sd)^j into powers of x
+  const out = new Array(k).fill(0); // out[j] multiplies x^j
+  let binom: number[] = [1];
+  for (let j = 0; j < k; j++) {
+    if (j > 0) {
+      const next = new Array(j + 1).fill(0);
+      for (let i = 0; i <= j; i++) next[i] = (binom[i - 1] ?? 0) + (binom[i] ?? 0);
+      binom = next;
+    }
+    // ((x - mu)/sd)^j = sd^-j Σ_i C(j,i) x^i (-mu)^(j-i)
+    for (let i = 0; i <= j; i++) out[i] += (sol[j] * binom[i] * (-mu) ** (j - i)) / sd ** j;
+  }
+  return out.reverse();
+}
+
+/** Levenberg–Marquardt least squares for y ≈ f(x; p). Returns refined parameters. */
+export function levenbergMarquardt(
+  f: (x: number, p: number[]) => number,
+  xs: number[],
+  ys: number[],
+  start: number[],
+  iterations = 300
+): number[] {
+  let p = [...start];
+  const sse = (q: number[]) => {
+    let t = 0;
+    for (let i = 0; i < xs.length; i++) {
+      const r = ys[i] - f(xs[i], q);
+      t += r * r;
+    }
+    return Number.isFinite(t) ? t : Infinity;
+  };
+  let cost = sse(p);
+  let lambda = 1e-3;
+  for (let it = 0; it < iterations; it++) {
+    const m = p.length;
+    const JtJ: number[][] = Array.from({ length: m }, () => new Array(m).fill(0));
+    const Jtr: number[] = new Array(m).fill(0);
+    for (let i = 0; i < xs.length; i++) {
+      const base = f(xs[i], p);
+      const r = ys[i] - base;
+      const row: number[] = [];
+      for (let j = 0; j < m; j++) {
+        const h = 1e-6 * Math.max(1, Math.abs(p[j]));
+        const q1 = [...p];
+        q1[j] += h;
+        const q2 = [...p];
+        q2[j] -= h;
+        row.push((f(xs[i], q1) - f(xs[i], q2)) / (2 * h));
+      }
+      for (let a = 0; a < m; a++) {
+        Jtr[a] += row[a] * r;
+        for (let c = 0; c < m; c++) JtJ[a][c] += row[a] * row[c];
+      }
+    }
+    let improved = false;
+    for (let tries = 0; tries < 12; tries++) {
+      const A = JtJ.map((row, i) => row.map((v, j) => (i === j ? v + lambda * (v || 1) : v)));
+      const delta = solveLinear(A, Jtr);
+      if (!delta) {
+        lambda *= 10;
+        continue;
+      }
+      const q = p.map((v, i) => v + delta[i]);
+      const c2 = sse(q);
+      if (c2 < cost) {
+        const gain = cost - c2;
+        p = q;
+        cost = c2;
+        lambda = Math.max(lambda / 5, 1e-12);
+        improved = true;
+        if (gain < 1e-14 * Math.max(1, cost)) return p;
+        break;
+      }
+      lambda *= 5;
+    }
+    if (!improved) break;
+  }
+  return p;
+}
+
+const sig = (v: number, digits = 6) => {
+  if (!Number.isFinite(v)) return 'undefined';
+  if (Math.abs(v) < 1e-10) return '0';
+  return String(Number(v.toPrecision(digits)));
+};
+
+const num = (v: number) => (Math.abs(v) < 1e-10 ? '0' : sig(v));
+
+/** "−0.101x⁴ + 0.577x³ + 0x² …" as LaTeX with explicit signs. */
+function polyLatex(coeffs: number[]): string {
+  const deg = coeffs.length - 1;
+  return coeffs
+    .map((c, i) => {
+      const power = deg - i;
+      const body = power === 0 ? num(Math.abs(c)) : `${num(Math.abs(c))}x${power === 1 ? '' : `^{${power}}`}`;
+      const neg = c < 0 && num(c) !== '0';
+      if (i === 0) return `${neg ? '-' : ''}${body}`;
+      return `${neg ? '-' : '+'}${body}`;
+    })
+    .join('');
+}
+const polyText = (coeffs: number[]) => polyLatex(coeffs).replace(/\^\{(\d)\}/g, '^$1').replace(/([+-])/g, ' $1 ').replace(/^ - /, '-').trim();
+
+const DEGREE: Partial<Record<RegressionKind, number>> = { linear: 1, quadratic: 2, cubic: 3, quartic: 4 };
+
+export function minPointsFor(kind: RegressionKind): number {
+  const d = DEGREE[kind];
+  if (d) return d + 1;
+  return kind === 'sinusoidal' ? 4 : kind === 'logistic' ? 4 : 3;
+}
 
 export function regress(kind: RegressionKind, xs: number[], ys: number[]): RegressionResult | null {
   const n = xs.length;
-  if (n < (kind === 'quadratic' ? 3 : 2)) return null;
-  if (kind === 'linear') {
-    const mx = xs.reduce((a, b) => a + b, 0) / n;
-    const my = ys.reduce((a, b) => a + b, 0) / n;
-    const sxx = xs.reduce((a, x) => a + (x - mx) ** 2, 0);
-    if (sxx === 0) return null;
-    const m = xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / sxx;
-    const b = my - m * mx;
-    const predict = (x: number) => m * x + b;
-    return { kind, params: { m, b }, r2: rSquared(xs, ys, predict), predict, equation: `y = ${fmt(m)}x + ${fmt(b)}` };
+  if (n < minPointsFor(kind) || new Set(xs).size < Math.min(minPointsFor(kind), 2)) return null;
+
+  const finish = (
+    predict: Fn1,
+    params: Record<string, number>,
+    equation: string,
+    latex: string,
+    extra: Partial<RegressionResult> = {}
+  ): RegressionResult | null => {
+    if (![...xs.map(predict)].every(Number.isFinite)) return null;
+    return {
+      kind,
+      params,
+      r2: rSquared(xs, ys, predict),
+      predict,
+      equation,
+      latex,
+      residuals: ys.map((y, i) => y - predict(xs[i])),
+      ...extra,
+    };
+  };
+
+  const degree = DEGREE[kind];
+  if (degree) {
+    if (new Set(xs).size < degree + 1) return null;
+    const c = polyFit(xs, ys, degree);
+    if (!c) return null;
+    const predict = (x: number) => c.reduce((acc, k) => acc * x + k, 0);
+    const names = ['a', 'b', 'c', 'd', 'e'];
+    const params: Record<string, number> =
+      degree === 1 ? { m: c[0], b: c[1] } : Object.fromEntries(c.map((v, i) => [names[i], v]));
+    const res = finish(predict, params, `y = ${polyText(c)}`, `y=${polyLatex(c)}`);
+    if (res && degree === 1) {
+      const sign = c[0] < 0 ? -1 : 1;
+      res.r = c[0] === 0 ? 0 : sign * Math.sqrt(Math.max(0, res.r2));
+    }
+    return res;
   }
-  if (kind === 'quadratic') {
-    const S = (p: number) => xs.reduce((acc, x) => acc + x ** p, 0);
-    const T = (p: number) => xs.reduce((acc, x, i) => acc + x ** p * ys[i], 0);
-    const sol = solve3(
-      [
-        [S(4), S(3), S(2)],
-        [S(3), S(2), S(1)],
-        [S(2), S(1), n],
-      ],
-      [T(2), T(1), T(0)]
-    );
-    if (!sol) return null;
-    const [a, b, c] = sol;
-    const predict = (x: number) => a * x * x + b * x + c;
-    return { kind, params: { a, b, c }, r2: rSquared(xs, ys, predict), predict, equation: `y = ${fmt(a)}x² + ${fmt(b)}x + ${fmt(c)}` };
+
+  if (kind === 'logarithmic') {
+    if (xs.some((x) => x <= 0)) return null;
+    const c = polyFit(xs.map(Math.log), ys, 1);
+    if (!c) return null;
+    const [b, a] = c;
+    return finish((x) => a + b * Math.log(x), { a, b }, `y = ${num(a)} + ${num(b)} ln(x)`, `y=${num(a)}${b < 0 ? '-' : '+'}${num(Math.abs(b))}\\ln\\left(x\\right)`);
   }
-  // exponential y = a·b^x, fitted on ln(y) (needs y > 0)
-  if (ys.some((y) => y <= 0)) return null;
-  const lin = regress('linear', xs, ys.map(Math.log));
-  if (!lin) return null;
-  const a = Math.exp(lin.params.b);
-  const b = Math.exp(lin.params.m);
-  const predict = (x: number) => a * b ** x;
-  return { kind, params: { a, b }, r2: rSquared(xs, ys, predict), predict, equation: `y = ${fmt(a)}·${fmt(b)}^x` };
+
+  if (kind === 'exponential') {
+    const sign = ys.every((y) => y > 0) ? 1 : ys.every((y) => y < 0) ? -1 : 0;
+    if (!sign) return null;
+    const lin = polyFit(xs, ys.map((y) => Math.log(sign * y)), 1);
+    if (!lin) return null;
+    const start = [sign * Math.exp(lin[1]), lin[0]];
+    const [a, b] = levenbergMarquardt((x, p) => p[0] * Math.exp(p[1] * x), xs, ys, start);
+    return finish((x) => a * Math.exp(b * x), { a, b }, `y = ${num(a)}e^(${num(b)}x)`, `y=${num(a)}e^{${num(b)}x}`);
+  }
+
+  if (kind === 'power') {
+    if (xs.some((x) => x <= 0)) return null;
+    const sign = ys.every((y) => y > 0) ? 1 : ys.every((y) => y < 0) ? -1 : 0;
+    if (!sign) return null;
+    const lin = polyFit(xs.map(Math.log), ys.map((y) => Math.log(sign * y)), 1);
+    if (!lin) return null;
+    const [a, b] = levenbergMarquardt((x, p) => p[0] * x ** p[1], xs, ys, [sign * Math.exp(lin[1]), lin[0]]);
+    return finish((x) => a * x ** b, { a, b }, `y = ${num(a)}x^${num(b)}`, `y=${num(a)}x^{${num(b)}}`);
+  }
+
+  if (kind === 'logistic') {
+    // y = c / (1 + a·e^(−b·x))
+    const maxY = Math.max(...ys);
+    const minY = Math.min(...ys);
+    const c0 = maxY + 0.1 * (maxY - minY || 1);
+    const z = ys.map((y) => Math.log(Math.max(1e-9, c0 / Math.max(y, 1e-9) - 1)));
+    const lin = polyFit(xs, z, 1);
+    const start = lin ? [c0, Math.exp(lin[1]), -lin[0]] : [c0, 1, 1];
+    const [c, a, b] = levenbergMarquardt((x, p) => p[0] / (1 + p[1] * Math.exp(-p[2] * x)), xs, ys, start, 600);
+    return finish((x) => c / (1 + a * Math.exp(-b * x)), { c, a, b }, `y = ${num(c)} / (1 + ${num(a)}e^(−${num(b)}x))`, `y=\\frac{${num(c)}}{1+${num(a)}e^{-${num(b)}x}}`);
+  }
+
+  // sinusoidal: y = a·sin(b(x − c)) + d
+  const range = Math.max(...xs) - Math.min(...xs) || 1;
+  type Cand = { b: number; A: number; B: number; d: number; err: number };
+  const cands: Cand[] = [];
+  for (let k = 1; k <= 400; k++) {
+    const b = (k * Math.PI) / range / 4; // up to ~100 half-cycles over the range
+    // linear LS for A·sin(bx) + B·cos(bx) + d
+    const M: number[][] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    const v = [0, 0, 0];
+    xs.forEach((x, i) => {
+      const row = [Math.sin(b * x), Math.cos(b * x), 1];
+      for (let r = 0; r < 3; r++) {
+        v[r] += row[r] * ys[i];
+        for (let c = 0; c < 3; c++) M[r][c] += row[r] * row[c];
+      }
+    });
+    const sol = solveLinear(M, v);
+    if (!sol) continue;
+    const err = xs.reduce((a, x, i) => a + (ys[i] - (sol[0] * Math.sin(b * x) + sol[1] * Math.cos(b * x) + sol[2])) ** 2, 0);
+    cands.push({ b, A: sol[0], B: sol[1], d: sol[2], err });
+  }
+  // Prefer the lowest frequency among (near-)equally good fits: higher ones are aliases
+  // of the same samples.
+  const minErr = Math.min(...cands.map((c) => c.err));
+  const best = cands.find((c) => c.err <= minErr * (1 + 1e-6) + 1e-9) ?? null;
+  if (!best) return null;
+  const amp0 = Math.hypot(best.A, best.B);
+  const phase0 = Math.atan2(best.B, best.A); // A sin + B cos = amp·sin(bx + phase)
+  const start = [amp0, best.b, -phase0 / best.b, best.d];
+  let [a, b, c, d] = levenbergMarquardt((x, p) => p[0] * Math.sin(p[1] * (x - p[2])) + p[3], xs, ys, start, 400);
+  if (a < 0) {
+    a = -a;
+    c += Math.PI / b;
+  }
+  const period = (2 * Math.PI) / Math.abs(b);
+  c = ((c % period) + period) % period; // tidy phase into one period
+  return finish((x) => a * Math.sin(b * (x - c)) + d, { a, b, c, d }, `y = ${num(a)} sin(${num(b)}(x − ${num(c)})) + ${num(d)}`, `y=${num(a)}\\sin\\left(${num(b)}\\left(x-${num(c)}\\right)\\right)+${num(d)}`);
 }

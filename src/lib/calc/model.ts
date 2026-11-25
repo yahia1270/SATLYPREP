@@ -7,6 +7,8 @@ import {
   type RelOp,
 } from './parser.ts';
 import { compile, type EvalEnv, type NumFn, type Scope, type UserFunction } from './evaluate.ts';
+import { levenbergMarquardt } from './analysis.ts';
+import { splitIdentifier } from './parser.ts';
 
 export interface ExpressionInput {
   id: string;
@@ -27,7 +29,8 @@ export type ItemKind =
   | 'explicit-x' // x = g(y)
   | 'ineq-y' // y < f(x), y >= f(x)
   | 'relation' // implicit: (x-1)^2 + y^2 = 4, x + y < 3, 3x + 5 = 20
-  | 'points'; // (2, 3) or [(1,2), (3,4)]
+  | 'points' // (2, 3) or [(1,2), (3,4)]
+  | 'fit'; // custom regression: y_1 ~ m x_1 + b
 
 export interface ModelItem {
   id: string;
@@ -53,6 +56,8 @@ export interface ModelItem {
   /** Equations in x only (3x + 5 = 20): solved numerically. */
   solveFor?: 'x';
   points?: Array<[number, number]>;
+  /** Custom regression results. */
+  fit?: { params: Record<string, number>; r2: number; table: number };
 }
 
 export interface Model {
@@ -71,7 +76,11 @@ function flipOp(op: RelOp): RelOp {
   return op === '<' ? '>' : op === '>' ? '<' : op === '<=' ? '>=' : op === '>=' ? '<=' : op;
 }
 
-export function buildModel(inputs: ExpressionInput[], angleMode: 'rad' | 'deg'): Model {
+export function buildModel(
+  inputs: ExpressionInput[],
+  angleMode: 'rad' | 'deg',
+  lists: Record<string, number[]> = {}
+): Model {
   // 1. Which single letters are user functions (f(x) = …)?
   const userFunctionNames = new Set<string>();
   for (const inp of inputs) {
@@ -83,6 +92,11 @@ export function buildModel(inputs: ExpressionInput[], angleMode: 'rad' | 'deg'):
   const parsed: Array<{ input: ExpressionInput; line?: ParsedLine; error?: string }> = inputs.map(
     (input) => {
       if (!input.text.trim()) return { input };
+      // A word of 4+ separate letters followed by "(" is an unknown function, not x·y·z·w(…).
+      const word = /([A-Za-z]{4,})\s*\(/.exec(input.text);
+      if (word && splitIdentifier(word[1]).every((p) => p.length === 1) && !userFunctionNames.has(word[1])) {
+        return { input, error: `Unknown function “${word[1]}”` };
+      }
       try {
         return { input, line: parseLine(input.text, userFunctionNames) };
       } catch (err) {
@@ -100,7 +114,7 @@ export function buildModel(inputs: ExpressionInput[], angleMode: 'rad' | 'deg'):
       if (params.length === l.lhs.args.length) functions[l.lhs.name] = { params, body: l.rhs };
     }
   }
-  const env: EvalEnv = { angleMode, functions };
+  const env: EvalEnv = { angleMode, functions, lists };
 
   // 4. Variable definitions (a = 3, b = 2a), resolved in dependency order.
   const varDefs = new Map<string, Node>();
@@ -130,7 +144,8 @@ export function buildModel(inputs: ExpressionInput[], angleMode: 'rad' | 'deg'):
     nodes.forEach((n) => freeVariables(n, vars));
     const known = new Set([...GRAPH_VARS, ...Object.keys(scope), ...extra]);
     // variables used inside called user functions are bound by their params
-    return [...vars].filter((v) => !known.has(v) && !(v in functions)).sort();
+    // in order of first appearance, like the slider suggestions students see
+    return [...vars].filter((v) => !known.has(v) && !(v in functions) && !(v in lists));
   };
 
   const items: ModelItem[] = parsed.map(({ input, line, error }) => {
@@ -148,6 +163,50 @@ export function buildModel(inputs: ExpressionInput[], angleMode: 'rad' | 'deg'):
     const all = rhs ? [lhs, rhs] : [lhs];
     const vars = new Set<string>();
     all.forEach((n) => freeVariables(n, vars));
+
+    // Custom regression: y_1 ~ m x_1 + b
+    if (op === '~' && rhs) {
+      const yName = isVar(lhs) ? /^y_(\d+)$/.exec(lhs.name) : null;
+      if (!yName) return { ...base, kind: 'error', error: 'Write the model as y_1 ~ …, using the table’s y₁ and x₁' };
+      const t = Number(yName[1]);
+      const xs = lists[`x_${t}`] ?? [];
+      const ys = lists[`y_${t}`] ?? [];
+      const rhsVars = [...freeVariables(rhs)].filter(
+        (v) => v !== `x_${t}` && !GRAPH_VARS.has(v) && !(v in scope) && !(v in functions)
+      ).sort();
+      if (rhsVars.length === 0) return { ...base, kind: 'error', error: 'Add at least one unknown to fit (like m and b)' };
+      if (!freeVariables(rhs).has(`x_${t}`)) return { ...base, kind: 'error', error: `The model must use x_${t}` };
+      if (xs.length < rhsVars.length) return { ...base, kind: 'error', error: 'Not enough points in the table to fit this model' };
+      const f = compile(rhs, env);
+      const evalAt = (x: number, p: number[]) => {
+        const sc: Scope = Object.create(scope);
+        sc[`x_${t}`] = x;
+        rhsVars.forEach((n, i) => (sc[n] = p[i]));
+        return f(sc);
+      };
+      let best: number[] = rhsVars.map(() => 1);
+      let bestCost = Infinity;
+      for (const init of [1, 0.1, 5]) {
+        const p = levenbergMarquardt(evalAt, xs, ys, rhsVars.map(() => init));
+        const cost = xs.reduce((a, x, i) => a + (ys[i] - evalAt(x, p)) ** 2, 0);
+        if (cost < bestCost) {
+          best = p;
+          bestCost = cost;
+        }
+      }
+      const mu = ys.reduce((a, b) => a + b, 0) / ys.length;
+      const ssTot = ys.reduce((a, y) => a + (y - mu) ** 2, 0);
+      return {
+        ...base,
+        kind: 'fit',
+        fx: (x) => evalAt(x, best),
+        fit: {
+          params: Object.fromEntries(rhsVars.map((n, i) => [n, best[i]])),
+          r2: ssTot === 0 ? 1 : 1 - bestCost / ssTot,
+          table: t,
+        },
+      };
+    }
 
     // Function definition
     if (op === '=' && lhs.type === 'call' && lhs.name in functions && rhs) {

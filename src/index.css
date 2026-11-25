@@ -62,3 +62,9 @@ summary:focus-visible,
   outline: 2px solid #2563eb;
   outline-offset: 2px;
 }
+
+/* Calculator: typeset expressions */
+.calc-math .katex { font-size: 1em; }
+.calc-math .katex .rule { border-color: #2f6fb5; }
+/* blink: hide the text cursor (our only \rule) on alternate beats */
+.calc-math-nocaret .katex .rule { visibility: hidden; }
