@@ -1063,7 +1063,7 @@ export async function processPaymobWebhook(params: {
             paymentMethod: paymentMethodLabel,
             updatedAt: now,
           })
-          .where(eq(payments.id, matchedPayment.id));
+          .where(and(eq(payments.id, matchedPayment.id), eq(payments.status, 'pending')));
       }
 
       if (checkoutOrder && checkoutOrder.status === 'pending') {
@@ -1074,7 +1074,7 @@ export async function processPaymobWebhook(params: {
             paymobTransactionId: txId || null,
             updatedAt: now,
           })
-          .where(eq(checkoutOrders.id, checkoutOrder.id));
+          .where(and(eq(checkoutOrders.id, checkoutOrder.id), eq(checkoutOrders.status, 'pending')));
       }
 
       if (merchantOrderId) {
@@ -1406,7 +1406,12 @@ export async function processPaymobWebhook(params: {
           updatedAt: now,
         })
         .where(
-          and(eq(checkoutOrders.id, checkoutOrder.id), eq(checkoutOrders.status, 'pending'))
+          and(
+            eq(checkoutOrders.id, checkoutOrder.id),
+            // A declined card marks the order 'failed' but Paymob lets the customer retry on the
+            // same checkout, so a later successful transaction must still be able to claim it.
+            inArray(checkoutOrders.status, ['pending', 'failed'])
+          )
         )
         .returning({ id: checkoutOrders.id });
       if (!claimedOrder) {
@@ -1421,7 +1426,7 @@ export async function processPaymobWebhook(params: {
           .where(
             and(
               eq(discountRedemptions.merchantOrderId, merchantOrderId),
-              eq(discountRedemptions.status, 'pending')
+              inArray(discountRedemptions.status, ['pending', 'failed'])
             )
           )
           .limit(1)
@@ -1502,7 +1507,9 @@ export async function processPaymobWebhook(params: {
           paidAt: now,
           updatedAt: now,
         })
-        .where(and(eq(payments.id, matchedPayment.id), eq(payments.status, 'pending')))
+        .where(
+          and(eq(payments.id, matchedPayment.id), inArray(payments.status, ['pending', 'failed']))
+        )
         .returning();
       if (!updatedPay) {
         return { status: 'duplicate' as const };
@@ -1570,7 +1577,7 @@ export async function processPaymobWebhook(params: {
         .where(
           and(
             eq(discountRedemptions.id, pendingRedemption.id),
-            eq(discountRedemptions.status, 'pending')
+            inArray(discountRedemptions.status, ['pending', 'failed'])
           )
         )
         .returning({ id: discountRedemptions.id });
@@ -2048,8 +2055,12 @@ export async function reconcilePaymentWithPaymob(
     (currentSub.status === 'active' || currentSub.status === 'trialing') &&
     (!currentSub.currentPeriodEnd || new Date(currentSub.currentPeriodEnd).getTime() > now.getTime());
 
-  // Final terminal states never need re-querying
-  if (payment.status !== 'pending') {
+  // Final terminal states never need re-querying. A recent 'failed' payment is the exception:
+  // a declined card can be retried on the same Paymob checkout and succeed afterwards.
+  const recentlyFailed =
+    payment.status === 'failed' &&
+    now.getTime() - new Date(payment.createdAt).getTime() < 24 * 60 * 60 * 1000;
+  if (payment.status !== 'pending' && !recentlyFailed) {
     return {
       ok: true,
       status: payment.status,
@@ -2138,7 +2149,7 @@ export async function reconcilePaymentWithPaymob(
 
         return {
           ok: true,
-          status: 'pending',
+          status: payment.status === 'failed' ? 'failed' : 'pending',
           source: 'paymob_element',
           message: 'Payment intention is active. Waiting for customer to complete card payment on Paymob.',
           payment,
@@ -2232,7 +2243,7 @@ export async function reconcilePaymentWithPaymob(
   // Strategy 3: No terminal evidence confirmed at Paymob; do NOT mark failed based on age
   return {
     ok: true,
-    status: 'pending',
+    status: payment.status === 'failed' ? 'failed' : 'pending',
     source: 'local_unverifiable',
     message: 'Payment is pending. Awaiting Paymob webhook confirmation or card checkout completion.',
     payment,
@@ -2309,6 +2320,21 @@ async function executeAtomicPaymentActivation(params: {
   const eventId = `reconcile:${payment.id}:${paymobTransactionId || now.getTime()}`;
 
   return await db.transaction(async (txDb) => {
+    // Claim the payment first. If the webhook (or another reconcile call) already activated it,
+    // do nothing: otherwise the subscription period would be extended twice for one payment.
+    const [claimedPayment] = await txDb
+      .update(payments)
+      .set({ status: 'succeeded', updatedAt: now })
+      .where(and(eq(payments.id, payment.id), inArray(payments.status, ['pending', 'failed'])))
+      .returning({ id: payments.id });
+    if (!claimedPayment) {
+      const [current] = await txDb.select().from(payments).where(eq(payments.id, payment.id)).limit(1);
+      return {
+        payment: current ?? params.payment,
+        subscription: existingSub as typeof subscriptions.$inferSelect,
+      };
+    }
+
     await txDb
       .insert(paymentEvents)
       .values({
@@ -2320,7 +2346,7 @@ async function executeAtomicPaymentActivation(params: {
       })
       .onConflictDoNothing({ target: paymentEvents.eventId });
 
-    if (checkoutOrder && checkoutOrder.status === 'pending') {
+    if (checkoutOrder && (checkoutOrder.status === 'pending' || checkoutOrder.status === 'failed')) {
       await txDb
         .update(checkoutOrders)
         .set({
@@ -2410,6 +2436,26 @@ async function executeAtomicPaymentActivation(params: {
         source: params.sourceTag,
       },
     });
+
+    // Count a promo code redemption that was waiting on this payment (the webhook does the same).
+    if (payment.specialReference) {
+      const [redemption] = await txDb
+        .update(discountRedemptions)
+        .set({ status: 'redeemed', redeemedAt: now })
+        .where(
+          and(
+            eq(discountRedemptions.merchantOrderId, payment.specialReference),
+            inArray(discountRedemptions.status, ['pending', 'failed'])
+          )
+        )
+        .returning({ discountCodeId: discountRedemptions.discountCodeId });
+      if (redemption) {
+        await txDb
+          .update(discountCodes)
+          .set({ usedCount: sql`${discountCodes.usedCount} + 1`, updatedAt: now })
+          .where(eq(discountCodes.id, redemption.discountCodeId));
+      }
+    }
 
     void logSecurityEvent({
       eventType: 'PAYMENT_SUCCEEDED',

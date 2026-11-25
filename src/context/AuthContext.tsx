@@ -117,11 +117,31 @@ function mapFirebaseAuthError(err: unknown): string {
     case 'auth/weak-password':
       return 'Password does not meet security requirements. Use 12+ characters with uppercase, lowercase, numbers, and symbols.';
     case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
       return 'Sign-in window was closed before completing authentication.';
+    case 'auth/popup-blocked':
+      return 'Your browser blocked the sign-in popup. Allow popups for this site and try again.';
     case 'auth/network-request-failed':
       return 'Network error while contacting authentication service.';
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/user-disabled':
+      return 'This account has been disabled. Please contact satlysupport@gmail.com.';
+    case 'auth/operation-not-allowed':
+      return 'This sign-in method is not enabled yet. Please try "Continue with Google" or contact satlysupport@gmail.com.';
+    case 'auth/unauthorized-domain':
+      return 'This website address is not authorized for sign-in yet. Please contact satlysupport@gmail.com.';
+    case 'auth/account-exists-with-different-credential':
+      return 'An account with this email already exists using a different sign-in method. Try signing in another way.';
+    case 'auth/requires-recent-login':
+      return 'For your security, please sign in again and retry.';
+    case 'auth/internal-error':
+      return 'The authentication service had a temporary problem. Please try again in a moment.';
     default:
-      return err instanceof Error ? err.message : 'Authentication failed.';
+      // Strip Firebase's technical prefix, e.g. "Firebase: Error (auth/xyz)."
+      return err instanceof Error && err.message && !/^Firebase: /i.test(err.message)
+        ? err.message
+        : 'Authentication failed. Please try again.';
   }
 }
 
@@ -514,6 +534,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await mintServerSession(currentUser);
       }
 
+      // An explicit refresh (after email verification, admin gate/2FA, sign-in...) must never be
+      // answered from the short-lived GET de-dupe cache, or the UI keeps showing the old state.
+      recentGetCache.clear();
       const data = await apiFetch<{
         user: AccountProfile;
         security?: SecurityStatus;
@@ -675,19 +698,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => unsub();
   }, [clearSignedInState, refreshAccount, refreshPricing]);
 
+  /** Firebase accepted the credentials but our server refused/failed to open a session. */
+  const abortPartialSignIn = async () => {
+    await fbSignOut(auth).catch(() => {});
+    setFirebaseUser(null);
+    clearSignedInState();
+  };
+
   const signInWithGoogle = async () => {
     setAuthError(null);
     suppressAutoMintRef.current = true;
     try {
       const cred = await signInWithPopup(auth, googleAuthProvider);
-      sessionMintedUidRef.current = null;
-      await mintServerSession(cred.user, { forceNew: true });
+      try {
+        sessionMintedUidRef.current = null;
+        await mintServerSession(cred.user, { forceNew: true });
+      } catch (mintErr) {
+        await abortPartialSignIn();
+        throw mintErr;
+      }
       await refreshAccount();
       setAuthModalOpen(false);
     } catch (err) {
       console.error('Google sign-in failed:', err);
-      setAuthError(mapFirebaseAuthError(err));
-      throw err;
+      const friendly = mapFirebaseAuthError(err);
+      setAuthError(friendly);
+      throw new Error(friendly);
     } finally {
       suppressAutoMintRef.current = false;
       setLoading(false);
@@ -713,7 +749,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     suppressAutoMintRef.current = true;
     try {
-      const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+      let cred: Awaited<ReturnType<typeof signInWithEmailAndPassword>>;
+      try {
+        cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+      } catch (err) {
+        // Only a rejected email/password counts toward the failed-attempt lockout. Provider or
+        // network problems (e.g. auth/operation-not-allowed) are not the user's fault.
+        const code = (err as { code?: string })?.code || '';
+        const isCredentialError =
+          code === 'auth/invalid-credential' ||
+          code === 'auth/wrong-password' ||
+          code === 'auth/user-not-found' ||
+          code === 'auth/invalid-email';
+        if (isCredentialError) {
+          const failRes = await fetch('/api/auth/login-attempt', {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
+            },
+            body: JSON.stringify({ email: cleanEmail, action: 'failure' }),
+          }).catch(() => null);
+
+          if (failRes && failRes.status === 429) {
+            const rateData = await failRes.json().catch(() => ({}));
+            throw new Error(
+              rateData.error || 'Too many failed login attempts. Please wait 15 minutes and try again.'
+            );
+          }
+        }
+        throw new Error(mapFirebaseAuthError(err));
+      }
+
       await fetch('/api/auth/login-attempt', {
         method: 'POST',
         credentials: 'include',
@@ -724,28 +792,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({ email: cleanEmail, action: 'success' }),
       }).catch(() => {});
 
-      sessionMintedUidRef.current = null;
-      await mintServerSession(cred.user, { forceNew: true });
+      try {
+        sessionMintedUidRef.current = null;
+        await mintServerSession(cred.user, { forceNew: true });
+      } catch (mintErr) {
+        // e.g. banned account or server error: don't leave a half signed-in Firebase user behind
+        await abortPartialSignIn();
+        throw new Error(mapFirebaseAuthError(mintErr));
+      }
       await refreshAccount();
       setAuthModalOpen(false);
-    } catch (err) {
-      const failRes = await fetch('/api/auth/login-attempt', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-        },
-        body: JSON.stringify({ email: cleanEmail, action: 'failure' }),
-      }).catch(() => null);
-
-      if (failRes && failRes.status === 429) {
-        const rateData = await failRes.json().catch(() => ({}));
-        throw new Error(
-          rateData.error || 'Too many failed login attempts. Please wait 15 minutes and try again.'
-        );
-      }
-      throw new Error(mapFirebaseAuthError(err));
     } finally {
       suppressAutoMintRef.current = false;
       setLoading(false);
@@ -794,8 +850,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
       }
       await sendEmailVerification(cred.user).catch(() => {});
-      sessionMintedUidRef.current = null;
-      await mintServerSession(cred.user, { forceNew: true, forceRefreshToken: true });
+      try {
+        sessionMintedUidRef.current = null;
+        await mintServerSession(cred.user, { forceNew: true, forceRefreshToken: true });
+      } catch (mintErr) {
+        await abortPartialSignIn();
+        throw mintErr;
+      }
       await refreshAccount();
       setAuthModalOpen(false);
     } catch (err) {

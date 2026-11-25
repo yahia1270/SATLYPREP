@@ -143,8 +143,10 @@ export async function getOrCreateUser(params: {
     let user = existingRows[0];
 
     if (!user && normEmail && !normEmail.endsWith('@users.satly.app')) {
-      const canLinkByEmail =
-        params.emailVerified === true || isConfiguredAdminEmail(normEmail);
+      // Only a *verified* email may take over an existing account row. Trusting an unverified
+      // address (even a configured admin one) would let anyone who registers someone else's email
+      // with a password hijack that person's account, including an administrator's.
+      const canLinkByEmail = params.emailVerified === true;
       if (canLinkByEmail) {
         const [emailMatched] = await db
           .select()
@@ -158,7 +160,9 @@ export async function getOrCreateUser(params: {
             throw new BannedAccountError(emailMatched.banReason);
           }
           const promoteToAdmin =
-            isConfiguredAdminEmail(normEmail) && emailMatched.role !== 'admin';
+            isConfiguredAdminEmail(normEmail) &&
+            emailMatched.role !== 'admin' &&
+            params.emailVerified === true;
           const promoteEmailVerified =
             params.emailVerified === true && !emailMatched.emailVerified;
           const [relinked] = await db
@@ -182,7 +186,10 @@ export async function getOrCreateUser(params: {
       if (user.isBanned) {
         throw new BannedAccountError(user.banReason);
       }
-      const promoteToAdmin = isConfiguredAdminEmail(normEmail) && user.role !== 'admin';
+      const promoteToAdmin =
+        isConfiguredAdminEmail(normEmail) &&
+        user.role !== 'admin' &&
+        (params.emailVerified === true || user.emailVerified);
       const promoteEmailVerified =
         params.emailVerified === true && !user.emailVerified;
       if (user.email !== params.email || promoteToAdmin || promoteEmailVerified) {
@@ -200,7 +207,10 @@ export async function getOrCreateUser(params: {
       }
     } else {
       const isFirstUser = (await db.select({ id: users.id }).from(users).limit(1)).length === 0;
-      const shouldBeAdmin = isConfiguredAdminEmail(params.email) || isFirstUser;
+      // A configured admin email only becomes admin once the address is verified, so registering
+      // somebody else's email with a password does not hand out the admin role.
+      const shouldBeAdmin =
+        (isConfiguredAdminEmail(params.email) && params.emailVerified === true) || isFirstUser;
       const rawCandidateName =
         params.displayName?.trim() || params.email.split('@')[0] || 'Student';
 
@@ -307,7 +317,7 @@ export async function getUserByIdWithSubscription(userId: number) {
   try {
     let [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
     if (!user) return null;
-    if (isPermanentAdminEmail(user.email) && user.role !== 'admin') {
+    if (isPermanentAdminEmail(user.email) && user.role !== 'admin' && user.emailVerified) {
       const [promoted] = await db
         .update(users)
         .set({ role: 'admin', updatedAt: new Date() })
@@ -342,7 +352,7 @@ export async function getUserWithSubscription(uid: string) {
     await backfillMemberNumbers();
     let [user] = await db.select().from(users).where(eq(users.uid, uid)).limit(1);
     if (!user) return null;
-    if (isPermanentAdminEmail(user.email) && user.role !== 'admin') {
+    if (isPermanentAdminEmail(user.email) && user.role !== 'admin' && user.emailVerified) {
       const [promoted] = await db
         .update(users)
         .set({ role: 'admin', updatedAt: new Date() })

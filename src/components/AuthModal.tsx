@@ -37,6 +37,9 @@ export function AuthModal() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resetSent, setResetSent] = useState(false);
+  // Must be declared before the early return below: hooks may not be called conditionally,
+  // otherwise opening the modal changes the hook count and React crashes the whole page.
+  const [legalAgreed, setLegalAgreed] = useState(false);
 
   useEffect(() => {
     if (authModalOpen) {
@@ -70,7 +73,6 @@ export function AuthModal() {
 
   // Sign-up requires agreeing to the Terms & Privacy Policy. The agreement is remembered for this
   // tab and saved to the account as soon as it exists (see refreshAccount in AuthContext).
-  const [legalAgreed, setLegalAgreed] = useState(false);
   const rememberLegalAgreement = () => {
     try {
       window.sessionStorage.setItem(PENDING_LEGAL_ACCEPT_KEY, LEGAL_DOCUMENTS_VERSION);
