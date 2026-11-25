@@ -52,10 +52,10 @@ function Header({ mode, onMode, popped, onTogglePop, onClose, dragProps }: Heade
 
   return (
     <div
-      className={`@container grid grid-cols-[1fr_auto_1fr] items-center h-[52px] px-3 sm:px-4 bg-white shrink-0 ${popped ? 'cursor-move' : ''}`}
+      className={`@container grid grid-cols-[1fr_auto_1fr] items-center h-[42px] px-3 sm:px-4 bg-white shrink-0 ${popped ? 'cursor-move' : ''}`}
       {...dragProps}
     >
-      <span className="truncate text-[17px] font-semibold text-[#111]" style={{ fontFamily: 'Arial, "DM Sans", sans-serif' }}>
+      <span className="truncate text-[15px] font-semibold text-[#111]" style={{ fontFamily: 'Arial, "Liberation Sans", Helvetica, sans-serif' }}>
         Calculator
       </span>
       <div className="relative" ref={ref} onPointerDown={(e) => e.stopPropagation()}>
@@ -64,14 +64,14 @@ function Header({ mode, onMode, popped, onTogglePop, onClose, dragProps }: Heade
           aria-haspopup="menu"
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
-          className="inline-flex items-center gap-2 rounded-full bg-[#efefef] hover:bg-[#e6e6e6] px-4 @[480px]:px-5 py-2 text-[16px] @[480px]:text-[17px] font-semibold text-[#111] whitespace-nowrap"
-          style={{ fontFamily: 'Arial, "DM Sans", sans-serif' }}
+          className="inline-flex items-center gap-2 rounded-full bg-[#efefef] hover:bg-[#e6e6e6] px-4 @[480px]:px-5 py-2 text-[16px] @[480px]:text-[15px] font-semibold text-[#111] whitespace-nowrap"
+          style={{ fontFamily: 'Arial, "Liberation Sans", Helvetica, sans-serif' }}
         >
           {MODE_LABELS[mode]}
           <ChevronDown className="h-4 w-4 text-[#666]" />
         </button>
         {open && (
-          <div role="menu" className="absolute left-1/2 -translate-x-1/2 top-12 z-40 w-48 rounded-lg border border-[#d0d0d0] bg-white shadow-lg py-1" style={{ fontFamily: 'Arial, "DM Sans", sans-serif' }}>
+          <div role="menu" className="absolute left-1/2 -translate-x-1/2 top-10 z-40 w-48 rounded-lg border border-[#d0d0d0] bg-white shadow-lg py-1" style={{ fontFamily: 'Arial, "Liberation Sans", Helvetica, sans-serif' }}>
             {(Object.keys(MODE_LABELS) as CalculatorMode[]).map((m) => (
               <button
                 key={m}
@@ -96,14 +96,14 @@ function Header({ mode, onMode, popped, onTogglePop, onClose, dragProps }: Heade
           type="button"
           onClick={onTogglePop}
           aria-label={popped ? 'Dock calculator' : 'Pop out calculator'}
-          className="inline-flex items-center gap-2 text-[16px] text-[#555] hover:text-black whitespace-nowrap"
-          style={{ fontFamily: 'Arial, "DM Sans", sans-serif' }}
+          className="inline-flex items-center gap-2 text-[15px] text-[#555] hover:text-black whitespace-nowrap"
+          style={{ fontFamily: 'Arial, "Liberation Sans", Helvetica, sans-serif' }}
         >
-          <ExternalLink className="h-5 w-5" />
+          <ExternalLink className="h-[18px] w-[18px]" />
           <span className="hidden @[420px]:inline">{popped ? 'Dock' : 'Pop Out'}</span>
         </button>
         <button type="button" onClick={onClose} aria-label="Close calculator" className="p-1 rounded text-[#444] hover:text-black">
-          <X className="h-6 w-6" />
+          <X className="h-[22px] w-[22px]" />
         </button>
       </div>
     </div>

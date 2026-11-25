@@ -27,6 +27,13 @@ interface Props {
   keyPoints: Array<KeyPoint & { color: string }>;
   showGrid?: boolean;
   showNumbers?: boolean;
+  minorGrid?: boolean;
+  polar?: boolean;
+  arrows?: boolean;
+  showXAxis?: boolean;
+  showYAxis?: boolean;
+  xStep?: number;
+  yStep?: number;
   /** Keep 1 unit the same length on both axes (circles look round) as the panel resizes. */
   squareUnits?: boolean;
 }
@@ -57,6 +64,13 @@ export function GraphCanvas({
   squareUnits = true,
   showGrid = true,
   showNumbers = true,
+  minorGrid = true,
+  polar = false,
+  arrows = false,
+  showXAxis = true,
+  showYAxis = true,
+  xStep,
+  yStep,
 }: Props) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -155,8 +169,8 @@ export function GraphCanvas({
     ctx.fillRect(0, 0, w, h);
 
     // grid
-    const xs = niceStep(xr, Math.max(4, w / 90));
-    const ys = niceStep(yr, Math.max(4, h / 90));
+    const xs = xStep && xStep > 0 && xr / xStep < 200 ? xStep : niceStep(xr, Math.max(4, w / 90));
+    const ys = yStep && yStep > 0 && yr / yStep < 200 ? yStep : niceStep(yr, Math.max(4, h / 90));
     const drawGrid = (step: number, ystep: number, color: string) => {
       ctx.strokeStyle = color;
       ctx.lineWidth = 1;
@@ -173,8 +187,26 @@ export function GraphCanvas({
       }
       ctx.stroke();
     };
-    if (showGrid) {
-      drawGrid(xs / 5, ys / 5, '#ebebeb');
+    if (showGrid && polar) {
+      const cx = X(0);
+      const cy = Y(0);
+      const unitPx = w / xr;
+      const maxR = Math.hypot(Math.max(Math.abs(cx), Math.abs(w - cx)), Math.max(Math.abs(cy), Math.abs(h - cy)));
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = '#c8c8c8';
+      ctx.beginPath();
+      for (let r = xs; r * unitPx < maxR; r += xs) {
+        ctx.moveTo(cx + r * unitPx, cy);
+        ctx.arc(cx, cy, r * unitPx, 0, Math.PI * 2);
+      }
+      for (let k = 0; k < 24; k++) {
+        const a = (k * Math.PI) / 12;
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(a) * maxR, cy - Math.sin(a) * maxR);
+      }
+      ctx.stroke();
+    } else if (showGrid) {
+      if (minorGrid) drawGrid(xs / 5, ys / 5, '#ebebeb');
       drawGrid(xs, ys, '#c8c8c8');
     }
 
@@ -184,15 +216,33 @@ export function GraphCanvas({
     ctx.beginPath();
     const ax = X(0);
     const ay = Y(0);
-    if (ax >= 0 && ax <= w) {
+    if (showYAxis && ax >= 0 && ax <= w) {
       ctx.moveTo(ax, 0);
       ctx.lineTo(ax, h);
     }
-    if (ay >= 0 && ay <= h) {
+    if (showXAxis && ay >= 0 && ay <= h) {
       ctx.moveTo(0, ay);
       ctx.lineTo(w, ay);
     }
     ctx.stroke();
+    if (arrows) {
+      ctx.fillStyle = '#000000';
+      const tri = (x: number, y: number, dx: number, dy: number) => {
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - dx * 9 - dy * 4, y - dy * 9 + dx * 4);
+        ctx.lineTo(x - dx * 9 + dy * 4, y - dy * 9 - dx * 4);
+        ctx.fill();
+      };
+      if (showXAxis && ay >= 0 && ay <= h) {
+        tri(w - 1, ay, 1, 0);
+        tri(1, ay, -1, 0);
+      }
+      if (showYAxis && ax >= 0 && ax <= w) {
+        tri(ax, 1, 0, -1);
+        tri(ax, h - 1, 0, 1);
+      }
+    }
 
     // axis numbers
     ctx.font = '13px Arial, "DM Sans", ui-sans-serif, system-ui, sans-serif';
@@ -443,7 +493,7 @@ export function GraphCanvas({
       }
     }
     if (trace) drawPoint(trace.x, trace.y, trace.color, `(${fmt4(trace.x)}, ${fmt4(trace.y)})`);
-  }, [items, extras, view, size, selectedId, keyPoints, trace, hoverKey, pinnedKeys, showGrid, showNumbers]);
+  }, [items, extras, view, size, selectedId, keyPoints, trace, hoverKey, pinnedKeys, showGrid, showNumbers, minorGrid, polar, arrows, showXAxis, showYAxis, xStep, yStep]);
 
   // ---- interaction ------------------------------------------------------------------------
   const pointers = useRef(new Map<number, { x: number; y: number }>());

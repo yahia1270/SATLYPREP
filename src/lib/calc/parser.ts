@@ -35,6 +35,9 @@ export const BUILTIN_FUNCTIONS: Record<string, number> = {
   floor: 1, ceil: 1, round: -1, sign: 1,
   min: -1, max: -1, mean: -1, median: -1, sum: -1, stdev: -1, stdevp: -1, count: -1,
   mod: 2, gcd: -1, lcm: -1, nCr: 2, nPr: 2,
+  sinh: 1, cosh: 1, tanh: 1, csch: 1, sech: 1, coth: 1,
+  arccsc: 1, arcsec: 1, arccot: 1,
+  var: -1, varp: -1, total: -1, mad: -1,
 };
 export const CONSTANTS: Record<string, number> = { pi: Math.PI, e: Math.E };
 
