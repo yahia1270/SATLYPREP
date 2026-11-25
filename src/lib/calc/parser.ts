@@ -8,7 +8,7 @@
  * function calls with or without parentheses (sin x).
  */
 
-export type Node =
+export type Node = (
   | { type: 'num'; value: number }
   | { type: 'var'; name: string }
   | { type: 'neg'; arg: Node }
@@ -16,9 +16,10 @@ export type Node =
   | { type: 'call'; name: string; args: Node[] }
   | { type: 'fact'; arg: Node }
   | { type: 'tuple'; items: Node[] }
-  | { type: 'list'; items: Node[] };
+  | { type: 'list'; items: Node[] }
+) & { paren?: boolean };
 
-export type RelOp = '=' | '<' | '>' | '<=' | '>=';
+export type RelOp = '=' | '<' | '>' | '<=' | '>=' | '~';
 
 export interface ParsedLine {
   lhs: Node;
@@ -48,6 +49,10 @@ type Tok =
 
 export class ParseError extends Error {}
 
+/** Marker for the text cursor while editing (rendered as a caret) and for missing operands. */
+export const CARET = '‸';
+export const PLACEHOLDER = '□';
+
 function normalize(src: string): string {
   return src
     .replace(/[−–—]/g, '-')
@@ -59,11 +64,13 @@ function normalize(src: string): string {
     .replace(/√/g, ' sqrt ')
     .replace(/²/g, '^2')
     .replace(/³/g, '^3')
+    // subscript digits (x₁ → x_1)
+    .replace(/[₀-₉]+/g, (m) => '_' + [...m].map((c) => String(c.charCodeAt(0) - 0x2080)).join(''))
     .replace(/\*\*/g, '^');
 }
 
 /** Splits a run of letters into known names (sin, pi, …), user functions and single letters. */
-function splitIdentifier(run: string): string[] {
+export function splitIdentifier(run: string): string[] {
   const out: string[] = [];
   let i = 0;
   while (i < run.length) {
@@ -107,6 +114,19 @@ export function tokenize(src: string): Tok[] {
       while (j < s.length && /[A-Za-z]/.test(s[j])) j++;
       for (const name of splitIdentifier(s.slice(i, j))) toks.push({ t: 'id', v: name });
       i = j;
+      // subscript on the last letter: x_1, y_12, a_{1}
+      if (s[i] === '_') {
+        const m = /^_(?:\{([A-Za-z0-9]+)\}|([0-9]+|[A-Za-z]))/.exec(s.slice(i));
+        const last = toks[toks.length - 1];
+        if (!m || !last || last.t !== 'id' || last.v.length !== 1) throw new ParseError('Bad subscript');
+        last.v = `${last.v}_${m[1] ?? m[2]}`;
+        i += m[0].length;
+      }
+      continue;
+    }
+    if (c === CARET) {
+      toks.push({ t: 'id', v: CARET });
+      i++;
       continue;
     }
     const two = s.slice(i, i + 2);
@@ -115,7 +135,7 @@ export function tokenize(src: string): Tok[] {
       i += 2;
       continue;
     }
-    if ('+-*/^()[],|!=<>'.includes(c)) {
+    if ('+-*/^()[],|!=<>~'.includes(c)) {
       toks.push({ t: 'op', v: c });
       i++;
       continue;
@@ -128,7 +148,12 @@ export function tokenize(src: string): Tok[] {
 class Parser {
   private pos = 0;
   private absDepth = 0;
-  constructor(private toks: Tok[], private userFunctions: Set<string>) {}
+  constructor(
+    private toks: Tok[],
+    private userFunctions: Set<string>,
+    /** Lenient: tolerate half-typed input (missing operands/closers) for live display. */
+    private lenient = false
+  ) {}
 
   peek(): Tok | undefined {
     return this.toks[this.pos];
@@ -138,7 +163,10 @@ class Parser {
     return t?.t === 'op' && t.v === v;
   }
   expectOp(v: string) {
-    if (!this.isOp(v)) throw new ParseError(`Expected "${v}"`);
+    if (!this.isOp(v)) {
+      if (this.lenient && this.pos >= this.toks.length) return; // auto-close at the end
+      throw new ParseError(`Expected "${v}"`);
+    }
     this.pos++;
   }
 
@@ -147,7 +175,7 @@ class Parser {
     let op: RelOp | null = null;
     let rhs: Node | null = null;
     const t = this.peek();
-    if (t?.t === 'op' && ['=', '<', '>', '<=', '>='].includes(t.v)) {
+    if (t?.t === 'op' && ['=', '<', '>', '<=', '>=', '~'].includes(t.v)) {
       op = t.v as RelOp;
       this.pos++;
       rhs = this.parseExpr();
@@ -247,7 +275,10 @@ class Parser {
 
   parsePrimary(): Node {
     const t = this.peek();
-    if (!t) throw new ParseError('Expression ends too early');
+    if (!t) {
+      if (this.lenient) return { type: 'var', name: PLACEHOLDER };
+      throw new ParseError('Expression ends too early');
+    }
     if (t.t === 'num') {
       this.pos++;
       return { type: 'num', value: t.v };
@@ -274,7 +305,9 @@ class Parser {
       this.pos++;
       const items = this.parseArgs(')');
       if (items.length === 0) throw new ParseError('Empty parentheses');
-      return items.length === 1 ? items[0] : { type: 'tuple', items };
+      if (items.length > 1) return { type: 'tuple', items };
+      // remember the typed parentheses so they can be shown again (they don't change the math)
+      return { ...items[0], paren: true } as Node;
     }
     if (t.v === '[') {
       this.pos++;
@@ -292,10 +325,14 @@ class Parser {
   }
 }
 
-export function parseLine(src: string, userFunctions: Set<string> = new Set()): ParsedLine {
+export function parseLine(
+  src: string,
+  userFunctions: Set<string> = new Set(),
+  lenient = false
+): ParsedLine {
   const toks = tokenize(src);
   if (toks.length === 0) throw new ParseError('Empty');
-  return new Parser(toks, userFunctions).parseLine();
+  return new Parser(toks, userFunctions, lenient).parseLine();
 }
 
 export function parseExpression(src: string, userFunctions: Set<string> = new Set()): Node {
@@ -308,7 +345,7 @@ export function parseExpression(src: string, userFunctions: Set<string> = new Se
 export function freeVariables(node: Node, out = new Set<string>()): Set<string> {
   switch (node.type) {
     case 'var':
-      if (!(node.name in CONSTANTS)) out.add(node.name);
+      if (!(node.name in CONSTANTS) && node.name !== CARET && node.name !== PLACEHOLDER) out.add(node.name);
       break;
     case 'neg':
     case 'fact':

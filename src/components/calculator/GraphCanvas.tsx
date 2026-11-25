@@ -25,6 +25,8 @@ interface Props {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   keyPoints: Array<KeyPoint & { color: string }>;
+  showGrid?: boolean;
+  showNumbers?: boolean;
   /** Keep 1 unit the same length on both axes (circles look round) as the panel resizes. */
   squareUnits?: boolean;
 }
@@ -44,7 +46,18 @@ function withAlpha(hex: string, alpha: number): [number, number, number, number]
   return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), Math.round(alpha * 255)];
 }
 
-export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onSelect, keyPoints, squareUnits = true }: Props) {
+export function GraphCanvas({
+  items,
+  extras,
+  view,
+  onViewChange,
+  selectedId,
+  onSelect,
+  keyPoints,
+  squareUnits = true,
+  showGrid = true,
+  showNumbers = true,
+}: Props) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState({ w: 400, h: 300 });
@@ -160,12 +173,14 @@ export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onS
       }
       ctx.stroke();
     };
-    drawGrid(xs / 5, ys / 5, '#ececec');
-    drawGrid(xs, ys, '#c9c9c9');
+    if (showGrid) {
+      drawGrid(xs / 5, ys / 5, '#ebebeb');
+      drawGrid(xs, ys, '#c8c8c8');
+    }
 
     // axes
-    ctx.strokeStyle = '#1a1a1a';
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     const ax = X(0);
     const ay = Y(0);
@@ -180,19 +195,19 @@ export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onS
     ctx.stroke();
 
     // axis numbers
-    ctx.font = '12px "DM Sans", ui-sans-serif, system-ui, sans-serif';
+    ctx.font = '13px Arial, "DM Sans", ui-sans-serif, system-ui, sans-serif';
     ctx.lineJoin = 'round';
     /** Text with a white halo so it stays readable over grid lines and curves. */
     const haloText = (t: string, x: number, y: number) => {
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 4;
       ctx.strokeText(t, x, y);
-      ctx.fillStyle = '#222222';
+      ctx.fillStyle = '#000000';
       ctx.fillText(t, x, y);
     };
     const labelY = Math.min(h - 4, Math.max(12, ay + 13));
     ctx.textAlign = 'center';
-    for (let gx = Math.ceil(view.xmin / xs) * xs; gx <= view.xmax; gx += xs) {
+    for (let gx = Math.ceil(view.xmin / xs) * xs; showNumbers && gx <= view.xmax; gx += xs) {
       if (Math.abs(gx) < xs / 2) continue;
       const t = formatNumber(Number(gx.toPrecision(10)), 6);
       const tx = X(gx);
@@ -202,14 +217,14 @@ export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onS
     }
     ctx.textAlign = 'right';
     const labelX = Math.min(w - 4, Math.max(28, ax - 4));
-    for (let gy = Math.ceil(view.ymin / ys) * ys; gy <= view.ymax; gy += ys) {
+    for (let gy = Math.ceil(view.ymin / ys) * ys; showNumbers && gy <= view.ymax; gy += ys) {
       if (Math.abs(gy) < ys / 2) continue;
       const t = formatNumber(Number(gy.toPrecision(10)), 6);
       const ty = Y(gy) + 4;
       if (ty - 10 < 2 || ty > h - 2) continue;
       haloText(t, labelX, ty);
     }
-    if (ax >= 0 && ax <= w && ay >= 0 && ay <= h) {
+    if (showNumbers && ax >= 0 && ax <= w && ay >= 0 && ay <= h) {
       ctx.textAlign = 'right';
       haloText('0', ax - 4, ay + 13);
     }
@@ -252,7 +267,7 @@ export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onS
       }
       // contour H = 0 (marching squares)
       ctx.strokeStyle = it.color;
-      ctx.lineWidth = selectedId === it.id ? 3.25 : 2.5;
+      ctx.lineWidth = selectedId === it.id ? 4.25 : 3.75;
       ctx.setLineDash(it.strict ? [7, 5] : []);
       ctx.beginPath();
       for (let j = 0; j < rows - 1; j++) {
@@ -382,12 +397,12 @@ export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onS
     };
 
     for (const it of visible) {
-      const width = selectedId === it.id ? 3.25 : 2.5;
-      if ((it.kind === 'explicit-y' || it.kind === 'funcdef') && it.fx) plotFx(it.fx, it.color, width);
+      const width = selectedId === it.id ? 4.25 : 3.75;
+      if ((it.kind === 'explicit-y' || it.kind === 'funcdef' || it.kind === 'fit') && it.fx) plotFx(it.fx, it.color, width);
       if (it.kind === 'ineq-y' && it.fx) plotFx(it.fx, it.color, width, it.strict, it.shade);
       if (it.kind === 'explicit-x' && it.fy) plotFy(it.fy, it.color, width);
     }
-    for (const e of extras) if (e.fx) plotFx(e.fx, e.color, 2.25);
+    for (const e of extras) if (e.fx) plotFx(e.fx, e.color, 3.75);
 
     // points
     const drawPoint = (x: number, y: number, color: string, label?: string) => {
@@ -395,7 +410,7 @@ export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onS
       const [px, py] = [X(x), Y(y)];
       ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+      ctx.arc(px, py, 5.5, 0, Math.PI * 2);
       ctx.fill();
       if (label) {
         ctx.font = '13px "DM Sans", ui-sans-serif, system-ui, sans-serif';
@@ -418,20 +433,17 @@ export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onS
     for (const k of keyPoints) {
       const [px, py] = [X(k.x), Y(k.y)];
       if (px < -10 || px > w + 10 || py < -10 || py > h + 10) continue;
-      ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = '#8a8a8a';
-      ctx.lineWidth = 2.5;
+      ctx.fillStyle = '#9b9b9b';
       ctx.beginPath();
-      ctx.arc(px, py, 5, 0, Math.PI * 2);
+      ctx.arc(px, py, 5.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.stroke();
       const keyId = `${k.kind}:${k.x}:${k.y}`;
       if (pinnedKeys.includes(keyId) || (hoverKey && hoverKey.x === k.x && hoverKey.y === k.y)) {
         drawPoint(k.x, k.y, '#64748b', `(${fmt4(k.x)}, ${fmt4(k.y)})`);
       }
     }
     if (trace) drawPoint(trace.x, trace.y, trace.color, `(${fmt4(trace.x)}, ${fmt4(trace.y)})`);
-  }, [items, extras, view, size, selectedId, keyPoints, trace, hoverKey, pinnedKeys]);
+  }, [items, extras, view, size, selectedId, keyPoints, trace, hoverKey, pinnedKeys, showGrid, showNumbers]);
 
   // ---- interaction ------------------------------------------------------------------------
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -481,7 +493,7 @@ export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onS
     const [wx] = toWorld(px, py);
     let best: { id: string; y: number; color: string; d: number } | null = null;
     for (const it of items) {
-      if (it.hidden || !it.fx || !['explicit-y', 'funcdef', 'ineq-y'].includes(it.kind)) continue;
+      if (it.hidden || !it.fx || !['explicit-y', 'funcdef', 'ineq-y', 'fit'].includes(it.kind)) continue;
       const y = it.fx(wx);
       if (!Number.isFinite(y)) continue;
       const d = Math.abs(toPx(wx, y)[1] - py);

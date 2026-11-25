@@ -1,4 +1,4 @@
-import { parseLine, type Node, type RelOp } from './parser.ts';
+import { CARET, PLACEHOLDER, parseLine, type Node, type RelOp } from './parser.ts';
 
 /** Precedence used to decide where parentheses are needed when printing. */
 const PREC = { add: 1, mul: 2, neg: 3, pow: 4, atom: 5 } as const;
@@ -23,7 +23,8 @@ const paren = (s: string) => `\\left(${s}\\right)`;
 
 function wrap(n: Node, min: number): string {
   const s = toLatex(n);
-  return prec(n) < min ? paren(s) : s;
+  // typed parentheses are already included by toLatex
+  return !n.paren && prec(n) < min ? paren(s) : s;
 }
 
 /** Does printing `n` start with a digit (so "2·3" needs an explicit dot)? */
@@ -38,13 +39,27 @@ function formatNum(v: number): string {
   return String(v);
 }
 
+/** LaTeX for n without the parentheses the user typed around it (inside fractions, roots, …). */
+function inner(n: Node): string {
+  return toLatexCore(n);
+}
+
 export function toLatex(n: Node): string {
+  const body = toLatexCore(n);
+  return n.paren ? paren(body) : body;
+}
+
+function toLatexCore(n: Node): string {
   switch (n.type) {
     case 'num':
       return formatNum(n.value);
-    case 'var':
-      if (n.name === 'pi') return '\\pi';
-      return n.name;
+    case 'var': {
+      if (n.name === 'pi') return '\\pi ';
+      if (n.name === PLACEHOLDER) return '{\\color{#c4c4c4}\\blacksquare}';
+      if (n.name === CARET) return '{\\color{#2f6fb5}\\rule[-0.25em]{0.07em}{1.15em}}';
+      const sub = /^([A-Za-z])_(.+)$/.exec(n.name);
+      return sub ? `${sub[1]}_{${sub[2]}}` : n.name;
+    }
     case 'neg':
       return `-${wrap(n.arg, PREC.neg)}`;
     case 'fact':
@@ -55,10 +70,10 @@ export function toLatex(n: Node): string {
       return `\\left[${n.items.map(toLatex).join(',\\ ')}\\right]`;
     case 'bin': {
       const { op, left, right } = n;
-      if (op === '/') return `\\frac{${toLatex(left)}}{${toLatex(right)}}`;
+      if (op === '/') return `\\frac{${inner(left)}}{${inner(right)}}`;
       if (op === '^') {
         const base = left.type === 'call' && left.name !== 'abs' ? paren(toLatex(left)) : wrap(left, PREC.atom);
-        return `${base}^{${toLatex(right)}}`;
+        return `${base}^{${inner(right)}}`;
       }
       if (op === '+') return `${wrap(left, PREC.add)}+${wrap(right, PREC.add)}`;
       if (op === '-') return `${wrap(left, PREC.add)}-${wrap(right, PREC.mul)}`;
@@ -73,13 +88,13 @@ export function toLatex(n: Node): string {
       const args = n.args.map(toLatex);
       switch (n.name) {
         case 'sqrt':
-          return `\\sqrt{${args[0] ?? ''}}`;
+          return `\\sqrt{${n.args[0] ? inner(n.args[0]) : ''}}`;
         case 'cbrt':
           return `\\sqrt[3]{${args[0] ?? ''}}`;
         case 'nthroot':
           return `\\sqrt[${args[1] ?? 'n'}]{${args[0] ?? ''}}`;
         case 'abs':
-          return `\\left|${args[0] ?? ''}\\right|`;
+          return `\\left|${n.args[0] ? inner(n.args[0]) : ''}\\right|`;
         case 'log':
           return args.length > 1 ? `\\log_{${args[1]}}${paren(args[0])}` : `\\log${paren(args[0] ?? '')}`;
       }
@@ -94,12 +109,40 @@ export function toLatex(n: Node): string {
   }
 }
 
-const REL_LATEX: Record<RelOp, string> = { '=': '=', '<': '<', '>': '>', '<=': '\\le', '>=': '\\ge' };
+const REL_LATEX: Record<RelOp, string> = { '=': '=', '<': '<', '>': '>', '<=': '\\le ', '>=': '\\ge ', '~': '\\sim ' };
 
 /** LaTeX for a whole calculator line, or null if it can't be parsed (show the raw text then). */
 export function lineToLatex(text: string, userFunctions: Set<string>): string | null {
   try {
     const line = parseLine(text, userFunctions);
+    const lhs = toLatex(line.lhs);
+    return line.op && line.rhs ? `${lhs}${REL_LATEX[line.op]}${toLatex(line.rhs)}` : lhs;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * LaTeX for the row being edited: half-typed input is shown as far as it goes (missing operands
+ * become gray boxes) and the text cursor is drawn at its position inside the math.
+ * Returns null if even the lenient parse fails (the raw text is shown instead).
+ */
+export function editingLatex(text: string, caret: number, userFunctions: Set<string>): string | null {
+  const at = Math.max(0, Math.min(text.length, caret));
+  const withCaret = text.slice(0, at) + CARET + text.slice(at);
+  try {
+    const line = parseLine(withCaret, userFunctions, true);
+    const lhs = toLatex(line.lhs);
+    return line.op && line.rhs ? `${lhs}${REL_LATEX[line.op]}${toLatex(line.rhs)}` : lhs;
+  } catch {
+    return null;
+  }
+}
+
+/** Lenient version of lineToLatex for rows that are only partly valid (shows gray boxes). */
+export function lenientLatex(text: string, userFunctions: Set<string>): string | null {
+  try {
+    const line = parseLine(text, userFunctions, true);
     const lhs = toLatex(line.lhs);
     return line.op && line.rhs ? `${lhs}${REL_LATEX[line.op]}${toLatex(line.rhs)}` : lhs;
   } catch {
