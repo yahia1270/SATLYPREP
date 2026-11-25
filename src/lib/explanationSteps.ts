@@ -279,7 +279,54 @@ function groupStepsToCap(steps: string[], maxSteps = 5): string[] {
   return grouped;
 }
 
+/**
+ * A step that does nothing ("Divide by 1", "Subtract 0", "Multiply both sides by $1$", "Add 0").
+ * Template-generated explanations sometimes include these; they add noise and no information.
+ */
+const NUM = (n: string) => `\\$?\\s*${n}\\s*\\$?`;
+const LEAD = '^\\s*(?:(?:then|next|now|finally)[,\\s]+)?';
+const TAIL = '\\s*[.:;!]?\\s*$';
+/** "Divide by 1", "Multiply both sides of the equation by $1$." */
+const NO_OP_SCALE_RE = new RegExp(
+  `${LEAD}(?:divide|multiply)(?:\\s+both\\s+sides)?(?:\\s+of\\s+the\\s+equation)?\\s+by\\s*${NUM('1')}${TAIL}`,
+  'i'
+);
+/** "Subtract 0", "Add $0$ to both sides." */
+const NO_OP_SHIFT_RE = new RegExp(
+  `${LEAD}(?:subtract|add)\\s*${NUM('0')}(?:\\s+(?:from|to)\\s+both\\s+sides)?${TAIL}`,
+  'i'
+);
+
+export function isNoOpExplanationStep(step: string): boolean {
+  const plain = step
+    .replace(/\*\*/g, '')
+    .replace(/^\s*step\s*\d+\s*[:.\-–—]\s*/i, '')
+    .trim();
+  return NO_OP_SCALE_RE.test(plain) || NO_OP_SHIFT_RE.test(plain);
+}
+
+/** Removes whole sentences/lines that are no-op steps from an explanation before saving. */
+export function stripNoOpExplanationSteps(text: string): string {
+  return text
+    .split('\n')
+    .map((line) =>
+      line
+        .split(/(?<=[.!?])\s+(?=[A-Z])/)
+        .filter((sentence) => !isNoOpExplanationStep(sentence))
+        .join(' ')
+    )
+    .filter((line, idx, arr) => line.trim() !== '' || (idx > 0 && arr[idx - 1].trim() !== ''))
+    .join('\n')
+    .trim();
+}
+
 export function parseExplanationSteps(raw: string | null | undefined): string[] {
+  const steps = parseExplanationStepsRaw(raw);
+  const meaningful = steps.filter((step) => !isNoOpExplanationStep(step));
+  return meaningful.length > 0 ? meaningful : steps;
+}
+
+function parseExplanationStepsRaw(raw: string | null | undefined): string[] {
   const normalized = (raw || '').replace(/\r\n/g, '\n').trim();
   if (!normalized) return [];
 

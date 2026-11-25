@@ -32,6 +32,11 @@ import {
 
 import { MAX_PLAUSIBLE_SOLVE_MS, resolveServerTimedMs } from '../helpers/answerTiming.ts';
 
+import {
+  isPlausibleSubmittedResponse,
+  isQuestionResponseCorrect,
+} from '../../lib/studentProducedResponse.ts';
+
 const router = Router();
 
 const examsCatalogLimiter = createAuditedRateLimiter({
@@ -98,6 +103,7 @@ async function getModulePayload(attemptId: number, moduleRow: typeof examModules
         passageText: r.question.passageText,
         promptText: r.question.promptText,
         diagramUrl: r.question.diagramUrl,
+        questionType: r.question.questionType,
         selectedChoice: saved?.selectedChoice ?? null,
         isMarkedForReview: saved?.isMarkedForReview ?? false,
         choices: choicesRows
@@ -479,7 +485,7 @@ router.post('/attempts/:attemptId/answer', requireAuth, examActionLimiter, async
       .object({
         moduleId: z.number().int().positive(),
         questionId: z.number().int().positive(),
-        selectedChoice: z.enum(['A', 'B', 'C', 'D']).nullable().optional(),
+        selectedChoice: z.string().trim().min(1).max(8).refine(isPlausibleSubmittedResponse, 'Enter A–D or a valid numeric answer.').nullable().optional(),
         isMarkedForReview: z.boolean().optional(),
         timeSpentMs: z.number().int().min(0).max(3600000).optional(),
       })
@@ -741,7 +747,7 @@ router.post('/attempts/:attemptId/submit-module', requireAuth, examActionLimiter
       const q = qMap.get(ans.questionId);
       if (!q) continue;
       if (ans.selectedChoice) {
-        const isCorrect = q.correctChoice === ans.selectedChoice;
+        const isCorrect = isQuestionResponseCorrect(q, ans.selectedChoice);
         if (isCorrect) correctInModule += 1;
         await db
           .update(examAnswers)

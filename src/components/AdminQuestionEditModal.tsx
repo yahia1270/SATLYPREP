@@ -1,4 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  SPR_QUESTION_TYPE,
+  isSprQuestionType,
+  joinAcceptedAnswers,
+  splitAcceptedAnswers,
+  validateAcceptedAnswers,
+} from '../lib/studentProducedResponse.ts';
 import { AlertCircle, Lightbulb, Loader2, Pencil, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { MathText } from './MathText.tsx';
@@ -31,7 +38,9 @@ export interface EditableAdminQuestion {
   passageText: string | null;
   promptText: string;
   diagramUrl: string | null;
-  correctChoice: 'A' | 'B' | 'C' | 'D';
+  questionType?: string;
+  /** "A"–"D" for multiple choice; "|"-separated accepted answers for grid-in questions. */
+  correctChoice: string;
   explanation: string;
   isPublished: boolean;
   isPremium: boolean;
@@ -90,9 +99,23 @@ export function AdminQuestionEditModal({
   const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard' | 'boss'>(
     initialQuestion?.difficulty || 'medium'
   );
-  const [correctChoice, setCorrectChoice] = useState<'A' | 'B' | 'C' | 'D'>(
-    initialQuestion?.correctChoice || 'A'
+  const [questionType, setQuestionType] = useState<'multiple_choice' | 'student_produced_response'>(
+    isSprQuestionType(initialQuestion?.questionType) ? SPR_QUESTION_TYPE : 'multiple_choice'
   );
+  const isSpr = questionType === SPR_QUESTION_TYPE;
+  const [correctChoice, setCorrectChoice] = useState<'A' | 'B' | 'C' | 'D'>(
+    /^[ABCD]$/.test(initialQuestion?.correctChoice || '')
+      ? (initialQuestion!.correctChoice as 'A' | 'B' | 'C' | 'D')
+      : 'A'
+  );
+  const [acceptedAnswersText, setAcceptedAnswersText] = useState<string>(
+    isSprQuestionType(initialQuestion?.questionType)
+      ? splitAcceptedAnswers(initialQuestion?.correctChoice).join(', ')
+      : ''
+  );
+  const [diagramAlt, setDiagramAlt] = useState('');
+  const [diagramUploading, setDiagramUploading] = useState(false);
+  const diagramFileRef = useRef<HTMLInputElement | null>(null);
   const [isPublished, setIsPublished] = useState<boolean>(initialQuestion?.isPublished ?? true);
   const [isPremium, setIsPremium] = useState<boolean>(initialQuestion?.isPremium ?? false);
   const [diagramUrl, setDiagramUrl] = useState<string>(initialQuestion?.diagramUrl || '');
@@ -143,7 +166,15 @@ export function AdminQuestionEditModal({
           setDomainId(q.domainId);
           setTopicId(q.topicId);
           setDifficulty(q.difficulty);
-          setCorrectChoice(q.correctChoice);
+          if (isSprQuestionType(q.questionType)) {
+            setQuestionType(SPR_QUESTION_TYPE);
+            setAcceptedAnswersText(splitAcceptedAnswers(q.correctChoice).join(', '));
+          } else {
+            setQuestionType('multiple_choice');
+            if (/^[ABCD]$/.test(q.correctChoice)) {
+              setCorrectChoice(q.correctChoice as 'A' | 'B' | 'C' | 'D');
+            }
+          }
           setIsPublished(q.isPublished);
           setIsPremium(q.isPremium);
           setDiagramUrl(q.diagramUrl || '');
@@ -253,7 +284,17 @@ export function AdminQuestionEditModal({
       setError('Diagram URL must be an http(s) URL or a relative path starting with /.');
       return;
     }
-    if (choices.some((c) => c.choiceText.trim().length === 0)) {
+    const acceptedAnswers = acceptedAnswersText
+      .split(/[,|;]/)
+      .map((a) => a.trim())
+      .filter(Boolean);
+    if (isSpr) {
+      const check = validateAcceptedAnswers(acceptedAnswers);
+      if (!check.ok) {
+        setError(check.error || 'Add at least one valid accepted answer.');
+        return;
+      }
+    } else if (choices.some((c) => c.choiceText.trim().length === 0)) {
       setError('All four answer choices (A–D) must have text.');
       return;
     }
@@ -270,16 +311,20 @@ export function AdminQuestionEditModal({
         passageText: passageText.trim() || null,
         promptText: trimmedPrompt,
         diagramUrl: trimmedDiagram || null,
-        correctChoice,
+        questionType,
+        correctChoice: isSpr ? joinAcceptedAnswers(acceptedAnswers) : correctChoice,
+        ...(isSpr ? { acceptedAnswers } : {}),
         explanation: trimmedExplanation,
         isPublished,
         isPremium,
-        choices: choices.map((c) => ({
-          label: c.label,
-          choiceText: c.choiceText.trim(),
-          wrongExplanation:
-            c.label === correctChoice ? null : c.wrongExplanation.trim() || null,
-        })),
+        choices: isSpr
+          ? []
+          : choices.map((c) => ({
+              label: c.label,
+              choiceText: c.choiceText.trim(),
+              wrongExplanation:
+                c.label === correctChoice ? null : c.wrongExplanation.trim() || null,
+            })),
       };
 
       const res = questionId
@@ -449,6 +494,38 @@ export function AdminQuestionEditModal({
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Question Type
+                  </label>
+                  <select
+                    value={questionType}
+                    onChange={(e) =>
+                      setQuestionType(e.target.value as 'multiple_choice' | 'student_produced_response')
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  >
+                    <option value="multiple_choice">Multiple choice (A–D)</option>
+                    <option value={SPR_QUESTION_TYPE}>Student-produced response (grid-in)</option>
+                  </select>
+                </div>
+                {isSpr ? (
+                  <div>
+                    <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      Accepted Answers
+                    </label>
+                    <input
+                      type="text"
+                      value={acceptedAnswersText}
+                      onChange={(e) => setAcceptedAnswersText(e.target.value)}
+                      placeholder="e.g. 1/2, 0.5"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    />
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                      Comma-separated. Equivalent forms (.5, 0.5, 1/2, 2/4) and correctly truncated/rounded decimals are accepted automatically.
+                    </p>
+                  </div>
+                ) : (
+                <div>
+                  <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
                     Correct Choice
                   </label>
                   <select
@@ -463,6 +540,7 @@ export function AdminQuestionEditModal({
                     ))}
                   </select>
                 </div>
+                )}
                 <div className="flex items-end gap-4 pb-2">
                   <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
@@ -497,6 +575,64 @@ export function AdminQuestionEditModal({
                   placeholder="https://... or /images/..."
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
                 />
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={diagramAlt}
+                    onChange={(e) => setDiagramAlt(e.target.value)}
+                    placeholder="Alt text (describe the figure)"
+                    aria-label="Diagram alt text"
+                    className="flex-1 min-w-[12rem] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                  <input
+                    ref={diagramFileRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="sr-only"
+                    aria-label="Upload diagram image"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      if (diagramAlt.trim().length < 3) {
+                        setError('Enter alt text describing the figure before uploading.');
+                        return;
+                      }
+                      if (file.size > 3 * 1024 * 1024) {
+                        setError('Diagram images must be 3 MB or smaller.');
+                        return;
+                      }
+                      setDiagramUploading(true);
+                      setError(null);
+                      try {
+                        const dataUrl = await new Promise<string>((resolve, reject) => {
+                          const reader = new FileReader();
+                          reader.onload = () => resolve(String(reader.result));
+                          reader.onerror = () => reject(new Error('Could not read the file.'));
+                          reader.readAsDataURL(file);
+                        });
+                        const r = await apiFetch<{ url: string }>('/api/admin/question-diagrams', {
+                          method: 'POST',
+                          body: JSON.stringify({ dataUrl, altText: diagramAlt.trim() }),
+                        });
+                        setDiagramUrl(r.url);
+                        setDiagramPreviewFailed(false);
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : 'Diagram upload failed.');
+                      } finally {
+                        setDiagramUploading(false);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={diagramUploading}
+                    onClick={() => diagramFileRef.current?.click()}
+                    className="px-3 py-2 rounded-lg border border-blue-300 text-blue-700 dark:text-blue-300 font-semibold disabled:opacity-50"
+                  >
+                    {diagramUploading ? 'Uploading…' : 'Upload image'}
+                  </button>
+                </div>
                 {diagramUrl.trim() && !safePreviewDiagram && (
                   <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
                     Must be an http(s) URL or a relative path starting with /.
@@ -555,7 +691,7 @@ export function AdminQuestionEditModal({
                 )}
               </div>
 
-              <div className="space-y-2 text-xs">
+              <div className={`space-y-2 text-xs ${isSpr ? 'hidden' : ''}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-slate-700 dark:text-slate-200">
                     Answer Choices &amp; Wrong-Choice Hints

@@ -295,6 +295,18 @@ export const questions = pgTable('questions', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+/** Uploaded figures for questions (served at /api/question-bank/diagrams/:id). */
+export const questionDiagrams = pgTable('question_diagrams', {
+  id: serial('id').primaryKey(),
+  mimeType: text('mime_type').notNull(),
+  imageDataBase64: text('image_data_base64').notNull(),
+  altText: text('alt_text').notNull().default(''),
+  uploadedByUserId: integer('uploaded_by_user_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 export const answerChoices = pgTable(
   'answer_choices',
   {

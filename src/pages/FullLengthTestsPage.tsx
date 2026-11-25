@@ -1,4 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { QuestionDiagram } from '../components/QuestionDiagram.tsx';
+import { SprAnswerInput } from '../components/SprAnswerInput.tsx';
+import { isSprQuestionType, validateSprResponse } from '../lib/studentProducedResponse.ts';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -71,6 +74,7 @@ interface ExamQuestionItem {
   passageText: string | null;
   promptText: string;
   diagramUrl: string | null;
+  questionType?: string;
   selectedChoice: 'A' | 'B' | 'C' | 'D' | null;
   isMarkedForReview: boolean;
   choices: Array<{ label: 'A' | 'B' | 'C' | 'D'; choiceText: string }>;
@@ -410,6 +414,55 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
     }
   };
 
+  // Time on the current question since it was shown (or since its last save). The server caps
+  // this against its own clock, so it only needs to be a best-effort measurement.
+  const questionShownAtRef = useRef(Date.now());
+  useEffect(() => {
+    questionShownAtRef.current = Date.now();
+  }, [currentIdx, activeTest?.module.id]);
+  const takeElapsedMs = () => {
+    const now = Date.now();
+    const elapsed = Math.max(0, now - questionShownAtRef.current);
+    questionShownAtRef.current = now;
+    return elapsed;
+  };
+
+  const sprSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleSprInput = (raw: string) => {
+    if (!activeTest) return;
+    const q = activeTest.questions[currentIdx];
+    if (!q) return;
+    const value = raw.trim();
+    setActiveTest((prev) =>
+      prev
+        ? {
+            ...prev,
+            questions: prev.questions.map((item) =>
+              item.id === q.id
+                ? { ...item, selectedChoice: (value || null) as unknown as 'A' | null }
+                : item
+            ),
+          }
+        : null
+    );
+    if (sprSaveTimerRef.current) clearTimeout(sprSaveTimerRef.current);
+    if (!value || validateSprResponse(value).ok) {
+      const attemptId = activeTest.attempt.id;
+      const moduleId = activeTest.module.id;
+      sprSaveTimerRef.current = setTimeout(() => {
+        void apiFetch(`/api/exams/attempts/${attemptId}/answer`, {
+          method: 'POST',
+          body: JSON.stringify({
+            moduleId,
+            questionId: q.id,
+            selectedChoice: value || null,
+            timeSpentMs: takeElapsedMs(),
+          }),
+        }).catch(() => {});
+      }, 600);
+    }
+  };
+
   const handleSelectAnswer = async (choice: 'A' | 'B' | 'C' | 'D') => {
     if (!activeTest) return;
     const q = activeTest.questions[currentIdx];
@@ -433,7 +486,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
           moduleId: activeTest.module.id,
           questionId: q.id,
           selectedChoice: choice,
-          timeSpentMs: 1500,
+          timeSpentMs: takeElapsedMs(),
         }),
       });
     } catch {
@@ -663,15 +716,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                   )}
 
                   <div className="space-y-4">
-                    {q.diagramUrl && (
-                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 bg-white dark:bg-slate-950">
-                        <img
-                          src={q.diagramUrl}
-                          alt="Question diagram"
-                          className="max-h-60 mx-auto object-contain"
-                        />
-                      </div>
-                    )}
+                    {q.diagramUrl && <QuestionDiagram url={q.diagramUrl} />}
                     <div className="text-base font-medium leading-relaxed">
                       <MathText
                         text={q.promptText}
@@ -686,8 +731,19 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                       />
                     </div>
 
+                    {isSprQuestionType(q.questionType) && (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+                        <SprAnswerInput
+                          key={q.id}
+                          value={q.selectedChoice ?? ''}
+                          showSubmit={false}
+                          onChange={handleSprInput}
+                        />
+                      </div>
+                    )}
+
                     <div className="space-y-2.5">
-                      {q.choices.map((c) => {
+                      {(isSprQuestionType(q.questionType) ? [] : q.choices).map((c) => {
                         const selected = q.selectedChoice === c.label;
                         return (
                           <button

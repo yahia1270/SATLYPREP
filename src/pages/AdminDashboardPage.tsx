@@ -93,7 +93,8 @@ interface AdminQuestion {
   passageText: string | null;
   promptText: string;
   diagramUrl: string | null;
-  correctChoice: 'A' | 'B' | 'C' | 'D';
+  correctChoice: string;
+  questionType?: string;
   explanation: string;
   isPublished: boolean;
   isPremium: boolean;
@@ -274,6 +275,26 @@ export function AdminDashboardPage({
     totalPages: 1,
   });
   const [qSearch, setQSearch] = useState('');
+  const [qQuality, setQQuality] = useState<
+    'all' | 'missing_diagram' | 'short_explanation' | 'grid_in' | 'multiple_choice'
+  >('all');
+  const qQualityRef = useRef(qQuality);
+  qQualityRef.current = qQuality;
+  const [templateGroupsOpen, setTemplateGroupsOpen] = useState(false);
+  const [templateGroupsSubject, setTemplateGroupsSubject] = useState<'math' | 'reading-writing'>('math');
+  const [templateGroups, setTemplateGroups] = useState<{
+    groupCount: number;
+    questionsInGroups: number;
+    totalQuestions: number;
+    groups: Array<{
+      key: string;
+      size: number;
+      topicName: string;
+      samplePrompt: string;
+      questions: Array<{ id: number; code: string }>;
+    }>;
+  } | null>(null);
+  const [templateGroupsLoading, setTemplateGroupsLoading] = useState(false);
   const [securityLogs, setSecurityLogs] = useState<
     Array<{
       id: number;
@@ -498,6 +519,7 @@ export function AdminDashboardPage({
           limit: '100',
         });
         if (searchText.trim()) params.set('search', searchText.trim());
+        if (qQualityRef.current !== 'all') params.set('quality', qQualityRef.current);
         const qs = await apiFetch<{
           questions: AdminQuestion[];
           total: number;
@@ -544,6 +566,7 @@ export function AdminDashboardPage({
         limit: '100',
       });
       if (qSearchRef.current.trim()) qParams.set('search', qSearchRef.current.trim());
+      if (qQualityRef.current !== 'all') qParams.set('quality', qQualityRef.current);
 
       const [ov, cur, qs, ex, rs, us, rp, dc, sec, pay, ags] = await Promise.all([
         apiFetch<OverviewStats>('/api/admin/overview'),
@@ -647,7 +670,7 @@ export function AdminDashboardPage({
       loadQuestionsPage(1, qSearch);
     }, 250);
     return () => clearTimeout(timer);
-  }, [loadQuestionsPage, qSearch]);
+  }, [loadQuestionsPage, qSearch, qQuality]);
 
   const filteredQuestions = questions;
 
@@ -995,6 +1018,11 @@ export function AdminDashboardPage({
             } else {
               delete out.isPremium;
             }
+            // Optional grid-in columns: drop blanks so multiple-choice rows validate as before.
+            const typeRaw = String(row.questionType ?? '').trim().toLowerCase();
+            if (!typeRaw) delete out.questionType;
+            else out.questionType = typeRaw === 'spr' || typeRaw === 'grid-in' ? 'student_produced_response' : typeRaw;
+            if (!String(row.acceptedAnswers ?? '').trim()) delete out.acceptedAnswers;
             return out;
           });
           setImportRows(normalized);
@@ -1008,8 +1036,9 @@ export function AdminDashboardPage({
     const sampleSlug = curriculum?.topics[0]?.slug || 'words-in-context';
     const sampleDom = curriculum?.domains[0]?.slug || 'craft-and-structure';
     const csv = [
-      'code,subjectSlug,domainSlug,topicSlug,difficulty,passageText,promptText,choiceA,choiceB,choiceC,choiceD,correctChoice,explanation,hintA,hintB,hintC,hintD,isPublished',
-      `RW-SAMPLE-01,reading-writing,${sampleDom},${sampleSlug},medium,"Short reading passage text.","Which choice completes the text?","option A","option B","option C","option D",A,"Explanation for why A is correct.",,"Hint if student selects B","Hint if student selects C","Hint if student selects D",true`,
+      'code,subjectSlug,domainSlug,topicSlug,difficulty,passageText,promptText,choiceA,choiceB,choiceC,choiceD,correctChoice,explanation,hintA,hintB,hintC,hintD,isPublished,questionType,acceptedAnswers,diagramUrl',
+      `RW-SAMPLE-01,reading-writing,${sampleDom},${sampleSlug},medium,"Short reading passage text.","Which choice completes the text?","option A","option B","option C","option D",A,"Explanation for why A is correct.",,"Hint if student selects B","Hint if student selects C","Hint if student selects D",true,multiple_choice,,`,
+      `M-SPR-SAMPLE-01,math,<math-domain-slug>,<math-topic-slug>,medium,,"If 2x = 1, what is the value of x?",,,,,,"Divide both sides of 2x = 1 by 2 to get x = 1/2.",,,,,true,student_produced_response,"1/2|0.5",`,
     ].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -1783,6 +1812,7 @@ export function AdminDashboardPage({
     try {
       const params = new URLSearchParams();
       if (qSearch.trim()) params.set('search', qSearch.trim());
+      if (qQuality !== 'all') params.set('quality', qQuality);
       const query = params.toString();
       const res = await apiFetch<{ ids: number[]; total: number }>(
         `/api/admin/questions/ids${query ? `?${query}` : ''}`
@@ -2921,6 +2951,70 @@ export function AdminDashboardPage({
       {/* TAB: QUESTIONS CRUD */}
       {tab === 'questions' && (
         <div className="space-y-4">
+          {templateGroupsOpen && (
+            <section
+              aria-label="Near-duplicate question groups"
+              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-display font-bold">Near-duplicate (templated) questions</h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Questions whose prompts are identical once numbers are ignored. Practice sessions,
+                    daily picks and auto-built tests serve at most one question per group.
+                  </p>
+                </div>
+                <select
+                  aria-label="Subject for near-duplicate grouping"
+                  value={templateGroupsSubject}
+                  onChange={async (e) => {
+                    const subj = e.target.value as 'math' | 'reading-writing';
+                    setTemplateGroupsSubject(subj);
+                    setTemplateGroupsLoading(true);
+                    try {
+                      setTemplateGroups(
+                        await apiFetch(`/api/admin/questions/template-groups?subject=${subj}`)
+                      );
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Failed to group questions.');
+                    } finally {
+                      setTemplateGroupsLoading(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                >
+                  <option value="math">Math</option>
+                  <option value="reading-writing">Reading &amp; Writing</option>
+                </select>
+              </div>
+              {templateGroupsLoading && <p className="text-xs text-slate-500">Grouping questions…</p>}
+              {templateGroups && !templateGroupsLoading && (
+                <>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    {templateGroups.questionsInGroups} of {templateGroups.totalQuestions} questions fall into{' '}
+                    {templateGroups.groupCount} template groups.
+                  </p>
+                  <ul className="divide-y divide-slate-100 dark:divide-slate-800 max-h-96 overflow-y-auto text-xs">
+                    {templateGroups.groups.map((g) => (
+                      <li key={g.key} className="py-2.5 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 font-bold tabular-nums">
+                            ×{g.size}
+                          </span>
+                          <span className="font-semibold">{g.topicName}</span>
+                        </div>
+                        <p className="text-slate-600 dark:text-slate-300 line-clamp-2">{g.samplePrompt}</p>
+                        <p className="font-mono text-[11px] text-slate-500 break-words">
+                          {g.questions.map((q) => q.code).join(', ')}
+                          {g.size > g.questions.length ? ` … +${g.size - g.questions.length} more` : ''}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </section>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
               <div className="relative w-full sm:w-80">
@@ -2939,6 +3033,49 @@ export function AdminDashboardPage({
                   className="pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm w-full"
                 />
               </div>
+              <select
+                aria-label="Question quality filter"
+                value={qQuality}
+                onChange={(e) => {
+                  setQQuality(e.target.value as typeof qQuality);
+                  setQPage(1);
+                  setSelectedAllMatching(false);
+                  setSelectedQIds([]);
+                  setConfirmBulkDelete(false);
+                }}
+                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"
+              >
+                <option value="all">All questions</option>
+                <option value="missing_diagram">Mentions a figure/graph but has no diagram</option>
+                <option value="short_explanation">Short or filler explanations</option>
+                <option value="grid_in">Student-produced response (grid-in)</option>
+                <option value="multiple_choice">Multiple choice</option>
+              </select>
+              <button
+                type="button"
+                onClick={async () => {
+                  const next = !templateGroupsOpen;
+                  setTemplateGroupsOpen(next);
+                  if (next && !templateGroups) {
+                    setTemplateGroupsLoading(true);
+                    try {
+                      setTemplateGroups(
+                        await apiFetch(
+                          `/api/admin/questions/template-groups?subject=${templateGroupsSubject}`
+                        )
+                      );
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Failed to group questions.');
+                    } finally {
+                      setTemplateGroupsLoading(false);
+                    }
+                  }
+                }}
+                aria-expanded={templateGroupsOpen}
+                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold"
+              >
+                {templateGroupsOpen ? 'Hide near-duplicates' : 'Find near-duplicates'}
+              </button>
               {filteredQuestions.length > 0 && (
                 <button
                   type="button"

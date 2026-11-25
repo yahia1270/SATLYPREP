@@ -55,7 +55,7 @@ function detectImageMimeFromMagicBytes(buf: Buffer): 'image/png' | 'image/jpeg' 
   return null;
 }
 
-function parseAndValidateImageDataUrl(rawDataUrl: string): ParsedValidatedImage | null {
+export function parseAndValidateImageDataUrl(rawDataUrl: string): ParsedValidatedImage | null {
   const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(
     rawDataUrl.trim()
   );

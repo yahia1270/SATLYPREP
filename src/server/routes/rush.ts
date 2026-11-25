@@ -35,6 +35,11 @@ import {
   resolveServerTimedMs,
 } from '../helpers/answerTiming.ts';
 
+import {
+  isPlausibleSubmittedResponse,
+  isQuestionResponseCorrect,
+} from '../../lib/studentProducedResponse.ts';
+
 const router = Router();
 
 const rushOverviewLimiter = createAuditedRateLimiter({
@@ -477,6 +482,7 @@ router.post('/start', requireAuth, rushSessionStartLimiter, async (req: AuthRequ
           passageText: q.passageText,
           promptText: q.promptText,
           diagramUrl: q.diagramUrl,
+          questionType: q.questionType,
           targetTimeSec: targetMeta.targetSec,
           timeSource: targetMeta.source,
           sampleCount: targetMeta.sampleCount,
@@ -572,6 +578,7 @@ router.get('/:sessionId/resume', requireAuth, rushSessionStartLimiter, async (re
           passageText: q.passageText,
           promptText: q.promptText,
           diagramUrl: q.diagramUrl,
+          questionType: q.questionType,
           targetTimeSec: limitMeta.targetSec,
           timeSource: limitMeta.source,
           sampleCount: limitMeta.sampleCount,
@@ -621,7 +628,7 @@ router.post('/:sessionId/answer', requireAuth, rushActionLimiter, async (req: Au
       .object({
         questionId: z.number().int().positive(),
         questionOrder: z.number().int().min(1),
-        selectedChoice: z.enum(['A', 'B', 'C', 'D']).nullable(),
+        selectedChoice: z.string().trim().min(1).max(8).refine(isPlausibleSubmittedResponse, 'Enter A–D or a valid numeric answer.').nullable(),
         isExpired: z.boolean().default(false),
         timeSpentMs: z.number().int().min(0).max(3600000),
       })
@@ -708,7 +715,7 @@ router.post('/:sessionId/answer', requireAuth, rushActionLimiter, async (req: Au
     const exceededTime = parsed.data.isExpired || timeSpentMs > limitMeta.limitMs;
     const isCorrect =
       parsed.data.selectedChoice !== null &&
-      question.correctChoice === parsed.data.selectedChoice;
+      isQuestionResponseCorrect(question, parsed.data.selectedChoice);
     const starsEarned = computeRushStars(timeSpentMs, limitMeta.limitMs, isCorrect);
 
     await db.insert(rushSessionAnswers).values({

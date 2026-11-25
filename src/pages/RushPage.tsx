@@ -1,4 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { QuestionDiagram } from '../components/QuestionDiagram.tsx';
+import { SprAnswerInput } from '../components/SprAnswerInput.tsx';
+import {
+  formatAcceptedAnswers,
+  isSprQuestionType,
+  validateSprResponse,
+} from '../lib/studentProducedResponse.ts';
 import {
   ArrowLeft,
   ArrowRight,
@@ -86,6 +93,7 @@ interface RushQuestion {
   passageText: string | null;
   promptText: string;
   diagramUrl: string | null;
+  questionType?: string;
   targetTimeSec?: number;
   timeSource?: 'student_avg' | 'expected';
   sampleCount?: number;
@@ -195,6 +203,23 @@ export function RushPage({
   const [configOpen, setConfigOpen] = useState(false);
   const [subjectSlug, setSubjectSlug] = useState<'math' | 'reading-writing' | 'mixed'>('math');
   const [subjectMeta, setSubjectMeta] = useState<SubjectMeta | null>(null);
+  const [difficultyCounts, setDifficultyCounts] = useState<Record<
+    string,
+    Record<string, number>
+  > | null>(null);
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ counts: Record<string, Record<string, number>> }>(
+      '/api/question-bank/difficulty-counts'
+    )
+      .then((r) => {
+        if (active) setDifficultyCounts(r.counts);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [apiFetch]);
   const [domainId, setDomainId] = useState<number | 'all'>('all');
   const [selectedTopicIds, setSelectedTopicIds] = useState<number[]>([]);
   const [difficulty, setDifficulty] = useState<'mixed' | 'easy' | 'medium' | 'hard' | 'boss'>('mixed');
@@ -208,6 +233,10 @@ export function RushPage({
   const [rushQuestions, setRushQuestions] = useState<RushQuestion[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [selectedChoice, setSelectedChoice] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
+  const [sprValue, setSprValue] = useState('');
+  useEffect(() => {
+    setSprValue('');
+  }, [currentIdx]);
   const [questionFeedback, setQuestionFeedback] = useState<{
     isCorrect: boolean;
     correctChoice: string;
@@ -934,15 +963,7 @@ export function RushPage({
               </div>
             )}
 
-            {q.diagramUrl && (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 bg-white dark:bg-slate-950">
-                <img
-                  src={q.diagramUrl}
-                  alt="Question diagram"
-                  className="max-h-60 mx-auto object-contain"
-                />
-              </div>
-            )}
+            {q.diagramUrl && <QuestionDiagram url={q.diagramUrl} />}
 
             <div className="text-base font-medium leading-relaxed text-slate-900 dark:text-slate-100">
               <MathText
@@ -958,8 +979,36 @@ export function RushPage({
               />
             </div>
 
+            {isSprQuestionType(q.questionType) && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2">
+                {questionFeedback ? (
+                  <div className="text-sm space-y-1">
+                    <div className="font-semibold text-slate-800 dark:text-slate-200">
+                      Your answer:{' '}
+                      <span className="font-mono">{questionFeedback.selectedChoice || '—'}</span>
+                    </div>
+                    <div className="font-semibold text-emerald-700 dark:text-emerald-300">
+                      Correct answer: {formatAcceptedAnswers(questionFeedback.correctChoice)}
+                    </div>
+                  </div>
+                ) : (
+                  <SprAnswerInput
+                    value={sprValue}
+                    showSubmit={false}
+                    onChange={(v) => {
+                      setSprValue(v);
+                      setSelectedChoice(
+                        validateSprResponse(v).ok ? (v.trim() as unknown as 'A') : null
+                      );
+                    }}
+                    onSubmit={() => selectedChoice && submitAnswerAndAdvance(selectedChoice)}
+                  />
+                )}
+              </div>
+            )}
+
             <div className="grid gap-2.5">
-              {q.choices.map((c) => {
+              {(isSprQuestionType(q.questionType) ? [] : q.choices).map((c) => {
                 const selected = selectedChoice === c.label;
                 const isRevealed = questionFeedback !== null;
                 const isRightChoice = isRevealed && questionFeedback.correctChoice === c.label;
@@ -1796,10 +1845,18 @@ export function RushPage({
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
                 >
                   <option value="mixed">Mixed</option>
-                  <option value="easy">Easy</option>
-                  <option value="medium">Medium</option>
-                  <option value="hard">Hard</option>
-                  <option value="boss">Boss</option>
+                  {(['easy', 'medium', 'hard', 'boss'] as const)
+                    .filter(
+                      (d) =>
+                        difficulty === d ||
+                        !difficultyCounts ||
+                        (difficultyCounts[subjectSlug]?.[d] ?? 0) > 0
+                    )
+                    .map((d) => (
+                      <option key={d} value={d}>
+                        {d.charAt(0).toUpperCase() + d.slice(1)}
+                      </option>
+                    ))}
                 </select>
               </div>
             </div>
