@@ -388,19 +388,22 @@ function ModuleGrid({ group, onOpen }: { group: ModuleGroup; onOpen: (item: Exam
           <span className="block text-sm font-semibold">{omitted}</span>omitted
         </span>
       </div>
-      <ol className="grid grid-cols-7 gap-1.5 w-fit">
+      <ol
+        className="grid w-fit"
+        style={{ gridTemplateColumns: 'repeat(7, 1.5rem)', gap: '0.5rem' }}
+      >
         {group.items.map((item) => {
           const o = outcomeOf(item);
           const label = `Question ${item.questionOrder}: ${
             o === 'correct' ? 'Correct' : o === 'incorrect' ? 'Incorrect' : 'Omitted'
           }${item.isMarkedForReview ? ' · marked for review' : ''}`;
           return (
-            <li key={item.questionId} className="relative group">
+            <li key={item.questionId} className="relative group h-6 w-6">
               <button
                 type="button"
                 onClick={() => onOpen(item)}
                 aria-label={`${label}. Review question`}
-                className={`relative h-8 w-8 rounded-md border transition-transform hover:scale-110 focus-visible:scale-110 ${
+                className={`relative block h-6 w-6 rounded-[5px] border transition-shadow hover:ring-2 hover:ring-blue-400 hover:ring-offset-1 dark:hover:ring-offset-slate-950 ${
                   o === 'correct'
                     ? 'bg-emerald-500 border-emerald-600'
                     : o === 'incorrect'
