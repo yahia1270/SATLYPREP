@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { backdropClose, useEscapeToClose } from '../hooks/useEscapeToClose.ts';
 import {
   ArrowRight,
   BookOpen,
@@ -106,6 +107,7 @@ function DailySubjectMiniCard({
       </div>
 
       <div className="space-y-2.5 pt-2 border-t border-slate-200/80 dark:border-slate-800">
+        {item.stats.attemptCount > 0 && (
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
             <div className="flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
@@ -127,12 +129,13 @@ function DailySubjectMiniCard({
             </div>
           </div>
         </div>
+        )}
 
         <div className="flex items-center justify-between gap-2 text-[11px]">
           <span className="text-slate-500 dark:text-slate-400 tabular-nums">
             {item.stats.attemptCount > 0
               ? `${item.stats.studentCount} ${item.stats.studentCount === 1 ? 'student' : 'students'} (${item.stats.attemptCount} tries)`
-              : 'No student attempts yet'}
+              : 'Be the first to solve this one'}
           </span>
 
           {signedIn && item.userStatus.solvedToday ? (
@@ -225,6 +228,10 @@ export function DailyChallengePopup() {
     }
   };
 
+  useEscapeToClose(Boolean(open && daily && daily.rw && daily.math), () => {
+    void dismissPopup();
+  });
+
   const startDaily = async (target: 'both' | 'reading-writing' | 'math') => {
     setLaunching(true);
     setError(null);
@@ -260,9 +267,17 @@ export function DailyChallengePopup() {
   return (
     <>
       {open && daily && daily.rw && daily.math && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
-            <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={backdropClose(() => void dismissPopup())}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="daily-challenge-title"
+            className="modal-panel w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl"
+          >
+            <div className="modal-sticky-header bg-white dark:bg-slate-900 p-4 sm:p-6 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-blue-600 dark:text-blue-400">
                   <Sparkles className="h-3.5 w-3.5" />
@@ -273,26 +288,31 @@ export function DailyChallengePopup() {
                     </span>
                   )}
                 </div>
-                <h2 className="text-xl font-display font-bold text-slate-900 dark:text-white mt-1.5">
+                <h2
+                  id="daily-challenge-title"
+                  className="text-lg sm:text-xl font-display font-bold text-slate-900 dark:text-white mt-1.5"
+                >
                   {daily.studyStreak > 0
                     ? `Keep your ${daily.studyStreak}-day streak going!`
                     : 'Kick off today with 2 quick Question Bank picks'}
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                  Solve today’s random Reading &amp; Writing and Math questions and see how your pace and accuracy stack up against other students.
+                  {daily.rw.stats.attemptCount + daily.math.stats.attemptCount > 0
+                    ? 'Solve today’s random Reading & Writing and Math questions and see how your pace and accuracy stack up against other students.'
+                    : 'Solve today’s random Reading & Writing and Math questions — be one of the first students to try them.'}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={dismissPopup}
                 aria-label="Close daily challenge popup"
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="p-6 space-y-5">
+            <div className="p-4 sm:p-6 space-y-5">
               {error && (
                 <div className="rounded-xl border border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/30 p-3 text-xs text-rose-700 dark:text-rose-300">
                   {error}
@@ -443,7 +463,7 @@ export function DailyQuestionsSection() {
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Two random Question Bank picks refreshed daily with real student average time and accuracy.
+              Two random Question Bank picks refreshed daily. Once students have solved them, you’ll see their average time and accuracy here.
             </p>
           </div>
 

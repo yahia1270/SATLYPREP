@@ -13,6 +13,8 @@ export interface StudentGradeItem {
   imageUrl: string;
   createdAt: string;
   updatedAt: string;
+  /** Admin confirmed this result belongs to a SatlyPrep student who prepared on the platform. */
+  isVerifiedPlatformStudent?: boolean;
 }
 
 export interface WatermarkOptions {
@@ -21,6 +23,8 @@ export interface WatermarkOptions {
   studentLabel?: string;
   examSession?: string;
   maxDimension?: number;
+  /** Solid black boxes (fractions of width/height) burned in to hide personal data. */
+  redactions?: Array<{ x: number; y: number; w: number; h: number }>;
 }
 
 export interface WatermarkedImageResult {
@@ -101,10 +105,22 @@ export async function applyMultipleWatermarksToFile(
     // 1. Base screenshot
     ctx.drawImage(img, 0, 0, width, height);
 
+    // 1b. Privacy redactions (full name, registration number, DOB…) — drawn into the pixels
+    // before watermarking, so the hidden content is never uploaded.
+    ctx.fillStyle = '#000';
+    for (const r of opts.redactions ?? []) {
+      ctx.fillRect(
+        Math.floor(r.x * width) - 2,
+        Math.floor(r.y * height) - 2,
+        Math.ceil(r.w * width) + 4,
+        Math.ceil(r.h * height) + 4
+      );
+    }
+
     const baseUnit = Math.max(14, Math.round(Math.min(width, height) * 0.026));
-    const primaryStamp = (opts.primaryText || 'SatlyPrep · Verified Student Result').trim();
+    const primaryStamp = (opts.primaryText || 'SatlyPrep · Student Result').trim();
     const secondaryStamp = (
-      opts.secondaryText || 'SATLYPREP OFFICIAL ARCHIVE · PROTECTED'
+      opts.secondaryText || 'SATLYPREP STUDENT RESULTS · PROTECTED'
     ).trim();
 
     // 2. Watermark Layer A: Dense diagonal primary wordmark grid (-30 deg)
@@ -221,7 +237,7 @@ export async function applyMultipleWatermarksToFile(
     // Bottom-right stamp
     const brText = opts.examSession?.trim()
       ? `SatlyPrep Archive · ${opts.examSession.trim()}`
-      : 'SatlyPrep Official Student Results';
+      : 'SatlyPrep Student Results';
     const brWidth = Math.min(ctx.measureText(brText).width + 20, width - pad * 2);
     const brX = width - pad - brWidth;
     const brY = height - pad - stampH - Math.max(22, Math.round(baseUnit * 1.4));

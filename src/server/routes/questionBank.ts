@@ -9,8 +9,10 @@ import {
   domains,
   examAnswers,
   examAttempts,
+  exams,
   practiceSessions,
   questionAnnotations,
+  questionDiagrams,
   questionAttempts,
   questions,
   reportedQuestions,
@@ -22,9 +24,11 @@ import {
 } from '../../db/schema.ts';
 import { ensureSeeded } from '../../db/seed.ts';
 import { formatExplanationPayload } from '../../lib/explanationSteps.ts';
+import { pickDistinctTemplates, questionTemplateKey } from '../../lib/questionTemplates.ts';
 import { AuthRequest, optionalAuth, requireAuth } from '../../middleware/auth.ts';
 import {
   computeStudyStreak,
+  getQuestionIdsServedToday,
   getUserDailyUsage,
   getUserFullAnalytics,
 } from '../helpers/analytics.ts';
@@ -41,6 +45,13 @@ import {
   createAuditedRateLimiter,
   trackQuestionExtractionVolume,
 } from '../helpers/securityAudit.ts';
+import { plausibleTimeAvg, resolveServerTimedMs } from '../helpers/answerTiming.ts';
+
+import {
+  isPlausibleSubmittedResponse,
+  isQuestionResponseCorrect,
+  isSprQuestionType,
+} from '../../lib/studentProducedResponse.ts';
 
 const router = Router();
 
@@ -80,6 +91,53 @@ const reviewReadLimiter = createAuditedRateLimiter({
 const paginationQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(10000).default(1),
   limit: z.coerce.number().int().min(1).max(MAX_REVIEW_PAGE_LIMIT).default(DEFAULT_REVIEW_PAGE_LIMIT),
+});
+
+router.get('/diagrams/:id', async (req, res) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid diagram ID.' });
+    const [row] = await db
+      .select({ mimeType: questionDiagrams.mimeType, imageDataBase64: questionDiagrams.imageDataBase64 })
+      .from(questionDiagrams)
+      .where(eq(questionDiagrams.id, id))
+      .limit(1);
+    if (!row || !/^image\/(png|jpeg|webp)$/.test(row.mimeType)) {
+      return res.status(404).json({ error: 'Diagram not found.' });
+    }
+    res.setHeader('Content-Type', row.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+    return res.send(Buffer.from(row.imageDataBase64, 'base64'));
+  } catch (error) {
+    console.error('Error serving question diagram:', error);
+    return res.status(500).json({ error: 'Failed to load diagram.' });
+  }
+});
+
+/** Published question counts per subject and difficulty (used to hide empty filter options). */
+router.get('/difficulty-counts', catalogReadLimiter, async (_req, res) => {
+  try {
+    const rows = await db
+      .select({ slug: subjects.slug, difficulty: questions.difficulty, n: count() })
+      .from(questions)
+      .innerJoin(subjects, eq(questions.subjectId, subjects.id))
+      .where(eq(questions.isPublished, true))
+      .groupBy(subjects.slug, questions.difficulty);
+    const out: Record<string, Record<string, number>> = { mixed: {} };
+    for (const r of rows) {
+      out[r.slug] = out[r.slug] || {};
+      out[r.slug][r.difficulty] = Number(r.n);
+      out.mixed[r.difficulty] = (out.mixed[r.difficulty] || 0) + Number(r.n);
+    }
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json({ counts: out });
+  } catch (error) {
+    console.error('Error in GET /api/question-bank/difficulty-counts:', error);
+    res.status(500).json({ error: 'Failed to load difficulty counts.' });
+  }
 });
 
 router.get('/overview', optionalAuth, catalogReadLimiter, async (req: AuthRequest, res) => {
@@ -216,7 +274,13 @@ router.get('/overview', optionalAuth, catalogReadLimiter, async (req: AuthReques
         .map((t) => ({ topicId: t.id, topicName: t.name, attempts: 0, accuracyPct: null }));
     }
 
+    const [{ value: publishedExamCount }] = await db
+      .select({ value: count() })
+      .from(exams)
+      .where(eq(exams.isPublished, true));
+
     res.json({
+      publishedExamCount: Number(publishedExamCount),
       subjects: analytics.subjectSummaries,
       questionAnalytics: {
         questionsAttempted: analytics.totalAttempted,
@@ -250,7 +314,11 @@ const subjectQuerySchema = z.object({
       'highest_accuracy',
     ])
     .default('random'),
-  questionType: z.enum(['all', 'multiple_choice', 'free_response']).default('all'),
+  questionType: z
+    .enum(['all', 'multiple_choice', 'student_produced_response', 'free_response'])
+    .default('all')
+    // "free_response" is the old name for grid-in questions.
+    .transform((v) => (v === 'free_response' ? 'student_produced_response' : v)),
 });
 
 router.get('/subject/:slug', optionalAuth, catalogReadLimiter, async (req: AuthRequest, res) => {
@@ -441,8 +509,26 @@ router.get('/subject/:slug', optionalAuth, catalogReadLimiter, async (req: AuthR
         .map((a) => a.questionId)
     ).size;
 
+    // Per-option question counts so the UI can hide filter options with no questions
+    // (e.g. "Boss" when no question has that difficulty).
+    const filterOptionCounts = {
+      difficulty: {
+        easy: subjectQuestions.filter((q) => q.difficulty === 'easy').length,
+        medium: subjectQuestions.filter((q) => q.difficulty === 'medium').length,
+        hard: subjectQuestions.filter((q) => q.difficulty === 'hard').length,
+        boss: subjectQuestions.filter((q) => q.difficulty === 'boss').length,
+      },
+      questionType: {
+        multiple_choice: subjectQuestions.filter((q) => q.questionType !== 'student_produced_response').length,
+        student_produced_response: subjectQuestions.filter(
+          (q) => q.questionType === 'student_produced_response'
+        ).length,
+      },
+    };
+
     res.json({
       subject,
+      filterOptionCounts,
       totalQuestions: totalSubjectQuestions,
       filteredAvailableCount: filteredQuestions.length,
       uniqueSolved: totalUniqueSolved,
@@ -485,6 +571,9 @@ const startPracticeSchema = z.object({
     .optional(),
   quantity: z.number().int().min(1).max(MAX_PRACTICE_BATCH).optional(),
   questionIds: z.array(z.number().int().positive()).max(MAX_PRACTICE_BATCH).optional(),
+  questionType: z
+    .enum(['all', 'multiple_choice', 'student_produced_response', 'free_response'])
+    .optional(),
 });
 
 router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: AuthRequest, res) => {
@@ -493,8 +582,27 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
     const userId = req.dbUser!.id;
     const parsed = startPracticeSchema.safeParse(req.body);
     if (!parsed.success) {
+      const fieldErrors = parsed.error.issues.map((issue) => {
+        const field = String(issue.path[0] ?? 'request');
+        let message: string;
+        if (field === 'quantity' || field === 'questionIds') {
+          message =
+            issue.code === 'too_big'
+              ? `Practice sessions are capped at ${MAX_PRACTICE_BATCH} questions per batch.`
+              : `${field} must be ${field === 'quantity' ? 'a whole number from 1' : 'a list of up to'} ${MAX_PRACTICE_BATCH}${field === 'quantity' ? '' : ' question IDs'}.`;
+        } else if (field === 'mode') {
+          message = 'mode must be one of: dynamic, all_topics, custom, mistakes, saved.';
+        } else if (issue.code === 'invalid_value' && 'values' in issue) {
+          message = `${field} must be one of: ${(issue.values as unknown[]).join(', ')}.`;
+        } else {
+          message = `${field}: ${issue.message}`;
+        }
+        return { field, message };
+      });
       return res.status(400).json({
-        error: `Invalid practice configuration. Practice sessions are capped at ${MAX_PRACTICE_BATCH} questions per batch.`,
+        error: fieldErrors[0]?.message ?? 'Invalid practice configuration.',
+        code: 'INVALID_PRACTICE_CONFIG',
+        fieldErrors,
       });
     }
 
@@ -614,6 +722,14 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
       candidates = candidates.filter((q) => q.difficulty === input.difficulty);
     }
 
+    if (input.questionType && input.questionType !== 'all') {
+      const wantSpr =
+        input.questionType === 'student_produced_response' || input.questionType === 'free_response';
+      candidates = candidates.filter(
+        (q) => (q.questionType === 'student_produced_response') === wantSpr
+      );
+    }
+
     if (input.mode === 'saved' || input.completion === 'bookmarked') {
       candidates = candidates.filter((q) => bookmarkSet.has(q.id));
     } else if (input.mode === 'mistakes' || input.completion === 'incorrect') {
@@ -712,6 +828,12 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
       }
     }
 
+    // At most one question per template group (same question, different numbers) per session,
+    // unless the student explicitly picked the questions or the pool is too small.
+    if (!(input.questionIds && input.questionIds.length > 0)) {
+      candidates = pickDistinctTemplates(candidates, candidates.length);
+    }
+
     const requestedQty = Math.min(
       MAX_PRACTICE_BATCH,
       input.quantity ??
@@ -721,11 +843,32 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
           ? 10
           : 15)
     );
-    const maxFreeLeft = hasPremium
-      ? requestedQty
-      : Math.max(1, usage.dailyQuestionLimit - usage.dailyQuestionAttempts);
-    const finalQty = Math.min(requestedQty, candidates.length, maxFreeLeft, MAX_PRACTICE_BATCH);
-    const selected = candidates.slice(0, finalQty);
+    let selected: typeof candidates;
+    if (hasPremium) {
+      selected = candidates.slice(0, Math.min(requestedQty, candidates.length, MAX_PRACTICE_BATCH));
+    } else {
+      // Free plan: count every question *served* today (not just answered) toward the daily
+      // limit. Questions already served today can be served again at no extra cost.
+      const servedToday = await getQuestionIdsServedToday(userId);
+      const newAllowance = Math.max(0, usage.dailyQuestionLimit - servedToday.size);
+      selected = [];
+      let newCount = 0;
+      for (const q of candidates) {
+        if (selected.length >= Math.min(requestedQty, MAX_PRACTICE_BATCH)) break;
+        if (servedToday.has(q.id)) {
+          selected.push(q);
+        } else if (newCount < newAllowance) {
+          selected.push(q);
+          newCount += 1;
+        }
+      }
+      if (selected.length === 0) {
+        return res.status(402).json({
+          error: `Free plan daily limit reached: you've opened ${usage.dailyQuestionLimit} Question Bank questions today. Finish the ones you've started, or upgrade to Premium for unlimited access.`,
+          code: 'FREE_LIMIT_REACHED',
+        });
+      }
+    }
 
     const selectedIds = selected.map((q) => q.id);
 
@@ -779,6 +922,7 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
         passageText: q.passageText,
         promptText: q.promptText,
         diagramUrl: q.diagramUrl,
+        questionType: q.questionType,
         isBookmarked: bookmarkSet.has(q.id),
         previousStatus,
         choices: choicesRows
@@ -817,7 +961,7 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
     const bodySchema = z
       .object({
         questionId: z.number().int().positive(),
-        selectedChoice: z.enum(['A', 'B', 'C', 'D']),
+        selectedChoice: z.string().trim().min(1).max(8).refine(isPlausibleSubmittedResponse, 'Enter A–D or a valid numeric answer.'),
         timeSpentMs: z.number().int().min(0).max(3600000).default(0),
       })
       .strict();
@@ -867,7 +1011,7 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
       });
     }
 
-    const isCorrect = question.correctChoice === parsed.data.selectedChoice;
+    const isCorrect = isQuestionResponseCorrect(question, parsed.data.selectedChoice);
 
     // Prevent duplicate attempt credit inside the same session for the same question
     const [existingInSession] = await db
@@ -893,6 +1037,18 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
         }
       }
 
+      // Server-side timing: the session's questions were served at session.startedAt; time
+      // already credited to other answers in this session can't be counted again.
+      const [{ value: creditedMs }] = await db
+        .select({ value: sql<number>`coalesce(sum(${questionAttempts.timeSpentMs}), 0)::int` })
+        .from(questionAttempts)
+        .where(and(eq(questionAttempts.sessionId, sessionId), eq(questionAttempts.userId, userId)));
+      const timeSpentMs = resolveServerTimedMs({
+        clientMs: parsed.data.timeSpentMs,
+        windowStart: session.startedAt,
+        alreadyAccountedMs: Number(creditedMs),
+      });
+
       await db.insert(questionAttempts).values({
         userId,
         questionId: question.id,
@@ -900,7 +1056,7 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
         sourceMode: 'question_bank',
         selectedChoice: parsed.data.selectedChoice,
         isCorrect,
-        timeSpentMs: parsed.data.timeSpentMs,
+        timeSpentMs,
       });
 
       await evaluateReferralQualificationForUser(userId).catch((err) => {
@@ -942,6 +1098,8 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
       const hint =
         rawHint.length > 0
           ? rawHint
+          : isSprQuestionType(question.questionType)
+          ? `${parsed.data.selectedChoice} isn't correct. Re-check your work (and the units or form the question asks for), then try again.`
           : `Choice ${parsed.data.selectedChoice} does not match what the question asks. Re-check the key constraint and try another option.`;
 
       return res.json({
@@ -1264,6 +1422,7 @@ router.get('/bookmarks', requireAuth, reviewReadLimiter, async (req: AuthRequest
           difficulty: r.question.difficulty,
           passageText: r.question.passageText,
           promptText: r.question.promptText,
+          questionType: r.question.questionType,
           answerLocked: !canViewAnswer,
           correctChoice: canViewAnswer ? r.question.correctChoice : null,
           ...(canViewAnswer
@@ -1459,6 +1618,7 @@ router.get('/mistakes', requireAuth, reviewReadLimiter, async (req: AuthRequest,
           difficulty: r.question.difficulty,
           passageText: r.question.passageText,
           promptText: r.question.promptText,
+          questionType: r.question.questionType,
           correctChoice: r.question.correctChoice,
           ...formatExplanationPayload(r.question.explanation, isAdmin || hasPremium),
           wrongCount: st.wrongCount,
@@ -1810,8 +1970,19 @@ async function getOrCreateDailyPair() {
       )
     );
 
-  const rwPool = rwAll.filter((q) => !recentIds.has(q.id));
-  const mathPool = mathAll.filter((q) => !recentIds.has(q.id));
+  // Avoid repeating a recent daily pick, and avoid any question from the same template group
+  // (same question with different numbers) as a pick in the last 7 days.
+  const recentTemplateKeys = new Set(
+    [...rwAll, ...mathAll]
+      .filter((q) => recentIds.has(q.id))
+      .map((q) => questionTemplateKey(q.promptText, q.passageText))
+  );
+  const isFresh = (q: (typeof rwAll)[number]) =>
+    !recentIds.has(q.id) && !recentTemplateKeys.has(questionTemplateKey(q.promptText, q.passageText));
+  const rwFresh = rwAll.filter(isFresh);
+  const mathFresh = mathAll.filter(isFresh);
+  const rwPool = rwFresh.length > 0 ? rwFresh : rwAll.filter((q) => !recentIds.has(q.id));
+  const mathPool = mathFresh.length > 0 ? mathFresh : mathAll.filter((q) => !recentIds.has(q.id));
   const rwPickPool = rwPool.length > 0 ? rwPool : rwAll;
   const mathPickPool = mathPool.length > 0 ? mathPool : mathAll;
 
@@ -1868,7 +2039,7 @@ async function getQuestionCommunityStats(questionIds: number[]) {
       attemptCount: count(),
       studentCount: sql<number>`count(distinct ${questionAttempts.userId})`,
       correctCount: sql<number>`coalesce(sum(case when ${questionAttempts.isCorrect} then 1 else 0 end), 0)`,
-      avgTimeMs: sql<number | null>`avg(nullif(${questionAttempts.timeSpentMs}, 0))`,
+      avgTimeMs: plausibleTimeAvg(questionAttempts.timeSpentMs),
     })
     .from(questionAttempts)
     .where(inArray(questionAttempts.questionId, questionIds))
@@ -2135,6 +2306,7 @@ router.post('/daily/start', requireAuth, sessionStartLimiter, async (req: AuthRe
         passageText: q.passageText,
         promptText: q.promptText,
         diagramUrl: q.diagramUrl,
+        questionType: q.questionType,
         isBookmarked: bookmarkSet.has(q.id),
         previousStatus,
         communityStats: statsMap.get(q.id) || {

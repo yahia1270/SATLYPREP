@@ -93,6 +93,15 @@ export async function createPaymentCheckoutForUser(
   }
 
   const resolvedPlan = resolveSubscriptionPlan(planId, now, monthlyPriceEgp, billingType);
+  if (!resolvedPlan && String(planId || '').trim().startsWith('exam:')) {
+    return {
+      ok: false,
+      status: 400,
+      error:
+        'Registration for this SAT date has closed, so its Exam Pass is no longer available. Please choose an upcoming exam date or a duration pass.',
+      code: 'EXAM_PLAN_EXPIRED',
+    };
+  }
   if (!resolvedPlan) {
     return {
       ok: false,

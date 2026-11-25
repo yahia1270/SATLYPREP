@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { EscapeToClose } from '../hooks/useEscapeToClose.ts';
 import {
   AlertCircle,
   ArrowRight,
@@ -164,13 +165,16 @@ export function NewsPopupModal({
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={() => void dismissCurrent(activeItem)}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) void dismissCurrent(activeItem);
+      }}
     >
+      <EscapeToClose onClose={() => void dismissCurrent(activeItem)} />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="satly-news-popup-title"
-        className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+        className="modal-panel w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div

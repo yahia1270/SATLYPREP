@@ -514,7 +514,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                               )}
                             </div>
                             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                              Official SAT · {exam.daysUntil}{' '}
+                              SAT test date · {exam.daysUntil}{' '}
                               {exam.daysUntil === 1 ? 'day' : 'days'} until exam · Reg. by{' '}
                               {exam.registrationDeadline}
                             </p>

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { EscapeToClose } from '../hooks/useEscapeToClose.ts';
 import {
   Calendar,
   CheckCircle2,
@@ -11,10 +12,11 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { usePublishedExamCount } from '../hooks/usePublishedExamCount.ts';
 import {
   FOCUS_SECTION_OPTIONS,
   GRADE_LEVEL_OPTIONS,
-  getUpcomingSatExams,
+  getSatExamsOpenForRegistration,
   isKnownSatExamDate,
 } from '../lib/satDates.ts';
 import {
@@ -24,6 +26,7 @@ import {
 
 export function StudentOnboardingModal() {
   const { profile, apiFetch, refreshAccount } = useAuth();
+  const publishedExamCount = usePublishedExamCount();
   const [manualOpen, setManualOpen] = useState(false);
 
   useEffect(() => {
@@ -34,7 +37,7 @@ export function StudentOnboardingModal() {
 
   const shouldOpen = Boolean(profile && (!profile.onboardingCompleted || manualOpen));
 
-  const upcomingExams = useMemo(() => getUpcomingSatExams(), []);
+  const upcomingExams = useMemo(() => getSatExamsOpenForRegistration(), []);
 
   const [displayName, setDisplayName] = useState('');
   const [examSelection, setExamSelection] = useState<string>('');
@@ -74,7 +77,10 @@ export function StudentOnboardingModal() {
       setWeeklyStudyHours(profile.weeklyStudyHours);
     }
     if (profile.examDate) {
-      if (isKnownSatExamDate(profile.examDate)) {
+      if (
+        isKnownSatExamDate(profile.examDate) &&
+        upcomingExams.some((ex) => ex.date === profile.examDate)
+      ) {
         setExamSelection(profile.examDate);
       } else {
         setExamSelection('custom');
@@ -179,15 +185,24 @@ export function StudentOnboardingModal() {
   const canDismiss = (profile.onboardingCompleted && manualOpen) || isAdmin;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && canDismiss && !submitting) void handleDismissOrClose();
+      }}
+    >
+      <EscapeToClose
+        enabled={canDismiss && !submitting}
+        onClose={() => void handleDismissOrClose()}
+      />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="student-onboarding-title"
-        className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl"
+        className="modal-panel w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl"
       >
         {/* Header */}
-        <div className="px-6 py-5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 flex items-start justify-between gap-4">
+        <div className="modal-sticky-header px-4 sm:px-6 py-4 sm:py-5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex items-start justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400">
               <Sparkles className="h-3.5 w-3.5" />
@@ -427,7 +442,9 @@ export function StudentOnboardingModal() {
                 </div>
               ) : (
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed pt-1">
-                  No problem! Try Full-Length Practice Test #1 or FLASH to establish your baseline score.
+                  {publishedExamCount && publishedExamCount > 0
+                    ? 'No problem! Try Full-Length Practice Test #1 or FLASH to establish your baseline score.'
+                    : 'No problem! Try FLASH to establish your baseline score.'}
                 </p>
               )}
             </div>

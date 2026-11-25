@@ -1,6 +1,6 @@
 {
   "name": "SATLY",
-  "description": "Professional Digital SAT preparation platform featuring a comprehensive Question Bank, Rush timed drills, adaptive Full-Length Tests, and performance analytics.",
+  "description": "Professional Digital SAT preparation platform featuring a comprehensive Question Bank, FLASH timed drills, adaptive Full-Length Tests, and performance analytics.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

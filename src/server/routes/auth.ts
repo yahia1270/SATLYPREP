@@ -27,6 +27,12 @@ import {
 } from '../middleware/rateLimit.ts';
 import { logAuditedAlert, logSecurityEvent } from '../helpers/securityAudit.ts';
 import {
+  ADMIN_GATE_LOCKOUT_MS,
+  ADMIN_GATE_MAX_FAILURES,
+  getAdminGateLockout,
+  requireAdmin2faForSensitive,
+} from '../helpers/adminSecurity.ts';
+import {
   SATLY_SESSION_COOKIE,
   clearSessionCookie,
   createDbSession,
@@ -104,11 +110,13 @@ const twoFactorVerifyLimiter = createRateLimiter({
 
 const adminGateVerifyLimiter = createRateLimiter({
   bucket: 'auth-admin-gate-verify',
-  maxAttempts: 6,
+  // Request-volume guard (per user, any IP). Wrong-code lockout is enforced separately via
+  // getAdminGateLockout() so successful unlocks don't consume it.
+  maxAttempts: 10,
   windowMs: 15 * 60 * 1000,
   keyFn: (req) => {
     const authReq = req as AuthRequest;
-    return `${getClientIp(req)}:${authReq.dbUser?.id ?? 'anon'}`;
+    return authReq.dbUser?.id ? `user:${authReq.dbUser.id}` : `ip:${getClientIp(req)}`;
   },
   message: 'Too many administrator access code attempts. Please wait 15 minutes and try again.',
 });
@@ -337,6 +345,18 @@ router.post('/verification-resend', (req, res) => {
 });
 
 // 5. Mint HttpOnly / Secure / SameSite server session cookie from verified Firebase ID token
+const SESSION_MINT_DEDUPE_MS = 30_000;
+const recentSessionMints = new Map<
+  string,
+  { at: number; promise: ReturnType<typeof createDbSession> }
+>();
+function pruneRecentSessionMints() {
+  const now = Date.now();
+  for (const [k, v] of recentSessionMints) {
+    if (now - v.at > SESSION_MINT_DEDUPE_MS) recentSessionMints.delete(k);
+  }
+}
+
 router.post('/session', sessionMintLimiter, async (req, res) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -408,14 +428,34 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
     const forceNew = Boolean(req.body?.forceNew);
     let sessionToken: string | undefined = session && !forceNew ? matchedRawToken : undefined;
     if (!session || forceNew) {
-      const created = await createDbSession({
-        userId: dbUser.id,
-        userAgent: String(req.headers['user-agent'] || ''),
-        ipAddress: getClientIp(req),
-        twoFactorVerified: !dbUser.twoFactorEnabled,
-        adminGateVerified: false,
-      });
-      session = created.session;
+      // One sign-in = one session. If the same Firebase ID token (same iat) on the same device
+      // already minted a session moments ago (e.g. onAuthStateChanged + explicit sign-in call
+      // racing), hand back that session instead of creating a duplicate.
+      const userAgent = String(req.headers['user-agent'] || '');
+      const dedupeKey = `${dbUser.id}|${decoded.iat}|${userAgent}`;
+      pruneRecentSessionMints();
+      let mint = recentSessionMints.get(dedupeKey);
+      if (!mint) {
+        mint = {
+          at: Date.now(),
+          promise: createDbSession({
+            userId: dbUser.id,
+            userAgent,
+            ipAddress: getClientIp(req),
+            twoFactorVerified: !dbUser.twoFactorEnabled,
+            adminGateVerified: false,
+          }),
+        };
+        recentSessionMints.set(dedupeKey, mint);
+        mint.promise.catch(() => recentSessionMints.delete(dedupeKey));
+      }
+      const created = await mint.promise;
+      const [fresh] = await db
+        .select()
+        .from(userSessions)
+        .where(eq(userSessions.id, created.session.id))
+        .limit(1);
+      session = fresh && !fresh.revokedAt ? fresh : created.session;
       sessionToken = created.rawToken;
       setSessionCookie(res, req, created.rawToken);
     }
@@ -896,6 +936,20 @@ router.post(
         });
       }
 
+      // Strict per-user lockout: 5 wrong codes → 15 minutes locked (persisted in security logs,
+      // so it survives restarts and can't be reset by switching IP address).
+      const lockout = await getAdminGateLockout(user.id);
+      if (lockout.locked) {
+        res.setHeader('Retry-After', String(lockout.retryAfterSeconds));
+        return res.status(429).json({
+          error: `Too many incorrect access codes. Administrator access is locked for ${Math.ceil(
+            lockout.retryAfterSeconds / 60
+          )} more minute(s).`,
+          code: 'ADMIN_GATE_LOCKED',
+          retryAfterSeconds: lockout.retryAfterSeconds,
+        });
+      }
+
       const schema = z.object({ code: z.string().trim().min(4).max(32) });
       const parsed = schema.safeParse(req.body);
       if (!parsed.success) {
@@ -909,16 +963,36 @@ router.post(
 
       const matched = await bcrypt.compare(parsed.data.code, gateRow.codeHash);
       if (!matched) {
-        void logSecurityEvent({
+        await logSecurityEvent({
           eventType: 'ADMIN_GATE_FAILED',
           severity: 'warning',
           req,
           endpoint: 'POST /api/auth/admin-gate/verify',
+          details: { failureNumber: lockout.failures + 1 },
         });
-        return res.status(400).json({ error: 'Invalid administrator access code.' });
+        const remaining = ADMIN_GATE_MAX_FAILURES - (lockout.failures + 1);
+        if (remaining <= 0) {
+          await logSecurityEvent({
+            eventType: 'ADMIN_GATE_LOCKOUT',
+            severity: 'alert',
+            req,
+            endpoint: 'POST /api/auth/admin-gate/verify',
+            details: { lockoutMinutes: ADMIN_GATE_LOCKOUT_MS / 60_000 },
+          });
+          return res.status(429).json({
+            error: 'Too many incorrect access codes. Administrator access is locked for 15 minutes.',
+            code: 'ADMIN_GATE_LOCKED',
+            retryAfterSeconds: ADMIN_GATE_LOCKOUT_MS / 1000,
+          });
+        }
+        return res.status(400).json({
+          error: `Invalid administrator access code. ${remaining} attempt${
+            remaining === 1 ? '' : 's'
+          } left before a 15-minute lockout.`,
+        });
       }
 
-      clearRateLimit('auth-admin-gate-verify', `${getClientIp(req)}:${user.id}`);
+      clearRateLimit('auth-admin-gate-verify', `user:${user.id}`);
       const now = new Date();
 
       // Ensure every active session for this administrator is marked verified
@@ -964,7 +1038,7 @@ router.post(
         sessionToken = incomingRawToken;
       }
 
-      void logSecurityEvent({
+      await logSecurityEvent({
         eventType: 'ADMIN_GATE_UNLOCKED',
         severity: 'info',
         req,
@@ -1029,6 +1103,7 @@ router.post(
   requireAuth,
   requireAdmin,
   adminGateVerifyLimiter,
+  requireAdmin2faForSensitive('change the administrator access code'),
   async (req: AuthRequest, res) => {
     try {
       await ensureSeeded();
@@ -1038,7 +1113,10 @@ router.post(
         newCode: z
           .string()
           .trim()
-          .regex(/^\d{6}$/, 'New administrator access code must be exactly 6 digits.'),
+          .regex(
+            /^(?:\d{6}|[\x21-\x7E]{8,12})$/,
+            'New administrator access code must be 8–12 characters (letters, numbers or symbols, no spaces). Legacy 6-digit codes are still accepted.'
+          ),
       });
 
       const parsed = schema.safeParse(req.body);

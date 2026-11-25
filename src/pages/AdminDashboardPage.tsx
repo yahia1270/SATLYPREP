@@ -93,7 +93,8 @@ interface AdminQuestion {
   passageText: string | null;
   promptText: string;
   diagramUrl: string | null;
-  correctChoice: 'A' | 'B' | 'C' | 'D';
+  correctChoice: string;
+  questionType?: string;
   explanation: string;
   isPublished: boolean;
   isPremium: boolean;
@@ -107,7 +108,14 @@ interface AdminExam {
   estimatedDifficulty: string;
   isPublished: boolean;
   isPremium: boolean;
-  modules: Array<{ id: number; routingThresholdPct: number; title: string; questionCount: number }>;
+  modules: Array<{
+    id: number;
+    routingThresholdPct: number;
+    title: string;
+    questionCount: number;
+    assignedQuestionCount?: number;
+    requiredQuestionCount?: number;
+  }>;
 }
 
 interface AdminExamModuleQuestions {
@@ -267,6 +275,26 @@ export function AdminDashboardPage({
     totalPages: 1,
   });
   const [qSearch, setQSearch] = useState('');
+  const [qQuality, setQQuality] = useState<
+    'all' | 'missing_diagram' | 'short_explanation' | 'grid_in' | 'multiple_choice'
+  >('all');
+  const qQualityRef = useRef(qQuality);
+  qQualityRef.current = qQuality;
+  const [templateGroupsOpen, setTemplateGroupsOpen] = useState(false);
+  const [templateGroupsSubject, setTemplateGroupsSubject] = useState<'math' | 'reading-writing'>('math');
+  const [templateGroups, setTemplateGroups] = useState<{
+    groupCount: number;
+    questionsInGroups: number;
+    totalQuestions: number;
+    groups: Array<{
+      key: string;
+      size: number;
+      topicName: string;
+      samplePrompt: string;
+      questions: Array<{ id: number; code: string }>;
+    }>;
+  } | null>(null);
+  const [templateGroupsLoading, setTemplateGroupsLoading] = useState(false);
   const [securityLogs, setSecurityLogs] = useState<
     Array<{
       id: number;
@@ -318,6 +346,19 @@ export function AdminDashboardPage({
   } | null>(null);
   const [gateCurrentCode, setGateCurrentCode] = useState('');
   const [gateNewCode, setGateNewCode] = useState('');
+  const [require2faSetting, setRequire2faSetting] = useState<boolean | null>(null);
+  const [require2faSaving, setRequire2faSaving] = useState(false);
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ require2faForSensitiveActions: boolean }>('/api/admin/security-settings')
+      .then((r) => {
+        if (active) setRequire2faSetting(r.require2faForSensitiveActions);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [apiFetch]);
   const [gateStatusMsg, setGateStatusMsg] = useState<string | null>(null);
   const [gateChanging, setGateChanging] = useState(false);
   const [lockingSession, setLockingSession] = useState(false);
@@ -378,6 +419,7 @@ export function AdminDashboardPage({
     questionId?: number | null;
     initialQuestion?: Partial<EditableAdminQuestion> | null;
   } | null>(null);
+  const [autoFillingExamId, setAutoFillingExamId] = useState<number | null>(null);
   const [expandedExamIds, setExpandedExamIds] = useState<number[]>([]);
   const [examModulesById, setExamModulesById] = useState<
     Record<number, AdminExamModuleQuestions[]>
@@ -477,6 +519,7 @@ export function AdminDashboardPage({
           limit: '100',
         });
         if (searchText.trim()) params.set('search', searchText.trim());
+        if (qQualityRef.current !== 'all') params.set('quality', qQualityRef.current);
         const qs = await apiFetch<{
           questions: AdminQuestion[];
           total: number;
@@ -523,6 +566,7 @@ export function AdminDashboardPage({
         limit: '100',
       });
       if (qSearchRef.current.trim()) qParams.set('search', qSearchRef.current.trim());
+      if (qQualityRef.current !== 'all') qParams.set('quality', qQualityRef.current);
 
       const [ov, cur, qs, ex, rs, us, rp, dc, sec, pay, ags] = await Promise.all([
         apiFetch<OverviewStats>('/api/admin/overview'),
@@ -626,7 +670,7 @@ export function AdminDashboardPage({
       loadQuestionsPage(1, qSearch);
     }, 250);
     return () => clearTimeout(timer);
-  }, [loadQuestionsPage, qSearch]);
+  }, [loadQuestionsPage, qSearch, qQuality]);
 
   const filteredQuestions = questions;
 
@@ -974,6 +1018,11 @@ export function AdminDashboardPage({
             } else {
               delete out.isPremium;
             }
+            // Optional grid-in columns: drop blanks so multiple-choice rows validate as before.
+            const typeRaw = String(row.questionType ?? '').trim().toLowerCase();
+            if (!typeRaw) delete out.questionType;
+            else out.questionType = typeRaw === 'spr' || typeRaw === 'grid-in' ? 'student_produced_response' : typeRaw;
+            if (!String(row.acceptedAnswers ?? '').trim()) delete out.acceptedAnswers;
             return out;
           });
           setImportRows(normalized);
@@ -987,8 +1036,9 @@ export function AdminDashboardPage({
     const sampleSlug = curriculum?.topics[0]?.slug || 'words-in-context';
     const sampleDom = curriculum?.domains[0]?.slug || 'craft-and-structure';
     const csv = [
-      'code,subjectSlug,domainSlug,topicSlug,difficulty,passageText,promptText,choiceA,choiceB,choiceC,choiceD,correctChoice,explanation,hintA,hintB,hintC,hintD,isPublished',
-      `RW-SAMPLE-01,reading-writing,${sampleDom},${sampleSlug},medium,"Short reading passage text.","Which choice completes the text?","option A","option B","option C","option D",A,"Explanation for why A is correct.",,"Hint if student selects B","Hint if student selects C","Hint if student selects D",true`,
+      'code,subjectSlug,domainSlug,topicSlug,difficulty,passageText,promptText,choiceA,choiceB,choiceC,choiceD,correctChoice,explanation,hintA,hintB,hintC,hintD,isPublished,questionType,acceptedAnswers,diagramUrl',
+      `RW-SAMPLE-01,reading-writing,${sampleDom},${sampleSlug},medium,"Short reading passage text.","Which choice completes the text?","option A","option B","option C","option D",A,"Explanation for why A is correct.",,"Hint if student selects B","Hint if student selects C","Hint if student selects D",true,multiple_choice,,`,
+      `M-SPR-SAMPLE-01,math,<math-domain-slug>,<math-topic-slug>,medium,,"If 2x = 1, what is the value of x?",,,,,,"Divide both sides of 2x = 1 by 2 to get x = 1/2.",,,,,true,student_produced_response,"1/2|0.5",`,
     ].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -1762,6 +1812,7 @@ export function AdminDashboardPage({
     try {
       const params = new URLSearchParams();
       if (qSearch.trim()) params.set('search', qSearch.trim());
+      if (qQuality !== 'all') params.set('quality', qQuality);
       const query = params.toString();
       const res = await apiFetch<{ ids: number[]; total: number }>(
         `/api/admin/questions/ids${query ? `?${query}` : ''}`
@@ -1847,6 +1898,36 @@ export function AdminDashboardPage({
         ))}
       </div>
 
+      {!securityStatus.twoFactorEnabled && (
+        <div
+          role="alert"
+          className="rounded-2xl border-2 border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-4 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5">
+            <ShieldCheck className="h-5 w-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-bold text-rose-900 dark:text-rose-100">
+                Two-factor authentication is OFF for your admin account
+              </p>
+              <p className="text-xs text-rose-800 dark:text-rose-200 mt-0.5">
+                {require2faSetting !== false
+                  ? 'Role changes, bulk delete, export, refunds and access-code changes are blocked until you enable 2FA.'
+                  : 'Anyone with your Google password could act as an administrator. Enable an authenticator app now.'}
+              </p>
+            </div>
+          </div>
+          {onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600"
+            >
+              Enable 2FA now
+            </button>
+          )}
+        </div>
+      )}
+
       {error && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/30 p-4 text-sm text-rose-700 dark:text-rose-300">
           {error}
@@ -1856,31 +1937,6 @@ export function AdminDashboardPage({
       {/* TAB: OVERVIEW */}
       {tab === 'overview' && overview && (
         <div className="space-y-4">
-          {!securityStatus.twoFactorEnabled && (
-            <div className="rounded-2xl border border-purple-200 dark:border-purple-900/70 bg-purple-50/70 dark:bg-purple-950/30 p-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-start gap-2.5">
-                <ShieldCheck className="h-5 w-5 text-purple-600 dark:text-purple-400 shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-white">
-                    Protect your Administrator Account with Two-Factor Authentication (2FA)
-                  </p>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                    Add a 6-digit authenticator app &amp; single-use recovery backup codes before performing sensitive admin operations.
-                  </p>
-                </div>
-              </div>
-              {onNavigate && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('settings')}
-                  className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shrink-0 transition-colors"
-                >
-                  Enable 2FA in Settings
-                </button>
-              )}
-            </div>
-          )}
-
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             {[
               { label: 'Total Users', value: overview.totalUsers },
@@ -1939,6 +1995,44 @@ export function AdminDashboardPage({
               </div>
             )}
 
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-900 dark:text-white">
+                  Require 2FA for sensitive admin actions
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Role changes, bulk delete, export, refunds and access-code changes need an admin with 2FA verified on this session.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold">
+                <input
+                  type="checkbox"
+                  checked={require2faSetting !== false}
+                  disabled={require2faSetting === null || require2faSaving}
+                  onChange={async (e) => {
+                    const next = e.target.checked;
+                    setRequire2faSaving(true);
+                    setError(null);
+                    try {
+                      const r = await apiFetch<{ require2faForSensitiveActions: boolean }>(
+                        '/api/admin/security-settings',
+                        {
+                          method: 'PATCH',
+                          body: JSON.stringify({ require2faForSensitiveActions: next }),
+                        }
+                      );
+                      setRequire2faSetting(r.require2faForSensitiveActions);
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Failed to update setting.');
+                    } finally {
+                      setRequire2faSaving(false);
+                    }
+                  }}
+                />
+                <span>{require2faSetting !== false ? 'On' : 'Off'}</span>
+              </label>
+            </div>
+
             <form
               onSubmit={handleChangeAdminGateCode}
               className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1"
@@ -1959,18 +2053,17 @@ export function AdminDashboardPage({
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  New 6-Digit Code
+                  New Code (8–12 characters)
                 </label>
                 <input
                   type="password"
-                  inputMode="numeric"
-                  pattern="\d{6}"
-                  maxLength={6}
-                  autoComplete="off"
+                  minLength={8}
+                  maxLength={12}
+                  autoComplete="new-password"
                   required
                   value={gateNewCode}
-                  onChange={(e) => setGateNewCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="6 digits"
+                  onChange={(e) => setGateNewCode(e.target.value.replace(/\s/g, '').slice(0, 12))}
+                  placeholder="8–12 letters, numbers or symbols"
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono"
                 />
               </div>
@@ -1980,7 +2073,8 @@ export function AdminDashboardPage({
                   disabled={
                     gateChanging ||
                     !gateCurrentCode.trim() ||
-                    gateNewCode.length !== 6
+                    gateNewCode.length < 8 ||
+                    gateNewCode.length > 12
                   }
                   className="w-full py-2 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
                 >
@@ -2857,6 +2951,70 @@ export function AdminDashboardPage({
       {/* TAB: QUESTIONS CRUD */}
       {tab === 'questions' && (
         <div className="space-y-4">
+          {templateGroupsOpen && (
+            <section
+              aria-label="Near-duplicate question groups"
+              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-display font-bold">Near-duplicate (templated) questions</h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Questions whose prompts are identical once numbers are ignored. Practice sessions,
+                    daily picks and auto-built tests serve at most one question per group.
+                  </p>
+                </div>
+                <select
+                  aria-label="Subject for near-duplicate grouping"
+                  value={templateGroupsSubject}
+                  onChange={async (e) => {
+                    const subj = e.target.value as 'math' | 'reading-writing';
+                    setTemplateGroupsSubject(subj);
+                    setTemplateGroupsLoading(true);
+                    try {
+                      setTemplateGroups(
+                        await apiFetch(`/api/admin/questions/template-groups?subject=${subj}`)
+                      );
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Failed to group questions.');
+                    } finally {
+                      setTemplateGroupsLoading(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                >
+                  <option value="math">Math</option>
+                  <option value="reading-writing">Reading &amp; Writing</option>
+                </select>
+              </div>
+              {templateGroupsLoading && <p className="text-xs text-slate-500">Grouping questions…</p>}
+              {templateGroups && !templateGroupsLoading && (
+                <>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    {templateGroups.questionsInGroups} of {templateGroups.totalQuestions} questions fall into{' '}
+                    {templateGroups.groupCount} template groups.
+                  </p>
+                  <ul className="divide-y divide-slate-100 dark:divide-slate-800 max-h-96 overflow-y-auto text-xs">
+                    {templateGroups.groups.map((g) => (
+                      <li key={g.key} className="py-2.5 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 font-bold tabular-nums">
+                            ×{g.size}
+                          </span>
+                          <span className="font-semibold">{g.topicName}</span>
+                        </div>
+                        <p className="text-slate-600 dark:text-slate-300 line-clamp-2">{g.samplePrompt}</p>
+                        <p className="font-mono text-[11px] text-slate-500 break-words">
+                          {g.questions.map((q) => q.code).join(', ')}
+                          {g.size > g.questions.length ? ` … +${g.size - g.questions.length} more` : ''}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </section>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
               <div className="relative w-full sm:w-80">
@@ -2875,6 +3033,49 @@ export function AdminDashboardPage({
                   className="pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm w-full"
                 />
               </div>
+              <select
+                aria-label="Question quality filter"
+                value={qQuality}
+                onChange={(e) => {
+                  setQQuality(e.target.value as typeof qQuality);
+                  setQPage(1);
+                  setSelectedAllMatching(false);
+                  setSelectedQIds([]);
+                  setConfirmBulkDelete(false);
+                }}
+                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"
+              >
+                <option value="all">All questions</option>
+                <option value="missing_diagram">Mentions a figure/graph but has no diagram</option>
+                <option value="short_explanation">Short or filler explanations</option>
+                <option value="grid_in">Student-produced response (grid-in)</option>
+                <option value="multiple_choice">Multiple choice</option>
+              </select>
+              <button
+                type="button"
+                onClick={async () => {
+                  const next = !templateGroupsOpen;
+                  setTemplateGroupsOpen(next);
+                  if (next && !templateGroups) {
+                    setTemplateGroupsLoading(true);
+                    try {
+                      setTemplateGroups(
+                        await apiFetch(
+                          `/api/admin/questions/template-groups?subject=${templateGroupsSubject}`
+                        )
+                      );
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Failed to group questions.');
+                    } finally {
+                      setTemplateGroupsLoading(false);
+                    }
+                  }
+                }}
+                aria-expanded={templateGroupsOpen}
+                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold"
+              >
+                {templateGroupsOpen ? 'Hide near-duplicates' : 'Find near-duplicates'}
+              </button>
               {filteredQuestions.length > 0 && (
                 <button
                   type="button"
@@ -3247,7 +3448,7 @@ export function AdminDashboardPage({
                 aria-modal="true"
                 aria-labelledby="bulk-conflict-title"
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-4xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl flex flex-col max-h-[90vh]"
+                className="modal-panel w-full max-w-4xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl flex flex-col"
               >
                 <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-slate-200 dark:border-slate-800">
                   <div>
@@ -3616,7 +3817,9 @@ export function AdminDashboardPage({
               e.preventDefault();
               if (!newExamTitle.trim() || !newExamDesc.trim()) return;
               try {
-                await apiFetch('/api/admin/exams', {
+                const created = await apiFetch<{
+                  shortModules?: Array<{ title: string; after: number; required: number }>;
+                }>('/api/admin/exams', {
                   method: 'POST',
                   body: JSON.stringify({
                     title: newExamTitle.trim(),
@@ -3627,7 +3830,15 @@ export function AdminDashboardPage({
                 });
                 setNewExamTitle('');
                 setNewExamDesc('');
-                showNotice('Adaptive Full-Length Test created.');
+                if (created.shortModules && created.shortModules.length > 0) {
+                  setError(
+                    `Test created but left unpublished — not enough questions in the bank: ${created.shortModules
+                      .map((m) => `${m.title} (${m.after}/${m.required})`)
+                      .join('; ')}`
+                  );
+                } else {
+                  showNotice('Adaptive Full-Length Test created and filled with 98 questions.');
+                }
                 await loadAllAdmin();
               } catch (err) {
                 setError(err instanceof Error ? err.message : 'Failed to create exam.');
@@ -3692,6 +3903,26 @@ export function AdminDashboardPage({
                         {ex.modules.length} modules · Routing threshold:{' '}
                         {ex.modules[0]?.routingThresholdPct ?? 65}%
                       </p>
+                      <ul className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
+                        {ex.modules.map((m) => {
+                          const have = m.assignedQuestionCount ?? 0;
+                          const need = m.requiredQuestionCount ?? m.questionCount;
+                          const short = have < need;
+                          return (
+                            <li
+                              key={m.id}
+                              className={`px-2 py-0.5 rounded-md border tabular-nums ${
+                                short
+                                  ? 'border-rose-300 text-rose-700 dark:border-rose-800 dark:text-rose-300'
+                                  : 'border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300'
+                              }`}
+                              title={short ? `${m.title}: ${need - have} questions short` : m.title}
+                            >
+                              {m.title.replace('Reading & Writing', 'R&W')}: {have}/{need}
+                            </li>
+                          );
+                        })}
+                      </ul>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <button
@@ -3712,11 +3943,54 @@ export function AdminDashboardPage({
                         )}
                       </button>
                       <button
+                        type="button"
+                        disabled={autoFillingExamId === ex.id}
                         onClick={async () => {
-                          await apiFetch(`/api/admin/exams/${ex.id}`, {
-                            method: 'PATCH',
-                            body: JSON.stringify({ isPublished: !ex.isPublished }),
-                          });
+                          setAutoFillingExamId(ex.id);
+                          setError(null);
+                          try {
+                            const r = await apiFetch<{
+                              fillReport: Array<{ added: number }>;
+                              shortModules: Array<{ title: string; after: number; required: number }>;
+                            }>(`/api/admin/exams/${ex.id}/auto-build`, { method: 'POST' });
+                            const added = r.fillReport.reduce((sum, m) => sum + m.added, 0);
+                            if (r.shortModules.length > 0) {
+                              setError(
+                                `Added ${added} questions, but some modules are still short: ${r.shortModules
+                                  .map((m) => `${m.title} (${m.after}/${m.required})`)
+                                  .join('; ')}`
+                              );
+                            } else {
+                              showNotice(`Added ${added} questions. Every module is full.`);
+                            }
+                            setExamModulesById((prev) => {
+                              const next = { ...prev };
+                              delete next[ex.id];
+                              return next;
+                            });
+                            setExpandedExamIds((prev) => prev.filter((id) => id !== ex.id));
+                            await loadAllAdmin();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : 'Auto-fill failed.');
+                          } finally {
+                            setAutoFillingExamId(null);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 dark:text-blue-300 font-semibold disabled:opacity-50"
+                      >
+                        {autoFillingExamId === ex.id ? 'Filling…' : 'Auto-Fill Questions'}
+                      </button>
+                      <button
+                        onClick={async () => {
+                          setError(null);
+                          try {
+                            await apiFetch(`/api/admin/exams/${ex.id}`, {
+                              method: 'PATCH',
+                              body: JSON.stringify({ isPublished: !ex.isPublished }),
+                            });
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : 'Failed to update exam.');
+                          }
                           await loadAllAdmin();
                         }}
                         className={`px-3 py-1.5 rounded-lg border font-semibold ${
@@ -4502,7 +4776,7 @@ export function AdminDashboardPage({
                 `${timedDays}-Day Timed Premium`
               );
             }}
-            className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4"
+            className="modal-panel w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -4596,7 +4870,7 @@ export function AdminDashboardPage({
       {/* USER MODERATION & COMMANDS MODAL */}
       {commandUser && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-5">
+          <div className="modal-panel w-full max-w-xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -4928,7 +5202,7 @@ export function AdminDashboardPage({
       {/* REFUND CONFIRMATION MODAL */}
       {refundTargetPayment && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+          <div className="modal-panel w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <RotateCcw className="h-4 w-4 text-amber-600" />

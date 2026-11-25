@@ -1,4 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { QuestionDiagram } from './QuestionDiagram.tsx';
+import { SprAnswerInput } from './SprAnswerInput.tsx';
+import {
+  formatAcceptedAnswers,
+  isSprQuestionType,
+  validateSprResponse,
+} from '../lib/studentProducedResponse.ts';
 import {
   ArrowLeft,
   ArrowRight,
@@ -51,6 +58,7 @@ export interface EngineQuestion {
   passageText: string | null;
   promptText: string;
   diagramUrl: string | null;
+  questionType?: string;
   isBookmarked: boolean;
   previousStatus?: 'correct' | 'solved_hint' | 'missed' | null;
   communityStats?: {
@@ -68,7 +76,7 @@ interface QuestionProgress {
   firstTryCorrect: boolean | null;
   solved: boolean;
   revealed: boolean;
-  correctChoice?: ChoiceLabel;
+  correctChoice?: string;
   explanation?: string;
   explanationSteps?: string[];
   totalExplanationSteps?: number;
@@ -80,7 +88,7 @@ interface SubmitResponse {
   selectedChoice: ChoiceLabel;
   isCorrect: boolean;
   hint: string | null;
-  correctChoice?: ChoiceLabel;
+  correctChoice?: string;
   explanation?: string;
   explanationSteps?: string[];
   totalExplanationSteps?: number;
@@ -90,7 +98,7 @@ interface SubmitResponse {
 
 interface RevealResponse {
   questionId: number;
-  correctChoice: ChoiceLabel;
+  correctChoice: string;
   explanation: string;
   explanationSteps?: string[];
   totalExplanationSteps?: number;
@@ -119,6 +127,7 @@ export function QuestionEngineModal({
   const [questions, setQuestions] = useState<EngineQuestion[]>(initialQuestions);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [selectedChoice, setSelectedChoice] = useState<ChoiceLabel | null>(null);
+  const [sprValue, setSprValue] = useState('');
   const [progressByQ, setProgressByQ] = useState<Record<number, QuestionProgress>>({});
   const [checking, setChecking] = useState(false);
   const [revealing, setRevealing] = useState(false);
@@ -300,6 +309,7 @@ export function QuestionEngineModal({
   useEffect(() => {
     qStartTimeRef.current = Date.now();
     setSelectedChoice(null);
+    setSprValue('');
     setErrorMsg(null);
     setReportOpen(false);
     setReportSaved(false);
@@ -498,7 +508,11 @@ export function QuestionEngineModal({
         return;
       }
       const key = e.key.toUpperCase();
-      if (!isQuestionFinished && (key === 'A' || key === 'B' || key === 'C' || key === 'D')) {
+      if (
+        !isQuestionFinished &&
+        !isSprQuestionType(currentQ?.questionType) &&
+        (key === 'A' || key === 'B' || key === 'C' || key === 'D')
+      ) {
         if (!currentProgress.wrongHints[key]) {
           setSelectedChoice(key);
         }
@@ -685,8 +699,9 @@ export function QuestionEngineModal({
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-white dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
       {/* Full-Screen Top Bar */}
-      <div className="flex items-center justify-between px-5 sm:px-8 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/80 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 sm:px-8 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/80 shrink-0">
+        {/* Left: exit + question counter + meta. Wraps under the tools instead of overlapping them. */}
+        <div className="flex items-center gap-3 min-w-0 flex-1 basis-[18rem]">
           <button
             onClick={() => {
               onSessionUpdated();
@@ -723,7 +738,7 @@ export function QuestionEngineModal({
               }`}
             />
           </button>
-          <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+          <span className="min-w-0 flex-1 text-xs text-slate-500 dark:text-slate-400 truncate">
             {currentQ.subjectName} · {currentQ.topicName} ·{' '}
             <span
               className={`capitalize font-semibold ${
@@ -758,7 +773,7 @@ export function QuestionEngineModal({
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-2 ml-auto max-w-full">
           <QuestionToolsBar
             highlightMode={highlightMode}
             onToggleHighlightMode={() => setHighlightMode((h) => !h)}
@@ -914,15 +929,7 @@ export function QuestionEngineModal({
             )}
 
             <div>
-              {currentQ.diagramUrl && (
-                <div className="mb-4 rounded-xl border border-slate-200 dark:border-slate-800 p-3 bg-white dark:bg-slate-950">
-                  <img
-                    src={currentQ.diagramUrl}
-                    alt="Question diagram"
-                    className="max-h-60 mx-auto object-contain"
-                  />
-                </div>
-              )}
+              {currentQ.diagramUrl && <QuestionDiagram url={currentQ.diagramUrl} className="mb-4" />}
 
               <div className="text-base font-medium leading-relaxed text-slate-900 dark:text-slate-100 mb-5">
                 <MathText
@@ -938,8 +945,40 @@ export function QuestionEngineModal({
                 />
               </div>
 
+              {isSprQuestionType(currentQ.questionType) && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+                  {isQuestionFinished ? (
+                    <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                      <Check className="h-4 w-4" />
+                      Correct answer: {formatAcceptedAnswers(currentProgress.correctChoice)}
+                    </div>
+                  ) : (
+                    <SprAnswerInput
+                      value={sprValue}
+                      disabled={checking}
+                      onChange={(v) => {
+                        setSprValue(v);
+                        setSelectedChoice(
+                          validateSprResponse(v).ok ? (v as unknown as ChoiceLabel) : null
+                        );
+                      }}
+                      onSubmit={() => handleCheckChoice(sprValue.trim() as unknown as ChoiceLabel)}
+                      status={null}
+                    />
+                  )}
+                  {Object.entries(currentProgress.wrongHints).map(([resp, hint]) => (
+                    <div
+                      key={resp}
+                      className="rounded-lg border border-rose-200 dark:border-rose-900/70 bg-rose-50/60 dark:bg-rose-950/20 px-3 py-2 text-xs text-rose-800 dark:text-rose-200"
+                    >
+                      <span className="font-mono font-bold">{resp}</span> — {hint}
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <div className="space-y-2.5">
-                {currentQ.choices.map((choice) => {
+                {(isSprQuestionType(currentQ.questionType) ? [] : currentQ.choices).map((choice) => {
                   const wrongHint = currentProgress.wrongHints[choice.label];
                   const isCheckedWrong = Boolean(wrongHint);
                   const isCorrectChoice =

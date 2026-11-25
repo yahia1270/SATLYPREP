@@ -35,7 +35,7 @@ interface SavedItem {
   difficulty: 'easy' | 'medium' | 'hard' | 'boss';
   passageText: string | null;
   promptText: string;
-  correctChoice: 'A' | 'B' | 'C' | 'D' | null;
+  correctChoice: string | null;
   explanation: string | null;
   explanationSteps?: string[];
   totalExplanationSteps?: number;
@@ -54,7 +54,7 @@ interface MistakeItem {
   difficulty: 'easy' | 'medium' | 'hard' | 'boss';
   passageText: string | null;
   promptText: string;
-  correctChoice: 'A' | 'B' | 'C' | 'D';
+  correctChoice: string;
   explanation: string;
   explanationSteps?: string[];
   totalExplanationSteps?: number;

@@ -2,6 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { Calendar, CheckCircle2, Circle, LogIn, Plus, Save, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 
+/** Older plans were generated with "Math Rush" tasks; the feature is now called FLASH. */
+function renameLegacyRush<T extends { title: string }>(tasks: T[]): T[] {
+  return tasks.map((t) => ({ ...t, title: t.title.replace(/\bRush\b/g, 'FLASH') }));
+}
+
 interface StudyTask {
   id: string;
   title: string;
@@ -52,7 +57,7 @@ export function StudyPlannerPage() {
             targetDate: res.plan.targetDate,
             weeklyHours: res.plan.weeklyHours,
             focusSubject: res.plan.focusSubject,
-            tasksJson: res.plan.tasksJson || [],
+            tasksJson: renameLegacyRush(res.plan.tasksJson || []),
           });
         }
       })
@@ -87,7 +92,7 @@ export function StudyPlannerPage() {
         targetDate: res.plan.targetDate,
         weeklyHours: res.plan.weeklyHours,
         focusSubject: res.plan.focusSubject,
-        tasksJson: res.plan.tasksJson || [],
+        tasksJson: renameLegacyRush(res.plan.tasksJson || []),
       });
       setStatusMsg('Study plan saved');
       setTimeout(() => setStatusMsg(null), 2000);

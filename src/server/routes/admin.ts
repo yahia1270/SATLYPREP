@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { and, asc, count, desc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
@@ -14,6 +14,7 @@ import {
   examQuestions,
   exams,
   payments,
+  questionDiagrams,
   questions,
   referrals,
   reportedQuestions,
@@ -28,7 +29,16 @@ import {
 import { ensureSeeded } from '../../db/seed.ts';
 import { backfillMemberNumbers, isPermanentAdminEmail } from '../../db/users.ts';
 import { isValidDiscountCodeFormat, normalizeDiscountCode } from '../../lib/discountCodes.ts';
+import { stripNoOpExplanationSteps } from '../../lib/explanationSteps.ts';
+import { questionTemplateKey } from '../../lib/questionTemplates.ts';
 import { adminAuth } from '../../lib/firebase-admin.ts';
+import {
+  SPR_QUESTION_TYPE,
+  isSprQuestionType,
+  joinAcceptedAnswers,
+  splitAcceptedAnswers,
+  validateAcceptedAnswers,
+} from '../../lib/studentProducedResponse.ts';
 import { validateDisplayName } from '../../lib/usernameValidation.ts';
 import { AuthRequest, requireAdmin, requireAuth } from '../../middleware/auth.ts';
 import { expireStaleSubscriptions } from '../helpers/analytics.ts';
@@ -40,20 +50,32 @@ import {
 } from '../helpers/referralRewards.ts';
 import { logSecurityEvent } from '../helpers/securityAudit.ts';
 import {
+  getRequire2faForSensitiveActions,
+  requireAdmin2faForSensitive,
+  setRequire2faForSensitiveActions,
+  verifiedAdminRateLimit,
+} from '../helpers/adminSecurity.ts';
+import {
+  REQUIRED_MODULE_QUESTION_COUNT,
+  autoFillExamModules,
+  getShortExamModules,
+  requiredQuestionCountForModule,
+} from '../helpers/examBuilder.ts';
+import {
   cancelPaymobRemoteSubscription,
   recordSubscriptionHistoryEntry,
   refundPaymobTransaction,
 } from '../services/paymob.ts';
 import adminSurveysRouter from './adminSurveys.ts';
 import adminNewsRouter from './adminNews.ts';
-import { adminStudentGradesRouter } from './studentGrades.ts';
+import { adminStudentGradesRouter, parseAndValidateImageDataUrl } from './studentGrades.ts';
 import { sanitizeAccountUser } from './auth.ts';
 
 const router = Router();
 
 const MAX_ADMIN_QUESTION_PAGE_LIMIT = 200;
 
-router.use(requireAuth, requireAdmin);
+router.use(requireAuth, requireAdmin, verifiedAdminRateLimit);
 router.use('/surveys', adminSurveysRouter);
 router.use('/news', adminNewsRouter);
 router.use('/student-grades', adminStudentGradesRouter);
@@ -224,7 +246,48 @@ const adminQuestionsQuerySchema = z.object({
     .max(MAX_ADMIN_QUESTION_PAGE_LIMIT)
     .default(100),
   search: z.string().max(120).optional(),
+  quality: z
+    .enum(['all', 'missing_diagram', 'short_explanation', 'grid_in', 'multiple_choice'])
+    .optional(),
 });
+
+/** Drops no-op steps ("Divide by 1", "Subtract 0") from explanations before they're saved. */
+function cleanExplanation(text: string): string {
+  const cleaned = stripNoOpExplanationSteps(text);
+  return cleaned.length >= 3 ? cleaned : text;
+}
+
+/** Explanations shorter than this are flagged as weak. */
+const SHORT_EXPLANATION_CHARS = 60;
+const FIGURE_MENTION_REGEX =
+  '(figure|diagram|scatter ?plot|graph|table|shown|number line|histogram|dot plot|box plot|bar chart|line plot)';
+const FILLER_STEP_REGEX =
+  '(divide[sd]?( both sides)?( of [^.]*)? by \\$?1\\$?([^0-9./]|$)|multipl(y|ied)( both sides)?( of [^.]*)? by \\$?1\\$?([^0-9./]|$)|subtract(ed|ing)? \\$?0\\$?([^0-9./]|$)|add(ed|ing)? \\$?0\\$?([^0-9./]|$))';
+
+/** Extra WHERE conditions for the admin question-quality filters. */
+function adminQualityWhere(quality: string | undefined) {
+  switch (quality) {
+    case 'missing_diagram':
+      return and(
+        or(isNull(questions.diagramUrl), eq(questions.diagramUrl, '')),
+        or(
+          sql`${questions.promptText} ~* ${FIGURE_MENTION_REGEX}`,
+          sql`coalesce(${questions.passageText}, '') ~* ${FIGURE_MENTION_REGEX}`
+        )
+      );
+    case 'short_explanation':
+      return or(
+        sql`char_length(btrim(${questions.explanation})) < ${SHORT_EXPLANATION_CHARS}`,
+        sql`${questions.explanation} ~* ${FILLER_STEP_REGEX}`
+      );
+    case 'grid_in':
+      return eq(questions.questionType, SPR_QUESTION_TYPE);
+    case 'multiple_choice':
+      return ne(questions.questionType, SPR_QUESTION_TYPE);
+    default:
+      return undefined;
+  }
+}
 
 router.get('/questions', async (req: AuthRequest, res) => {
   try {
@@ -236,18 +299,21 @@ router.get('/questions', async (req: AuthRequest, res) => {
       });
     }
 
-    const { page, limit, search } = parsedQuery.data;
+    const { page, limit, search, quality } = parsedQuery.data;
     const trimmedSearch = search?.trim() || '';
     const searchPattern = trimmedSearch ? `%${trimmedSearch}%` : null;
 
-    const searchWhere = searchPattern
-      ? or(
-          ilike(questions.code, searchPattern),
-          ilike(questions.promptText, searchPattern),
-          ilike(topics.name, searchPattern),
-          ilike(subjects.name, searchPattern)
-        )
-      : undefined;
+    const searchWhere = and(
+      searchPattern
+        ? or(
+            ilike(questions.code, searchPattern),
+            ilike(questions.promptText, searchPattern),
+            ilike(topics.name, searchPattern),
+            ilike(subjects.name, searchPattern)
+          )
+        : undefined,
+      adminQualityWhere(quality)
+    );
 
     const [{ value: totalRaw }] = await db
       .select({ value: count() })
@@ -308,20 +374,77 @@ router.get('/questions', async (req: AuthRequest, res) => {
   }
 });
 
+/**
+ * Groups near-duplicate ("templated") questions: same prompt once numbers and whitespace are
+ * normalised. Returns groups with 2+ members, largest first.
+ */
+router.get('/questions/template-groups', async (req: AuthRequest, res) => {
+  try {
+    const subjectSlug = typeof req.query.subject === 'string' ? req.query.subject : 'all';
+    const minSize = Math.max(2, Math.min(1000, Number(req.query.minSize) || 2));
+    const rows = await db
+      .select({
+        id: questions.id,
+        code: questions.code,
+        promptText: questions.promptText,
+        passageText: questions.passageText,
+        subjectSlug: subjects.slug,
+        topicName: topics.name,
+      })
+      .from(questions)
+      .innerJoin(subjects, eq(questions.subjectId, subjects.id))
+      .innerJoin(topics, eq(questions.topicId, topics.id))
+      .where(subjectSlug === 'all' ? undefined : eq(subjects.slug, subjectSlug));
+
+    const groups = new Map<string, typeof rows>();
+    for (const r of rows) {
+      const key = questionTemplateKey(r.promptText, r.passageText);
+      const list = groups.get(key);
+      if (list) list.push(r);
+      else groups.set(key, [r]);
+    }
+    const result = Array.from(groups.entries())
+      .filter(([, list]) => list.length >= minSize)
+      .map(([key, list]) => ({
+        key,
+        size: list.length,
+        topicName: list[0].topicName,
+        subjectSlug: list[0].subjectSlug,
+        samplePrompt: list[0].promptText.slice(0, 220),
+        questions: list.slice(0, 50).map((q) => ({ id: q.id, code: q.code })),
+      }))
+      .sort((a, b) => b.size - a.size);
+
+    res.json({
+      totalQuestions: rows.length,
+      groupCount: result.length,
+      questionsInGroups: result.reduce((sum, g) => sum + g.size, 0),
+      groups: result.slice(0, 500),
+    });
+  } catch (error) {
+    console.error('Error grouping template questions:', error);
+    res.status(500).json({ error: 'Failed to group near-duplicate questions.' });
+  }
+});
+
 router.get('/questions/ids', async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const trimmedSearch = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 120) : '';
     const searchPattern = trimmedSearch ? `%${trimmedSearch}%` : null;
+    const quality = typeof req.query.quality === 'string' ? req.query.quality : undefined;
 
-    const searchWhere = searchPattern
-      ? or(
-          ilike(questions.code, searchPattern),
-          ilike(questions.promptText, searchPattern),
-          ilike(topics.name, searchPattern),
-          ilike(subjects.name, searchPattern)
-        )
-      : undefined;
+    const searchWhere = and(
+      searchPattern
+        ? or(
+            ilike(questions.code, searchPattern),
+            ilike(questions.promptText, searchPattern),
+            ilike(topics.name, searchPattern),
+            ilike(subjects.name, searchPattern)
+          )
+        : undefined,
+      adminQualityWhere(quality)
+    );
 
     const rows = await db
       .select({ id: questions.id })
@@ -395,7 +518,7 @@ function escapeCsvCell(value: unknown): string {
   return str;
 }
 
-router.get('/questions/export', async (req: AuthRequest, res) => {
+router.get('/questions/export', requireAdmin2faForSensitive('export the question bank'), async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const rows = await db
@@ -455,6 +578,8 @@ router.get('/questions/export', async (req: AuthRequest, res) => {
       'isPremium',
       'diagramUrl',
       'subtopic',
+      'questionType',
+      'acceptedAnswers',
     ];
 
     const lines = [headers.join(',')];
@@ -483,6 +608,8 @@ router.get('/questions/export', async (req: AuthRequest, res) => {
         q.isPremium ? 'true' : 'false',
         q.diagramUrl ?? '',
         q.subtopic ?? '',
+        q.questionType,
+        isSprQuestionType(q.questionType) ? q.correctChoice : '',
       ];
       lines.push(rowValues.map(escapeCsvCell).join(','));
     }
@@ -540,7 +667,11 @@ const questionPayloadSchema = z.object({
     })
     .nullable()
     .optional(),
-  correctChoice: z.enum(['A', 'B', 'C', 'D']),
+  questionType: z.enum(['multiple_choice', SPR_QUESTION_TYPE]).optional(),
+  // Multiple choice: "A"–"D". Student-produced response: accepted answers joined by "|".
+  correctChoice: z.string().trim().min(1).max(200),
+  // Optional convenience for grid-in questions (overrides correctChoice when given).
+  acceptedAnswers: z.array(z.string().trim().min(1).max(12)).max(20).optional(),
   explanation: z.string().min(3),
   isPublished: z.boolean().default(true),
   isPremium: z.boolean().default(false),
@@ -552,8 +683,43 @@ const questionPayloadSchema = z.object({
         wrongExplanation: z.string().nullable().optional(),
       })
     )
-    .length(4),
+    .max(4),
 });
+
+/**
+ * Checks/normalises the answer fields for a question's type. Returns the value to store in
+ * correct_choice, or an error message.
+ */
+function resolveAnswerFields(input: {
+  questionType: string;
+  correctChoice: string | undefined;
+  acceptedAnswers?: string[];
+  choices?: Array<{ label: string }>;
+  choicesRequired: boolean;
+}): { ok: true; correctChoice: string | undefined } | { ok: false; error: string } {
+  if (isSprQuestionType(input.questionType)) {
+    const answers =
+      input.acceptedAnswers ??
+      (input.correctChoice !== undefined ? splitAcceptedAnswers(input.correctChoice) : undefined);
+    if (answers === undefined) return { ok: true, correctChoice: undefined };
+    const check = validateAcceptedAnswers(answers);
+    if (!check.ok) return { ok: false, error: check.error! };
+    if (input.choices && input.choices.length > 0) {
+      return { ok: false, error: 'Student-produced response questions have no A–D choices.' };
+    }
+    return { ok: true, correctChoice: joinAcceptedAnswers(answers) };
+  }
+  if (input.correctChoice !== undefined && !/^[ABCD]$/.test(input.correctChoice)) {
+    return { ok: false, error: 'Correct choice must be A, B, C or D for multiple-choice questions.' };
+  }
+  if (input.choicesRequired || input.choices !== undefined) {
+    const labels = new Set((input.choices ?? []).map((c) => c.label));
+    if (labels.size !== 4) {
+      return { ok: false, error: 'Multiple-choice questions need exactly 4 choices (A–D).' };
+    }
+  }
+  return { ok: true, correctChoice: input.correctChoice };
+}
 
 router.post('/questions', async (req: AuthRequest, res) => {
   try {
@@ -563,6 +729,16 @@ router.post('/questions', async (req: AuthRequest, res) => {
       return res.status(400).json({ error: msg });
     }
     const d = parsed.data;
+    d.explanation = cleanExplanation(d.explanation);
+    const questionType = d.questionType ?? 'multiple_choice';
+    const answerFields = resolveAnswerFields({
+      questionType,
+      correctChoice: d.correctChoice,
+      acceptedAnswers: d.acceptedAnswers,
+      choices: d.choices,
+      choicesRequired: true,
+    });
+    if (!answerFields.ok) return res.status(400).json({ error: answerFields.error });
     const [domainRow] = await db
       .select({ id: domains.id, subjectId: domains.subjectId })
       .from(domains)
@@ -604,14 +780,15 @@ router.post('/questions', async (req: AuthRequest, res) => {
           passageText: d.passageText?.trim() || null,
           promptText: d.promptText,
           diagramUrl: d.diagramUrl?.trim() || null,
-          correctChoice: d.correctChoice,
+          questionType,
+          correctChoice: answerFields.correctChoice ?? d.correctChoice,
           explanation: d.explanation,
           isPublished: d.isPublished,
           isPremium: d.isPremium,
         })
         .returning();
 
-      for (const c of d.choices) {
+      for (const c of isSprQuestionType(questionType) ? [] : d.choices) {
         await tx.insert(answerChoices).values({
           questionId: created.id,
           label: c.label,
@@ -645,13 +822,15 @@ router.patch('/questions/:id', async (req: AuthRequest, res) => {
       return res.status(400).json({ error: msg });
     }
 
-    const { choices, ...rawFields } = parsed.data;
+    const { choices, acceptedAnswers, ...rawFields } = parsed.data;
+    if (rawFields.explanation !== undefined) rawFields.explanation = cleanExplanation(rawFields.explanation);
     const [existingQ] = await db
       .select({
         id: questions.id,
         subjectId: questions.subjectId,
         domainId: questions.domainId,
         topicId: questions.topicId,
+        questionType: questions.questionType,
       })
       .from(questions)
       .where(eq(questions.id, id))
@@ -660,6 +839,21 @@ router.patch('/questions/:id', async (req: AuthRequest, res) => {
     if (!existingQ) {
       return res.status(404).json({ error: 'Question not found.' });
     }
+
+    const nextType = rawFields.questionType ?? existingQ.questionType;
+    const switchingType = rawFields.questionType !== undefined && rawFields.questionType !== existingQ.questionType;
+    if (switchingType && rawFields.correctChoice === undefined && acceptedAnswers === undefined) {
+      return res.status(400).json({ error: 'Provide the correct answer when changing the question type.' });
+    }
+    const answerFields = resolveAnswerFields({
+      questionType: nextType,
+      correctChoice: rawFields.correctChoice,
+      acceptedAnswers,
+      choices: isSprQuestionType(nextType) ? undefined : choices,
+      choicesRequired: switchingType && !isSprQuestionType(nextType),
+    });
+    if (!answerFields.ok) return res.status(400).json({ error: answerFields.error });
+    if (answerFields.correctChoice !== undefined) rawFields.correctChoice = answerFields.correctChoice;
 
     if (
       rawFields.subjectId !== undefined ||
@@ -719,7 +913,7 @@ router.patch('/questions/:id', async (req: AuthRequest, res) => {
     await db.transaction(async (tx) => {
       await tx.update(questions).set(updateSet).where(eq(questions.id, id));
 
-      if (choices) {
+      if (choices && !isSprQuestionType(nextType)) {
         for (const c of choices) {
           await tx
             .insert(answerChoices)
@@ -764,7 +958,7 @@ router.delete('/questions/:id', async (req: AuthRequest, res) => {
   }
 });
 
-router.post('/questions/bulk-delete', async (req: AuthRequest, res) => {
+router.post('/questions/bulk-delete', requireAdmin2faForSensitive('bulk-delete questions'), async (req: AuthRequest, res) => {
   try {
     const schema = z.object({
       ids: z
@@ -820,11 +1014,15 @@ const bulkImportRowSchema = z.object({
   difficulty: z.enum(['easy', 'medium', 'hard', 'boss']),
   passageText: z.string().optional(),
   promptText: z.string().min(3),
-  choiceA: z.string().min(1),
-  choiceB: z.string().min(1),
-  choiceC: z.string().min(1),
-  choiceD: z.string().min(1),
-  correctChoice: z.enum(['A', 'B', 'C', 'D']),
+  // questionType: "multiple_choice" (default) or "student_produced_response" (grid-in).
+  questionType: z.enum(['multiple_choice', SPR_QUESTION_TYPE]).optional(),
+  choiceA: z.string().optional(),
+  choiceB: z.string().optional(),
+  choiceC: z.string().optional(),
+  choiceD: z.string().optional(),
+  correctChoice: z.string().trim().max(200).optional(),
+  // Grid-in only: accepted answers separated by "|" or ";" (e.g. "1/2|0.5").
+  acceptedAnswers: z.string().trim().max(200).optional(),
   explanation: z.string().min(3),
   hintA: z.string().optional(),
   hintB: z.string().optional(),
@@ -897,6 +1095,35 @@ async function analyzeBulkImportRows(rawRows: unknown[]) {
     }
 
     const r = parsed.data;
+    r.explanation = cleanExplanation(r.explanation);
+    const rowType = r.questionType ?? 'multiple_choice';
+    if (isSprQuestionType(rowType)) {
+      const answers = (r.acceptedAnswers || r.correctChoice || '')
+        .split(/[|;]/)
+        .map((a) => a.trim())
+        .filter(Boolean);
+      const check = validateAcceptedAnswers(answers);
+      if (!check.ok) {
+        errors.push({ row: i + 1, code: r.code, message: check.error! });
+        continue;
+      }
+      r.correctChoice = joinAcceptedAnswers(answers);
+    } else {
+      const missing = (['choiceA', 'choiceB', 'choiceC', 'choiceD'] as const).filter(
+        (k) => !r[k]?.trim()
+      );
+      if (missing.length > 0 || !/^[ABCD]$/.test(r.correctChoice ?? '')) {
+        errors.push({
+          row: i + 1,
+          code: r.code,
+          message:
+            missing.length > 0
+              ? `Multiple-choice rows need ${missing.join(', ')}.`
+              : 'correctChoice must be A, B, C or D (or set questionType to student_produced_response).',
+        });
+        continue;
+      }
+    }
     const prevRow = seenCodes.get(r.code);
     if (prevRow !== undefined) {
       errors.push({
@@ -956,25 +1183,25 @@ async function analyzeBulkImportRows(rawRows: unknown[]) {
       subjectId: subj.id,
       domainId: dom.id,
       topicId: top.id,
-      choiceMap: [
+      choiceMap: isSprQuestionType(rowType) ? [] : [
         {
           label: 'A',
-          text: r.choiceA,
+          text: r.choiceA ?? '',
           hint: (r.hintA?.trim() || r.wrongExplanationA?.trim() || '') || null,
         },
         {
           label: 'B',
-          text: r.choiceB,
+          text: r.choiceB ?? '',
           hint: (r.hintB?.trim() || r.wrongExplanationB?.trim() || '') || null,
         },
         {
           label: 'C',
-          text: r.choiceC,
+          text: r.choiceC ?? '',
           hint: (r.hintC?.trim() || r.wrongExplanationC?.trim() || '') || null,
         },
         {
           label: 'D',
-          text: r.choiceD,
+          text: r.choiceD ?? '',
           hint: (r.hintD?.trim() || r.wrongExplanationD?.trim() || '') || null,
         },
       ],
@@ -1189,7 +1416,8 @@ router.post('/questions/import', async (req: AuthRequest, res) => {
             difficulty: r.difficulty,
             passageText: r.passageText?.trim() || null,
             promptText: r.promptText,
-            correctChoice: r.correctChoice,
+            questionType: r.questionType ?? 'multiple_choice',
+            correctChoice: r.correctChoice!,
             explanation: r.explanation,
             isPublished: r.isPublished,
             updatedAt: new Date(),
@@ -1246,7 +1474,8 @@ router.post('/questions/import', async (req: AuthRequest, res) => {
             difficulty: r.difficulty,
             passageText: r.passageText?.trim() || null,
             promptText: r.promptText,
-            correctChoice: r.correctChoice,
+            questionType: r.questionType ?? 'multiple_choice',
+            correctChoice: r.correctChoice!,
             explanation: r.explanation,
             isPublished: r.isPublished,
             ...(r.isPremium !== undefined ? { isPremium: r.isPremium } : {}),
@@ -1300,15 +1529,69 @@ router.post('/questions/import', async (req: AuthRequest, res) => {
   }
 });
 
+// Question diagram upload (stored in Postgres like score images; served publicly)
+router.post('/question-diagrams', async (req: AuthRequest, res) => {
+  try {
+    const parsed = z
+      .object({
+        dataUrl: z.string().min(32).max(5_000_000),
+        altText: z.string().trim().min(3, 'Describe the figure for screen readers (alt text).').max(300),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid upload.' });
+    }
+    const image = parseAndValidateImageDataUrl(parsed.data.dataUrl);
+    if (!image) {
+      return res.status(400).json({ error: 'Upload a PNG, JPEG or WebP image up to 3 MB.' });
+    }
+    let row: { id: number };
+    try {
+      [row] = await db
+        .insert(questionDiagrams)
+        .values({
+          mimeType: image.mimeType,
+          imageDataBase64: image.base64,
+          altText: parsed.data.altText,
+          uploadedByUserId: req.dbUser!.id,
+        })
+        .returning({ id: questionDiagrams.id });
+    } catch {
+      return res.status(503).json({
+        error: 'The question_diagrams table is missing. Run the database migration first.',
+      });
+    }
+    const url = `/api/question-bank/diagrams/${row.id}?alt=${encodeURIComponent(parsed.data.altText)}`;
+    res.json({ id: row.id, url });
+  } catch (error) {
+    console.error('Error uploading question diagram:', error);
+    res.status(500).json({ error: 'Failed to upload diagram.' });
+  }
+});
+
 // Exam Management
 router.get('/exams', async (_req: AuthRequest, res) => {
   try {
     const allExams = await db.select().from(exams).orderBy(exams.id);
     const allModules = await db.select().from(examModules).orderBy(examModules.id);
+    const moduleCounts =
+      allModules.length > 0
+        ? await db
+            .select({ moduleId: examQuestions.moduleId, n: sql<number>`count(*)::int` })
+            .from(examQuestions)
+            .groupBy(examQuestions.moduleId)
+        : [];
+    const countMap = new Map(moduleCounts.map((c) => [c.moduleId, Number(c.n)]));
     res.json({
       exams: allExams.map((e) => ({
         ...e,
-        modules: allModules.filter((m) => m.examId === e.id),
+        modules: allModules
+          .filter((m) => m.examId === e.id)
+          .map((m) => ({
+            ...m,
+            assignedQuestionCount: countMap.get(m.id) ?? 0,
+            requiredQuestionCount: Math.max(m.questionCount, requiredQuestionCountForModule(m)),
+          })),
       })),
     });
   } catch (error) {
@@ -1406,6 +1689,18 @@ router.patch('/exams/:id', async (req: AuthRequest, res) => {
     if (!parsed.success) return res.status(400).json({ error: 'Invalid exam update.' });
 
     const { routingThresholdPct, ...examFields } = parsed.data;
+    if (examFields.isPublished === true) {
+      const short = await getShortExamModules(id);
+      if (short.length > 0) {
+        return res.status(400).json({
+          error: `Cannot publish: ${short
+            .map((m) => `${m.title} has ${m.actual}/${m.required} questions`)
+            .join('; ')}. Use "Auto-Fill Questions" first.`,
+          code: 'EXAM_MODULES_SHORT',
+          shortModules: short,
+        });
+      }
+    }
     const [updated] = await db
       .update(exams)
       .set(examFields)
@@ -1481,55 +1776,68 @@ router.post('/exams', async (req: AuthRequest, res) => {
       })
       .returning();
 
-    const shuffle = <T,>(arr: T[]) => [...arr].sort(() => Math.random() - 0.5);
-    const rwPool = shuffle(rwQs);
-    const mathPool = shuffle(mathQs);
-
-    const rwMod1 = rwPool.slice(0, 27);
-    const rwMod2E = rwPool.slice(27, 54);
-    const rwMod2H = rwPool.slice(54, 81);
-
-    const mathMod1 = mathPool.slice(0, 22);
-    const mathMod2E = mathPool.slice(22, 44);
-    const mathMod2H = mathPool.slice(44, 66);
-
     const defs = [
-      { section: 'reading-writing', moduleNumber: 1, variant: 'base', title: 'Reading & Writing — Module 1', durationMinutes: 32, qs: rwMod1 },
-      { section: 'reading-writing', moduleNumber: 2, variant: 'easier', title: 'Reading & Writing — Module 2 (Standard)', durationMinutes: 32, qs: rwMod2E },
-      { section: 'reading-writing', moduleNumber: 2, variant: 'harder', title: 'Reading & Writing — Module 2 (Upper Adaptive)', durationMinutes: 32, qs: rwMod2H },
-      { section: 'math', moduleNumber: 1, variant: 'base', title: 'Math — Module 1', durationMinutes: 35, qs: mathMod1 },
-      { section: 'math', moduleNumber: 2, variant: 'easier', title: 'Math — Module 2 (Standard)', durationMinutes: 35, qs: mathMod2E },
-      { section: 'math', moduleNumber: 2, variant: 'harder', title: 'Math — Module 2 (Upper Adaptive)', durationMinutes: 35, qs: mathMod2H },
+      { section: 'reading-writing', moduleNumber: 1, variant: 'base', title: 'Reading & Writing — Module 1', durationMinutes: 32 },
+      { section: 'reading-writing', moduleNumber: 2, variant: 'easier', title: 'Reading & Writing — Module 2 (Standard)', durationMinutes: 32 },
+      { section: 'reading-writing', moduleNumber: 2, variant: 'harder', title: 'Reading & Writing — Module 2 (Upper Adaptive)', durationMinutes: 32 },
+      { section: 'math', moduleNumber: 1, variant: 'base', title: 'Math — Module 1', durationMinutes: 35 },
+      { section: 'math', moduleNumber: 2, variant: 'easier', title: 'Math — Module 2 (Standard)', durationMinutes: 35 },
+      { section: 'math', moduleNumber: 2, variant: 'harder', title: 'Math — Module 2 (Upper Adaptive)', durationMinutes: 35 },
     ];
 
-    for (const d of defs) {
-      const [m] = await db
-        .insert(examModules)
-        .values({
-          examId: created.id,
-          section: d.section,
-          moduleNumber: d.moduleNumber,
-          variant: d.variant,
-          title: d.title,
-          durationMinutes: d.durationMinutes,
-          questionCount: d.qs.length,
-          routingThresholdPct: parsed.data.routingThresholdPct,
-        })
-        .returning();
+    await db.insert(examModules).values(
+      defs.map((d) => ({
+        examId: created.id,
+        ...d,
+        questionCount: REQUIRED_MODULE_QUESTION_COUNT[d.section],
+        routingThresholdPct: parsed.data.routingThresholdPct,
+      }))
+    );
 
-      for (let i = 0; i < d.qs.length; i++) {
-        await db.insert(examQuestions).values({
-          moduleId: m.id,
-          questionId: d.qs[i].id,
-          questionOrder: i + 1,
-        });
-      }
+    const fillReport = await autoFillExamModules(created.id);
+    const shortModules = fillReport.filter((r) => r.short > 0);
+    let finalExam = created;
+    if (shortModules.length > 0 && created.isPublished) {
+      // Never leave an incomplete exam published.
+      [finalExam] = await db
+        .update(exams)
+        .set({ isPublished: false })
+        .where(eq(exams.id, created.id))
+        .returning();
     }
 
-    res.json({ exam: created });
+    return res.json({ exam: finalExam, fillReport, shortModules });
+
   } catch (error) {
     console.error('Error creating exam:', error);
     res.status(500).json({ error: 'Failed to create practice test.' });
+  }
+});
+
+router.post('/exams/:id/auto-build', async (req: AuthRequest, res) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid exam ID.' });
+    const [exam] = await db.select().from(exams).where(eq(exams.id, id)).limit(1);
+    if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+
+    const fillReport = await autoFillExamModules(id);
+    const shortModules = fillReport.filter((r) => r.short > 0);
+    await logSecurityEvent({
+      req,
+      eventType: 'admin_exam_auto_build',
+      severity: 'info',
+      endpoint: req.originalUrl,
+      details: {
+        examId: id,
+        added: fillReport.reduce((sum, r) => sum + r.added, 0),
+        shortModules: shortModules.map((m) => m.title),
+      },
+    });
+    res.json({ fillReport, shortModules });
+  } catch (error) {
+    console.error('Error auto-building exam:', error);
+    res.status(500).json({ error: 'Failed to auto-build exam questions.' });
   }
 });
 
@@ -1543,7 +1851,7 @@ router.get('/rush-settings', async (_req: AuthRequest, res) => {
     res.json({ settings });
   } catch (error) {
     console.error('Error loading rush settings:', error);
-    res.status(500).json({ error: 'Failed to load Rush settings.' });
+    res.status(500).json({ error: 'Failed to load FLASH settings.' });
   }
 });
 
@@ -1690,7 +1998,7 @@ router.get('/users', async (_req: AuthRequest, res) => {
   }
 });
 
-router.patch('/users/:id/role', async (req: AuthRequest, res) => {
+router.patch('/users/:id/role', requireAdmin2faForSensitive('change user roles'), async (req: AuthRequest, res) => {
   try {
     const id = parsePositiveIntId(req.params.id);
     if (!id) return res.status(400).json({ error: 'Invalid user ID.' });
@@ -2256,6 +2564,19 @@ router.delete('/users/:id', async (req: AuthRequest, res) => {
   }
 });
 
+router.get('/banned-emails', async (_req: AuthRequest, res) => {
+  try {
+    const bannedList = await db
+      .select()
+      .from(bannedAccounts)
+      .orderBy(desc(bannedAccounts.createdAt));
+    res.json({ bannedAccounts: bannedList });
+  } catch (error) {
+    console.error('Error loading banned emails:', error);
+    res.status(500).json({ error: 'Failed to load blocked emails.' });
+  }
+});
+
 router.post('/banned-emails', async (req: AuthRequest, res) => {
   try {
     const schema = z.object({
@@ -2319,6 +2640,14 @@ router.post('/banned-emails', async (req: AuthRequest, res) => {
       }
     }
 
+    await logSecurityEvent({
+      req,
+      eventType: 'admin_email_blocked',
+      severity: 'warning',
+      endpoint: req.originalUrl,
+      details: { email: normalizedEmail, reason: cleanReason, matchedUserId: matchedUser?.id ?? null },
+    });
+
     res.json({ bannedAccount: entry });
   } catch (error) {
     console.error('Error banning email:', error);
@@ -2361,12 +2690,67 @@ router.delete('/banned-emails/:id', async (req: AuthRequest, res) => {
       }
     }
 
+    await logSecurityEvent({
+      req,
+      eventType: 'admin_email_unblocked',
+      severity: 'warning',
+      endpoint: req.originalUrl,
+      details: { banRecordId: removed.id, email: removed.email },
+    });
+
     res.json({ unblocked: true });
   } catch (error) {
     console.error('Error removing ban record:', error);
     res.status(500).json({ error: 'Failed to unblock email.' });
   }
 });
+
+// Admin security settings
+router.get('/security-settings', async (req: AuthRequest, res) => {
+  try {
+    const require2faForSensitiveActions = await getRequire2faForSensitiveActions();
+    res.json({
+      require2faForSensitiveActions,
+      currentAdminHas2fa: Boolean(req.dbUser?.twoFactorEnabled),
+    });
+  } catch (error) {
+    console.error('Error loading admin security settings:', error);
+    res.status(500).json({ error: 'Failed to load security settings.' });
+  }
+});
+
+router.patch(
+  '/security-settings',
+  // Changing this setting is itself sensitive: you need 2FA to turn it off.
+  requireAdmin2faForSensitive('change admin security settings'),
+  async (req: AuthRequest, res) => {
+    try {
+      const parsed = z.object({ require2faForSensitiveActions: z.boolean() }).safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: 'Invalid security settings.' });
+      try {
+        await setRequire2faForSensitiveActions(
+          parsed.data.require2faForSensitiveActions,
+          req.dbUser!.email
+        );
+      } catch {
+        return res.status(503).json({
+          error: 'The app_settings table is missing. Run the database migration first.',
+        });
+      }
+      await logSecurityEvent({
+        req,
+        eventType: 'ADMIN_SECURITY_SETTING_CHANGED',
+        severity: 'alert',
+        endpoint: req.originalUrl,
+        details: { require2faForSensitiveActions: parsed.data.require2faForSensitiveActions },
+      });
+      res.json({ require2faForSensitiveActions: parsed.data.require2faForSensitiveActions });
+    } catch (error) {
+      console.error('Error updating admin security settings:', error);
+      res.status(500).json({ error: 'Failed to update security settings.' });
+    }
+  }
+);
 
 // Reported Questions
 router.get('/reports', async (_req: AuthRequest, res) => {
@@ -2737,7 +3121,7 @@ router.get('/payments', async (req: AuthRequest, res) => {
   }
 });
 
-router.post('/payments/:id/refund', async (req: AuthRequest, res) => {
+router.post('/payments/:id/refund', requireAdmin2faForSensitive('issue refunds'), async (req: AuthRequest, res) => {
   try {
     const paymentId = parsePositiveIntId(req.params.id);
     if (!paymentId) {

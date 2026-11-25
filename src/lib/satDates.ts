@@ -2,6 +2,8 @@ export interface SatExamOption {
   date: string; // YYYY-MM-DD
   label: string;
   registrationDeadline: string;
+  /** Machine-readable last day to register (YYYY-MM-DD). Estimated when not yet announced. */
+  registrationDeadlineDate?: string;
   status: 'official' | 'anticipated';
 }
 
@@ -10,24 +12,28 @@ export const SAT_EXAM_SCHEDULE: SatExamOption[] = [
     date: '2026-12-05',
     label: 'December 5, 2026',
     registrationDeadline: 'Nov 20, 2026',
+    registrationDeadlineDate: '2026-11-20',
     status: 'official',
   },
   {
     date: '2027-03-06',
     label: 'March 6, 2027',
     registrationDeadline: 'Feb 19, 2027',
+    registrationDeadlineDate: '2027-02-19',
     status: 'official',
   },
   {
     date: '2027-05-01',
     label: 'May 1, 2027',
     registrationDeadline: 'Apr 16, 2027',
+    registrationDeadlineDate: '2027-04-16',
     status: 'official',
   },
   {
     date: '2027-06-05',
     label: 'June 5, 2027',
     registrationDeadline: 'May 21, 2027',
+    registrationDeadlineDate: '2027-05-21',
     status: 'official',
   },
   {
@@ -84,6 +90,28 @@ export function getUpcomingSatExams(now = new Date()): UpcomingSatExam[] {
     ...item,
     daysUntil: getDaysUntilDate(item.date, now) ?? 0,
   }));
+}
+
+/** Registration closes ~15 days before test day when no explicit deadline is recorded. */
+const DEFAULT_REGISTRATION_LEAD_DAYS = 15;
+
+export function getRegistrationDeadlineDate(item: SatExamOption): string {
+  if (item.registrationDeadlineDate && /^\d{4}-\d{2}-\d{2}$/.test(item.registrationDeadlineDate)) {
+    return item.registrationDeadlineDate;
+  }
+  const ms = startOfDayUtcMs(item.date) - DEFAULT_REGISTRATION_LEAD_DAYS * 24 * 60 * 60 * 1000;
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/**
+ * Exam dates a student can still register for: the exam date is in the future AND the
+ * registration deadline (inclusive) has not passed, relative to `now`.
+ */
+export function getSatExamsOpenForRegistration(now = new Date()): UpcomingSatExam[] {
+  const todayStr = now.toISOString().slice(0, 10);
+  return getUpcomingSatExams(now).filter(
+    (item) => item.date > todayStr && getRegistrationDeadlineDate(item) >= todayStr
+  );
 }
 
 export function isKnownSatExamDate(dateStr: string | null | undefined): boolean {

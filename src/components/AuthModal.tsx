@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { EscapeToClose } from '../hooks/useEscapeToClose.ts';
 import {
   AlertCircle,
   Check,
@@ -144,14 +145,15 @@ export function AuthModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
       onClick={() => !busy && closeAuthModal()}
     >
+      <EscapeToClose enabled={!busy} onClose={closeAuthModal} />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="satly-auth-modal-title"
-        className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-6 space-y-5 my-8"
+        className="modal-panel w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-5 sm:p-6 space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

@@ -42,16 +42,26 @@ function isValidCidrOrIp(entry: string): boolean {
 }
 
 /**
+ * Default proxy trust when TRUST_PROXY is not set: only peers on loopback (127.0.0.0/8, ::1) or
+ * link-local (169.254.0.0/16, fe80::/10) addresses. The hosting platform's front-end proxy
+ * connects from a link-local address (e.g. 169.254.169.126), and no internet client can open a
+ * socket from those ranges, so a client-forged X-Forwarded-For entry is never believed: Express
+ * walks X-Forwarded-For from the right, skipping trusted proxy hops, and uses the first address
+ * that the trusted proxy itself appended.
+ */
+export const DEFAULT_TRUSTED_PROXY_SUBNETS = ['loopback', 'linklocal'];
+
+/**
  * Resolves Express's `trust proxy` setting from `TRUST_PROXY`.
- * Defaults to `false` (fail closed) so untrusted/direct clients cannot forge
- * `X-Forwarded-For` unless an explicit verified proxy topology is configured.
+ * Unset → DEFAULT_TRUSTED_PROXY_SUBNETS. Set to "false" to disable proxy trust entirely, to a
+ * hop count (1-5), or to a comma-separated list of proxy IPs/CIDRs.
  * Never permits `true` or catch-all CIDRs (`0.0.0.0/0`, `::/0`).
  */
 export function resolveTrustProxyConfig(
   rawValue: string | undefined = process.env.TRUST_PROXY
 ): boolean | number | string[] {
   const raw = (rawValue ?? '').trim();
-  if (!raw) return false;
+  if (!raw) return [...DEFAULT_TRUSTED_PROXY_SUBNETS];
 
   const lower = raw.toLowerCase();
   if (lower === 'false' || lower === '0' || lower === 'off' || lower === 'no') {
@@ -81,7 +91,11 @@ export function resolveTrustProxyConfig(
     .map((part) => part.trim())
     .filter(Boolean);
 
-  if (entries.length === 0 || !entries.every(isValidCidrOrIp)) {
+  if (
+    entries.length === 0 ||
+    !entries.every(isValidCidrOrIp) ||
+    entries.some((e) => /^(0\.0\.0\.0|::)\/0$/.test(e))
+  ) {
     console.warn(
       `[SECURITY] Ignoring invalid or overly broad TRUST_PROXY value "${raw}"; defaulting trust proxy to false.`
     );
@@ -174,6 +188,14 @@ export function consumeRateLimit(params: {
     remaining: Math.max(0, params.maxAttempts - recent.length),
     retryAfterSeconds: 0,
   };
+}
+
+/** Gives back the most recent hit for a key (e.g. when a later check shows it shouldn't count). */
+export function refundRateLimit(bucket: string, key: string): void {
+  const entry = stores.get(bucket)?.get(key);
+  if (entry && entry.timestamps.length > 0) {
+    entry.timestamps.pop();
+  }
 }
 
 export function clearRateLimit(bucket: string, key: string): void {

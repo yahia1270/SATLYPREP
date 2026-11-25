@@ -1,5 +1,6 @@
 import { and, count, desc, eq, gt, gte, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
+import { isPlausibleSolveTime } from './answerTiming.ts';
 import {
   bookmarks,
   domains,
@@ -239,6 +240,47 @@ export async function isUserPremium(userId: number): Promise<boolean> {
   return computeSubscriptionEntitlement(sub).isPremium;
 }
 
+/**
+ * Question ids a user has been *served* today (UTC) through Question Bank practice sessions,
+ * plus any they answered today. Used so free users can't read unlimited question text by
+ * starting sessions without answering. Daily-challenge sessions are excluded: those two
+ * questions are public on the homepage anyway.
+ */
+export async function getQuestionIdsServedToday(userId: number): Promise<Set<number>> {
+  const startOfDay = new Date();
+  startOfDay.setUTCHours(0, 0, 0, 0);
+
+  const [sessionRows, attemptRows] = await Promise.all([
+    db
+      .select({ mode: practiceSessions.mode, questionIdsJson: practiceSessions.questionIdsJson })
+      .from(practiceSessions)
+      .where(and(eq(practiceSessions.userId, userId), gte(practiceSessions.startedAt, startOfDay))),
+    db
+      .select({ questionId: questionAttempts.questionId })
+      .from(questionAttempts)
+      .where(
+        and(
+          eq(questionAttempts.userId, userId),
+          eq(questionAttempts.sourceMode, 'question_bank'),
+          gte(questionAttempts.createdAt, startOfDay)
+        )
+      ),
+  ]);
+
+  const served = new Set<number>();
+  for (const row of sessionRows) {
+    if (row.mode === 'daily') continue;
+    if (Array.isArray(row.questionIdsJson)) {
+      for (const id of row.questionIdsJson) {
+        const n = Number(id);
+        if (Number.isInteger(n) && n > 0) served.add(n);
+      }
+    }
+  }
+  for (const row of attemptRows) served.add(row.questionId);
+  return served;
+}
+
 export async function getUserDailyUsage(userId: number) {
   const startOfDay = new Date();
   startOfDay.setUTCHours(0, 0, 0, 0);
@@ -451,7 +493,7 @@ export async function getUserFullAnalytics(userId: number | null, subjectFilterS
   const overallAccuracy =
     totalAttempted > 0 ? Math.round((correctCount / totalAttempted) * 100) : null;
 
-  const timedAttempts = scopedAttempts.filter((a) => a.timeSpentMs > 0);
+  const timedAttempts = scopedAttempts.filter((a) => isPlausibleSolveTime(a.timeSpentMs));
   const avgSolvingTimeSec =
     timedAttempts.length > 0
       ? Math.round(
@@ -565,22 +607,56 @@ export async function getUserFullAnalytics(userId: number | null, subjectFilterS
 
   const streak = await computeStudyStreak(userId);
 
+  // Session lines are built from the same question_attempts rows as the totals above, so the
+  // dashboard can never show "Total Attempts 0" next to "2/10 correct". Unanswered questions
+  // are not counted as wrong.
+  const practiceAttemptStats = new Map<number, { answered: number; correct: number }>();
+  const recentPracticeIds = new Set(recentPractice.map((p) => p.id));
+  if (recentPracticeIds.size > 0) {
+    const sessionAttemptRows = await db
+      .select({ sessionId: questionAttempts.sessionId, isCorrect: questionAttempts.isCorrect })
+      .from(questionAttempts)
+      .where(
+        and(
+          eq(questionAttempts.userId, userId),
+          inArray(questionAttempts.sessionId, Array.from(recentPracticeIds))
+        )
+      );
+    for (const row of sessionAttemptRows) {
+      if (row.sessionId === null) continue;
+      const st = practiceAttemptStats.get(row.sessionId) || { answered: 0, correct: 0 };
+      st.answered += 1;
+      if (row.isCorrect) st.correct += 1;
+      practiceAttemptStats.set(row.sessionId, st);
+    }
+  }
+  const ABANDON_AFTER_MS = 2 * 60 * 60 * 1000;
+  const describeSession = (answered: number, correct: number, status: string, startedAt: Date) => {
+    if (answered === 0) {
+      return status !== 'completed' && Date.now() - startedAt.getTime() < ABANDON_AFTER_MS
+        ? 'In progress · 0 answered'
+        : 'Abandoned';
+    }
+    return `${answered} answered · ${correct} correct`;
+  };
+
   const recentActivity = [
-    ...recentPractice.map((p) => ({
-      type: 'practice' as const,
-      id: p.id,
-      title: `${p.mode.replace('_', ' ')} Practice`,
-      detail: `${p.correctCount}/${p.totalQuestions} correct`,
-      date: p.startedAt.toISOString(),
-      status: p.status,
-    })),
+    ...recentPractice.map((p) => {
+      const st = practiceAttemptStats.get(p.id) || { answered: 0, correct: 0 };
+      return {
+        type: 'practice' as const,
+        id: p.id,
+        title: `${p.mode.replace(/_/g, ' ')} Practice`,
+        detail: describeSession(st.answered, st.correct, p.status, p.startedAt),
+        date: p.startedAt.toISOString(),
+        status: st.answered === 0 && p.status !== 'completed' ? 'abandoned' : p.status,
+      };
+    }),
     ...completedRush.slice(0, 4).map((r) => ({
       type: 'rush' as const,
       id: r.id,
       title: `FLASH (${r.subjectSlug})`,
-      detail: `${r.correctCount}/${r.questionCount} correct · ${Math.round(
-        r.totalAttempted > 0 ? (r.correctCount / r.totalAttempted) * 100 : 0
-      )}%`,
+      detail: describeSession(r.totalAttempted, r.correctCount, r.status, r.startedAt),
       date: (r.completedAt || r.startedAt).toISOString(),
       status: r.status,
     })),

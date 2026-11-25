@@ -1,8 +1,9 @@
 import { Router } from 'express';
-import { asc, desc, eq } from 'drizzle-orm';
+import { asc, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
-import { studentGradeImages } from '../../db/schema.ts';
+import { studentGradeImages, studentGradeVerifications } from '../../db/schema.ts';
+import { checkPublicStudentName } from '../../lib/publicStudentName.ts';
 import { AuthRequest, optionalAuth } from '../../middleware/auth.ts';
 import { isAdminUser, parsePositiveIntId } from '../helpers/dbPermissions.ts';
 import { logSecurityEvent } from '../helpers/securityAudit.ts';
@@ -55,7 +56,7 @@ function detectImageMimeFromMagicBytes(buf: Buffer): 'image/png' | 'image/jpeg' 
   return null;
 }
 
-function parseAndValidateImageDataUrl(rawDataUrl: string): ParsedValidatedImage | null {
+export function parseAndValidateImageDataUrl(rawDataUrl: string): ParsedValidatedImage | null {
   const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(
     rawDataUrl.trim()
   );
@@ -139,6 +140,33 @@ function serializeStudentGradeMeta(row: {
   };
 }
 
+/** Map of grade image id → verified flag. Missing table (not migrated yet) → nothing verified. */
+async function getVerificationMap(ids: number[]): Promise<Map<number, boolean>> {
+  const map = new Map<number, boolean>();
+  if (ids.length === 0) return map;
+  try {
+    const rows = await db
+      .select({
+        id: studentGradeVerifications.gradeImageId,
+        ok: studentGradeVerifications.isVerifiedPlatformStudent,
+      })
+      .from(studentGradeVerifications)
+      .where(inArray(studentGradeVerifications.gradeImageId, ids));
+    for (const r of rows) map.set(r.id, r.ok);
+  } catch {
+    // table not created yet
+  }
+  return map;
+}
+
+async function serializeWithVerification(rows: Parameters<typeof serializeStudentGradeMeta>[0][]) {
+  const verified = await getVerificationMap(rows.map((r) => r.id));
+  return rows.map((r) => ({
+    ...serializeStudentGradeMeta(r),
+    isVerifiedPlatformStudent: verified.get(r.id) ?? false,
+  }));
+}
+
 export const studentGradesRouter = Router();
 
 studentGradesRouter.get('/', optionalAuth, async (req: AuthRequest, res) => {
@@ -167,8 +195,10 @@ studentGradesRouter.get('/', optionalAuth, async (req: AuthRequest, res) => {
       .where(includeUnpublished ? undefined : eq(studentGradeImages.isPublished, true))
       .orderBy(asc(studentGradeImages.sortOrder), desc(studentGradeImages.createdAt));
 
+    const grades = await serializeWithVerification(rows);
     res.json({
-      grades: rows.map(serializeStudentGradeMeta),
+      grades,
+      hasVerifiedResults: grades.some((g) => g.isPublished && g.isVerifiedPlatformStudent),
     });
   } catch (error) {
     console.error('Error loading student grades:', error);
@@ -226,7 +256,7 @@ studentGradesRouter.get('/:id/image', optionalAuth, async (req: AuthRequest, res
 const scorePartSchema = z.number().int().min(200).max(800).nullable().optional();
 
 const createStudentGradeSchema = z.object({
-  studentName: z.string().trim().min(1).max(80).default('Verified Student'),
+  studentName: z.string().trim().min(1).max(80).default('SatlyPrep Student'),
   scoreText: z.string().trim().max(40).optional().default(''),
   rwScore: scorePartSchema,
   mathScore: scorePartSchema,
@@ -238,10 +268,14 @@ const createStudentGradeSchema = z.object({
     .min(2)
     .max(80)
     .optional()
-    .default('SatlyPrep · Verified Student Result'),
+    .default('SatlyPrep · Student Result'),
   sortOrder: z.number().int().min(-9999).max(9999).optional().default(0),
   isPublished: z.boolean().optional().default(true),
   imageDataUrl: z.string().min(40),
+  // Admin confirms personal data (full name, registration number, DOB…) is hidden.
+  privacyConfirmed: z.literal(true, {
+    message: 'Confirm that the image hides the student’s full name, registration number and other personal data.',
+  }),
 });
 
 const updateStudentGradeSchema = z.object({
@@ -255,6 +289,7 @@ const updateStudentGradeSchema = z.object({
   sortOrder: z.number().int().min(-9999).max(9999).optional(),
   isPublished: z.boolean().optional(),
   imageDataUrl: z.string().min(40).optional(),
+  privacyConfirmed: z.boolean().optional(),
 });
 
 export const adminStudentGradesRouter = Router();
@@ -280,8 +315,10 @@ adminStudentGradesRouter.get('/', async (_req: AuthRequest, res) => {
       .from(studentGradeImages)
       .orderBy(asc(studentGradeImages.sortOrder), desc(studentGradeImages.createdAt));
 
+    const grades = await serializeWithVerification(rows);
     res.json({
-      grades: rows.map(serializeStudentGradeMeta),
+      grades,
+      hasVerifiedResults: grades.some((g) => g.isPublished && g.isVerifiedPlatformStudent),
     });
   } catch (error) {
     console.error('Error in GET /api/admin/student-grades:', error);
@@ -293,8 +330,13 @@ adminStudentGradesRouter.post('/', async (req: AuthRequest, res) => {
   try {
     const parsed = createStudentGradeSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Invalid student grade upload payload.' });
+      const privacyIssue = parsed.error.issues.find((i) => i.path[0] === 'privacyConfirmed');
+      return res
+        .status(400)
+        .json({ error: privacyIssue?.message || 'Invalid student grade upload payload.' });
     }
+    const nameError = checkPublicStudentName(parsed.data.studentName);
+    if (nameError) return res.status(400).json({ error: nameError });
 
     const validatedImage = parseAndValidateImageDataUrl(parsed.data.imageDataUrl);
     if (!validatedImage) {
@@ -376,6 +418,15 @@ adminStudentGradesRouter.patch('/:id', async (req: AuthRequest, res) => {
     if (!parsed.success) {
       return res.status(400).json({ error: 'Invalid student grade update payload.' });
     }
+    if (parsed.data.imageDataUrl && parsed.data.privacyConfirmed !== true) {
+      return res.status(400).json({
+        error: 'Confirm that the replacement image hides the student’s full name, registration number and other personal data.',
+      });
+    }
+    if (parsed.data.studentName !== undefined) {
+      const nameError = checkPublicStudentName(parsed.data.studentName);
+      if (nameError) return res.status(400).json({ error: nameError });
+    }
 
     const [existing] = await db
       .select({
@@ -456,6 +507,55 @@ adminStudentGradesRouter.patch('/:id', async (req: AuthRequest, res) => {
   } catch (error) {
     console.error('Error in PATCH /api/admin/student-grades/:id:', error);
     return res.status(500).json({ error: 'Failed to update student grade entry.' });
+  }
+});
+
+adminStudentGradesRouter.patch('/:id/verification', async (req: AuthRequest, res) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid image ID.' });
+    const parsed = z.object({ isVerifiedPlatformStudent: z.boolean() }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid verification payload.' });
+    const [exists] = await db
+      .select({ id: studentGradeImages.id })
+      .from(studentGradeImages)
+      .where(eq(studentGradeImages.id, id))
+      .limit(1);
+    if (!exists) return res.status(404).json({ error: 'Student grade image not found.' });
+    const now = new Date();
+    try {
+      await db
+        .insert(studentGradeVerifications)
+        .values({
+          gradeImageId: id,
+          isVerifiedPlatformStudent: parsed.data.isVerifiedPlatformStudent,
+          confirmedByEmail: req.dbUser!.email,
+          confirmedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: studentGradeVerifications.gradeImageId,
+          set: {
+            isVerifiedPlatformStudent: parsed.data.isVerifiedPlatformStudent,
+            confirmedByEmail: req.dbUser!.email,
+            confirmedAt: now,
+          },
+        });
+    } catch {
+      return res.status(503).json({
+        error: 'The student_grade_verifications table is missing. Run the database migration first.',
+      });
+    }
+    void logSecurityEvent({
+      eventType: 'ADMIN_STUDENT_RESULT_VERIFICATION_CHANGED',
+      severity: 'info',
+      req,
+      endpoint: req.originalUrl,
+      details: { gradeImageId: id, isVerifiedPlatformStudent: parsed.data.isVerifiedPlatformStudent },
+    });
+    return res.json({ id, isVerifiedPlatformStudent: parsed.data.isVerifiedPlatformStudent });
+  } catch (error) {
+    console.error('Error updating student grade verification:', error);
+    return res.status(500).json({ error: 'Failed to update verification.' });
   }
 });
 

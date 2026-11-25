@@ -1,4 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { QuestionDiagram } from '../components/QuestionDiagram.tsx';
+import { SprAnswerInput } from '../components/SprAnswerInput.tsx';
+import { isSprQuestionType, validateSprResponse } from '../lib/studentProducedResponse.ts';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -71,6 +74,7 @@ interface ExamQuestionItem {
   passageText: string | null;
   promptText: string;
   diagramUrl: string | null;
+  questionType?: string;
   selectedChoice: 'A' | 'B' | 'C' | 'D' | null;
   isMarkedForReview: boolean;
   choices: Array<{ label: 'A' | 'B' | 'C' | 'D'; choiceText: string }>;
@@ -410,6 +414,55 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
     }
   };
 
+  // Time on the current question since it was shown (or since its last save). The server caps
+  // this against its own clock, so it only needs to be a best-effort measurement.
+  const questionShownAtRef = useRef(Date.now());
+  useEffect(() => {
+    questionShownAtRef.current = Date.now();
+  }, [currentIdx, activeTest?.module.id]);
+  const takeElapsedMs = () => {
+    const now = Date.now();
+    const elapsed = Math.max(0, now - questionShownAtRef.current);
+    questionShownAtRef.current = now;
+    return elapsed;
+  };
+
+  const sprSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleSprInput = (raw: string) => {
+    if (!activeTest) return;
+    const q = activeTest.questions[currentIdx];
+    if (!q) return;
+    const value = raw.trim();
+    setActiveTest((prev) =>
+      prev
+        ? {
+            ...prev,
+            questions: prev.questions.map((item) =>
+              item.id === q.id
+                ? { ...item, selectedChoice: (value || null) as unknown as 'A' | null }
+                : item
+            ),
+          }
+        : null
+    );
+    if (sprSaveTimerRef.current) clearTimeout(sprSaveTimerRef.current);
+    if (!value || validateSprResponse(value).ok) {
+      const attemptId = activeTest.attempt.id;
+      const moduleId = activeTest.module.id;
+      sprSaveTimerRef.current = setTimeout(() => {
+        void apiFetch(`/api/exams/attempts/${attemptId}/answer`, {
+          method: 'POST',
+          body: JSON.stringify({
+            moduleId,
+            questionId: q.id,
+            selectedChoice: value || null,
+            timeSpentMs: takeElapsedMs(),
+          }),
+        }).catch(() => {});
+      }, 600);
+    }
+  };
+
   const handleSelectAnswer = async (choice: 'A' | 'B' | 'C' | 'D') => {
     if (!activeTest) return;
     const q = activeTest.questions[currentIdx];
@@ -433,7 +486,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
           moduleId: activeTest.module.id,
           questionId: q.id,
           selectedChoice: choice,
-          timeSpentMs: 1500,
+          timeSpentMs: takeElapsedMs(),
         }),
       });
     } catch {
@@ -663,15 +716,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                   )}
 
                   <div className="space-y-4">
-                    {q.diagramUrl && (
-                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 bg-white dark:bg-slate-950">
-                        <img
-                          src={q.diagramUrl}
-                          alt="Question diagram"
-                          className="max-h-60 mx-auto object-contain"
-                        />
-                      </div>
-                    )}
+                    {q.diagramUrl && <QuestionDiagram url={q.diagramUrl} />}
                     <div className="text-base font-medium leading-relaxed">
                       <MathText
                         text={q.promptText}
@@ -686,8 +731,19 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                       />
                     </div>
 
+                    {isSprQuestionType(q.questionType) && (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+                        <SprAnswerInput
+                          key={q.id}
+                          value={q.selectedChoice ?? ''}
+                          showSubmit={false}
+                          onChange={handleSprInput}
+                        />
+                      </div>
+                    )}
+
                     <div className="space-y-2.5">
-                      {q.choices.map((c) => {
+                      {(isSprQuestionType(q.questionType) ? [] : q.choices).map((c) => {
                         const selected = q.selectedChoice === c.label;
                         return (
                           <button
@@ -793,7 +849,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
         {/* Submission Confirmation Modal */}
         {confirmOpen && (
           <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-xl space-y-4">
+            <div className="modal-panel w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-xl space-y-4">
               <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
                 <AlertTriangle className="h-5 w-5" />
                 <h3 className="text-lg font-display font-bold text-slate-900 dark:text-white">
@@ -1184,7 +1240,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
             About SatlyPrep&apos;s full-length tests
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-            These adaptive Digital SAT exams mirror the official 98-question, 134-minute 4-module structure across Reading &amp; Writing and Math, dynamically routing Module 2 difficulty based on your Module 1 performance.
+            Full 98-question, 134-minute adaptive simulations modeled on the Digital SAT format: four modules across Reading &amp; Writing and Math, with Module 2 difficulty routed by your Module 1 performance.
           </p>
         </div>
       </div>
@@ -1201,6 +1257,16 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
         </div>
       ) : (
         <div className="space-y-4">
+          {examsList.length === 0 && !error && (
+            <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-8 text-center space-y-1">
+              <div className="text-sm font-display font-bold text-slate-900 dark:text-white">
+                Full-length tests are coming soon
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                In the meantime, build your baseline with FLASH or the Question Bank.
+              </p>
+            </div>
+          )}
           {featuredExam && (
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-5 py-4 flex items-center justify-between gap-4">
               <div className="min-w-0">
@@ -1371,7 +1437,9 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
           </div>
         ) : (
           <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-            Complete a full-length test above to view your question breakdown and estimated score report here.
+            {examsList.length === 0
+              ? 'Your full-length test score reports will appear here once tests are available.'
+              : 'Complete a full-length test above to view your question breakdown and estimated score report here.'}
           </div>
         )}
       </section>

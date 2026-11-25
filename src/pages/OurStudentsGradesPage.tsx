@@ -38,6 +38,7 @@ export function OurStudentsGradesPage() {
   );
 
   const [grades, setGrades] = useState<StudentGradeItem[]>([]);
+  const [hasVerifiedResults, setHasVerifiedResults] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<ScoreFilter>('all');
@@ -50,11 +51,16 @@ export function OurStudentsGradesPage() {
     setError(null);
     try {
       const res = await fetch('/api/student-grades', { credentials: 'include' });
-      const data = (await res.json()) as { grades?: StudentGradeItem[]; error?: string };
+      const data = (await res.json()) as {
+        grades?: StudentGradeItem[];
+        hasVerifiedResults?: boolean;
+        error?: string;
+      };
       if (!res.ok) {
         throw new Error(data.error || 'Unable to load student grades.');
       }
       setGrades(data.grades || []);
+      setHasVerifiedResults(Boolean(data.hasVerifiedResults));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load student grades.');
     } finally {
@@ -135,15 +141,17 @@ export function OurStudentsGradesPage() {
         <div className="space-y-2 max-w-2xl">
           <div className="flex items-center gap-2 text-xs font-medium text-blue-600 dark:text-blue-400">
             <Award className="h-4 w-4 shrink-0" />
-            <span>Verified Student Outcomes</span>
+            <span>{hasVerifiedResults ? 'Verified Student Outcomes' : 'Student Results'}</span>
             <span aria-hidden="true">·</span>
             <span>Watermarked Score Archive</span>
           </div>
           <h1 className="text-3xl sm:text-4xl font-display font-bold tracking-tight text-slate-900 dark:text-white text-balance">
-            Our Students&apos; Grades
+            Student Results
           </h1>
           <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-            Real Digital SAT score reports submitted by SatlyPrep students. Every screenshot is stamped with multi-layer SatlyPrep watermarks to protect student authenticity.
+            Digital SAT score reports shared by students, with personal details hidden and SatlyPrep
+            watermarks applied. Results marked “Verified SatlyPrep student” were confirmed to come
+            from students who prepared on SatlyPrep.
           </p>
         </div>
 
@@ -324,6 +332,12 @@ export function OurStudentsGradesPage() {
                       )}
                     </div>
 
+                    {item.isVerifiedPlatformStudent && (
+                      <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                        <Award className="h-3 w-3" /> Verified SatlyPrep student
+                      </p>
+                    )}
+
                     {metaParts.length > 0 && (
                       <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                         {metaParts.join(' · ')}
@@ -368,7 +382,7 @@ export function OurStudentsGradesPage() {
             aria-modal="true"
             aria-label={`${activeLightboxItem.studentName} grade report`}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-5xl rounded-2xl border border-slate-800 bg-slate-900 text-white shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+            className="modal-panel w-full max-w-5xl rounded-2xl border border-slate-800 bg-slate-900 text-white shadow-2xl flex flex-col"
           >
             <div className="flex items-center justify-between gap-4 px-5 py-3.5 border-b border-slate-800">
               <div className="min-w-0">

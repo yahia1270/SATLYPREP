@@ -45,6 +45,10 @@ interface SubjectBankPayload {
   uniqueSolved: number;
   completionPct: number;
   domains: DomainItem[];
+  filterOptionCounts?: {
+    difficulty: { easy: number; medium: number; hard: number; boss: number };
+    questionType: { multiple_choice: number; student_produced_response: number };
+  };
 }
 
 interface SubjectBankPageProps {
@@ -74,7 +78,9 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
   >('random');
   const [domainIdFilter, setDomainIdFilter] = useState<number | 'all'>('all');
   const [topicIdFilter, setTopicIdFilter] = useState<number | 'all'>('all');
-  const [questionTypeFilter, setQuestionTypeFilter] = useState<'all' | 'multiple_choice'>('all');
+  const [questionTypeFilter, setQuestionTypeFilter] = useState<
+    'all' | 'multiple_choice' | 'student_produced_response'
+  >('all');
 
   // Menus & Selection
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
@@ -214,6 +220,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
           order: config.order || order,
           quantity: config.quantity,
           questionIds: config.questionIds,
+          questionType: questionTypeFilter,
         }),
       });
       setCustomModalOpen(false);
@@ -399,10 +406,18 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
               className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium"
             >
               <option value="all">All</option>
-              <option value="easy">Easy</option>
-              <option value="medium">Medium</option>
-              <option value="hard">Hard</option>
-              <option value="boss">Boss</option>
+              {(['easy', 'medium', 'hard', 'boss'] as const)
+                .filter(
+                  (d) =>
+                    difficulty === d ||
+                    !bank?.filterOptionCounts ||
+                    bank.filterOptionCounts.difficulty[d] > 0
+                )
+                .map((d) => (
+                  <option key={d} value={d}>
+                    {d.charAt(0).toUpperCase() + d.slice(1)}
+                  </option>
+                ))}
             </select>
           </div>
 
@@ -494,6 +509,10 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
             >
               <option value="all">All Types</option>
               <option value="multiple_choice">Multiple Choice</option>
+              {(questionTypeFilter === 'student_produced_response' ||
+                (bank?.filterOptionCounts?.questionType.student_produced_response ?? 0) > 0) && (
+                <option value="student_produced_response">Student-Produced Response</option>
+              )}
             </select>
           </div>
         </div>
@@ -555,7 +574,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
               Practice All Topics
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
-              Open all available {subjectTitle} questions across all four official domains with mixed difficulties and detailed explanations.
+              Open all available {subjectTitle} questions across all four Digital SAT content domains with mixed difficulties and detailed explanations.
             </p>
           </div>
           <div className="mt-5">
@@ -776,7 +795,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
       {/* Custom Practice Configuration Modal */}
       {customModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-xl space-y-5">
+          <div className="modal-panel w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-xl space-y-5">
             <div>
               <h3 className="text-lg font-display font-bold text-slate-900 dark:text-white">
                 Configure Custom Practice
@@ -791,8 +810,16 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
                 Difficulty
               </label>
-              <div className="grid grid-cols-5 gap-2">
-                {(['mixed', 'easy', 'medium', 'hard', 'boss'] as const).map((d) => (
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                {(['mixed', 'easy', 'medium', 'hard', 'boss'] as const)
+                  .filter(
+                    (d) =>
+                      d === 'mixed' ||
+                      customDifficulty === d ||
+                      !bank?.filterOptionCounts ||
+                      bank.filterOptionCounts.difficulty[d] > 0
+                  )
+                  .map((d) => (
                   <button
                     key={d}
                     type="button"

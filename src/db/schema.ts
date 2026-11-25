@@ -109,6 +109,18 @@ export const adminGateSmsChallenges = pgTable(
   ]
 );
 
+/**
+ * Small key/value store for platform-wide settings that were added after launch. Kept in its own
+ * table (instead of new columns on existing tables) so a missing migration can't break reads of
+ * core tables: helpers fall back to safe defaults when the table doesn't exist yet.
+ */
+export const appSettings = pgTable('app_settings', {
+  key: text('key').primaryKey(),
+  valueJson: jsonb('value_json').notNull().default({}),
+  updatedByEmail: text('updated_by_email'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 export const bannedAccounts = pgTable('banned_accounts', {
   id: serial('id').primaryKey(),
   email: text('email').notNull().unique(),
@@ -281,6 +293,18 @@ export const questions = pgTable('questions', {
   isPremium: boolean('is_premium').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+/** Uploaded figures for questions (served at /api/question-bank/diagrams/:id). */
+export const questionDiagrams = pgTable('question_diagrams', {
+  id: serial('id').primaryKey(),
+  mimeType: text('mime_type').notNull(),
+  imageDataBase64: text('image_data_base64').notNull(),
+  altText: text('alt_text').notNull().default(''),
+  uploadedByUserId: integer('uploaded_by_user_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
 export const answerChoices = pgTable(
@@ -753,6 +777,19 @@ export const studentGradeImages = pgTable(
     ),
   ]
 );
+
+/**
+ * Admin confirmation that a published score belongs to a SatlyPrep student who prepared on the
+ * platform. Separate table so existing student_grade_images queries keep working pre-migration.
+ */
+export const studentGradeVerifications = pgTable('student_grade_verifications', {
+  gradeImageId: integer('grade_image_id')
+    .primaryKey()
+    .references(() => studentGradeImages.id, { onDelete: 'cascade' }),
+  isVerifiedPlatformStudent: boolean('is_verified_platform_student').notNull().default(false),
+  confirmedByEmail: text('confirmed_by_email'),
+  confirmedAt: timestamp('confirmed_at'),
+});
 
 export const newsAnnouncements = pgTable(
   'news_announcements',
