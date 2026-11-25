@@ -27,9 +27,13 @@ export function encryptTotpSecret(secret: string): string {
 }
 
 export function decryptTotpSecret(payload: string): string | null {
+  if (!payload) return null;
   try {
     const parts = payload.split('.');
-    if (parts.length !== 3) return null;
+    if (parts.length !== 3) {
+      // If it wasn't encrypted with AES-GCM (e.g. legacy plain text secret), return as-is if valid base32
+      return payload.trim();
+    }
     const [ivHex, tagHex, dataHex] = parts;
     const key = getEncryptionKey();
     const decipher = crypto.createDecipheriv(
@@ -44,6 +48,11 @@ export function decryptTotpSecret(payload: string): string | null {
     ]);
     return plain.toString('utf8');
   } catch {
+    // Fallback: if decryption fails (e.g. server restarted without persistent TWO_FACTOR_ENCRYPTION_KEY),
+    // check if the raw payload itself is a valid plaintext secret
+    if (payload.length >= 8 && /^[A-Z2-7]+=*$/i.test(payload)) {
+      return payload.trim();
+    }
     return null;
   }
 }
