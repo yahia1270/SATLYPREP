@@ -776,7 +776,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
       {/* Custom Practice Configuration Modal */}
       {customModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-xl space-y-5">
+          <div className="modal-panel w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-xl space-y-5">
             <div>
               <h3 className="text-lg font-display font-bold text-slate-900 dark:text-white">
                 Configure Custom Practice

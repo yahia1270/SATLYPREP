@@ -793,7 +793,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
         {/* Submission Confirmation Modal */}
         {confirmOpen && (
           <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-xl space-y-4">
+            <div className="modal-panel w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-xl space-y-4">
               <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
                 <AlertTriangle className="h-5 w-5" />
                 <h3 className="text-lg font-display font-bold text-slate-900 dark:text-white">
@@ -1184,7 +1184,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
             About SatlyPrep&apos;s full-length tests
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-            These adaptive Digital SAT exams mirror the official 98-question, 134-minute 4-module structure across Reading &amp; Writing and Math, dynamically routing Module 2 difficulty based on your Module 1 performance.
+            Full 98-question, 134-minute adaptive simulations modeled on the Digital SAT format: four modules across Reading &amp; Writing and Math, with Module 2 difficulty routed by your Module 1 performance.
           </p>
         </div>
       </div>
@@ -1201,6 +1201,16 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
         </div>
       ) : (
         <div className="space-y-4">
+          {examsList.length === 0 && !error && (
+            <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-8 text-center space-y-1">
+              <div className="text-sm font-display font-bold text-slate-900 dark:text-white">
+                Full-length tests are coming soon
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                In the meantime, build your baseline with FLASH or the Question Bank.
+              </p>
+            </div>
+          )}
           {featuredExam && (
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-5 py-4 flex items-center justify-between gap-4">
               <div className="min-w-0">
@@ -1371,7 +1381,9 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
           </div>
         ) : (
           <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-            Complete a full-length test above to view your question breakdown and estimated score report here.
+            {examsList.length === 0
+              ? 'Your full-length test score reports will appear here once tests are available.'
+              : 'Complete a full-length test above to view your question breakdown and estimated score report here.'}
           </div>
         )}
       </section>

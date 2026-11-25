@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
@@ -29,6 +29,8 @@ import {
   logAuditedAlert,
   trackQuestionExtractionVolume,
 } from '../helpers/securityAudit.ts';
+
+import { MAX_PLAUSIBLE_SOLVE_MS, resolveServerTimedMs } from '../helpers/answerTiming.ts';
 
 const router = Router();
 
@@ -175,6 +177,19 @@ function resolveActiveModuleForAttempt(
     totalModulesInRun: 4,
   };
 }
+
+router.get('/availability', examsCatalogLimiter, async (_req, res) => {
+  try {
+    const rows = await db
+      .select({ id: exams.id })
+      .from(exams)
+      .where(eq(exams.isPublished, true));
+    res.json({ publishedCount: rows.length });
+  } catch (error) {
+    console.error('Error in GET /api/exams/availability:', error);
+    res.status(500).json({ error: 'Failed to load test availability.' });
+  }
+});
 
 router.get('/', optionalAuth, examsCatalogLimiter, async (req: AuthRequest, res) => {
   try {
@@ -560,10 +575,24 @@ router.post('/attempts/:attemptId/answer', requireAuth, examActionLimiter, async
         ? parsed.data.isMarkedForReview
         : existing?.isMarkedForReview ?? false;
 
-    const nextTime =
-      parsed.data.timeSpentMs !== undefined
-        ? (existing?.timeSpentMs ?? 0) + parsed.data.timeSpentMs
-        : existing?.timeSpentMs ?? 0;
+    // Server-side timing: the module's questions were served at attempt.moduleStartedAt. Time
+    // already credited to answers in this module can't be claimed again, so a client can never
+    // report more time than really elapsed.
+    let nextTime = existing?.timeSpentMs ?? 0;
+    if (parsed.data.timeSpentMs !== undefined) {
+      const [{ value: creditedMs }] = await db
+        .select({ value: sql<number>`coalesce(sum(${examAnswers.timeSpentMs}), 0)::int` })
+        .from(examAnswers)
+        .where(
+          and(eq(examAnswers.attemptId, attemptId), eq(examAnswers.moduleId, parsed.data.moduleId))
+        );
+      const increment = resolveServerTimedMs({
+        clientMs: parsed.data.timeSpentMs,
+        windowStart: attempt.moduleStartedAt,
+        alreadyAccountedMs: Number(creditedMs),
+      });
+      nextTime = Math.min(nextTime + increment, MAX_PLAUSIBLE_SOLVE_MS * 4);
+    }
 
     await db
       .insert(examAnswers)

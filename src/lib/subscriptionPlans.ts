@@ -1,4 +1,4 @@
-import { getUpcomingSatExams } from './satDates.ts';
+import { getSatExamsOpenForRegistration } from './satDates.ts';
 
 export const DEFAULT_MONTHLY_PRICE_EGP = 250;
 export const MONTHLY_STARTING_PRICE_EGP = DEFAULT_MONTHLY_PRICE_EGP;
@@ -164,7 +164,8 @@ export function getApprovedExamDatePlans(
   monthlyPriceEgp: number = DEFAULT_MONTHLY_PRICE_EGP
 ): ApprovedExamPlanOption[] {
   const m = normalizeMonthlyPriceEgp(monthlyPriceEgp);
-  return getUpcomingSatExams(now)
+  // Only sell exam passes for dates whose registration is still open (deadline not passed).
+  return getSatExamsOpenForRegistration(now)
     .filter((exam) => exam.status === 'official' && exam.daysUntil >= 1)
     .map((exam) => {
       const priceEgp = computeExamPassPriceEgp(exam.daysUntil, m);

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { EscapeToClose } from '../hooks/useEscapeToClose.ts';
 import {
   CheckCircle2,
   ClipboardList,
@@ -170,14 +171,20 @@ export function CustomSurveyPopupModal() {
   const isAlreadyAnswered = Boolean(activeSurvey.myResponse) && !activeSurvey.allowEdit;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !submitting) handleClose();
+      }}
+    >
+      <EscapeToClose enabled={!submitting} onClose={handleClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="custom-survey-modal-title"
-        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl"
+        className="modal-panel w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl"
       >
-        <div className="px-6 py-5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 flex items-start justify-between gap-4">
+        <div className="modal-sticky-header px-4 sm:px-6 py-4 sm:py-5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400">
               <ClipboardList className="h-3.5 w-3.5" />

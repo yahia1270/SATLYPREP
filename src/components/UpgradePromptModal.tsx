@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { EscapeToClose } from '../hooks/useEscapeToClose.ts';
 import { ArrowRight, Check, Crown, Mail, Sparkles, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import type { NavRoute } from './SidebarLayout.tsx';
@@ -56,13 +57,16 @@ export function UpgradePromptModal({ onNavigate }: UpgradePromptModalProps) {
   return (
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/65 backdrop-blur-xs"
-      onClick={handleClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) handleClose();
+      }}
     >
+      <EscapeToClose onClose={handleClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="satly-upgrade-title"
-        className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+        className="modal-panel w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-6 pt-6 pb-4 bg-gradient-to-br from-blue-600/10 via-amber-500/5 to-transparent border-b border-slate-100 dark:border-slate-800 flex items-start justify-between gap-3">

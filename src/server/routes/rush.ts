@@ -29,6 +29,11 @@ import {
   createAuditedRateLimiter,
   trackQuestionExtractionVolume,
 } from '../helpers/securityAudit.ts';
+import {
+  plausibleTimeAvg,
+  plausibleTimeCount,
+  resolveServerTimedMs,
+} from '../helpers/answerTiming.ts';
 
 const router = Router();
 
@@ -91,8 +96,8 @@ async function resolveQuestionTimeTargets(
       ? await db
           .select({
             questionId: questionAttempts.questionId,
-            avgTimeMs: sql<number | null>`avg(nullif(${questionAttempts.timeSpentMs}, 0))`,
-            sampleCount: sql<number>`count(nullif(${questionAttempts.timeSpentMs}, 0))::int`,
+            avgTimeMs: plausibleTimeAvg(questionAttempts.timeSpentMs),
+            sampleCount: plausibleTimeCount(questionAttempts.timeSpentMs),
           })
           .from(questionAttempts)
           .where(inArray(questionAttempts.questionId, qIds))
@@ -687,12 +692,24 @@ router.post('/:sessionId/answer', requireAuth, rushActionLimiter, async (req: Au
       });
     }
 
+    // Server-side timing: all FLASH questions are served at session start, so the time still
+    // unaccounted for since then is an upper bound for this answer.
+    const [{ value: creditedMs }] = await db
+      .select({ value: sql<number>`coalesce(sum(${rushSessionAnswers.timeSpentMs}), 0)::int` })
+      .from(rushSessionAnswers)
+      .where(eq(rushSessionAnswers.rushSessionId, sessionId));
+    const timeSpentMs = resolveServerTimedMs({
+      clientMs: parsed.data.timeSpentMs,
+      windowStart: session.startedAt,
+      alreadyAccountedMs: Number(creditedMs),
+    });
+
     const limitMeta = getQuestionLimitMeta(session, question.id);
-    const exceededTime = parsed.data.isExpired || parsed.data.timeSpentMs > limitMeta.limitMs;
+    const exceededTime = parsed.data.isExpired || timeSpentMs > limitMeta.limitMs;
     const isCorrect =
       parsed.data.selectedChoice !== null &&
       question.correctChoice === parsed.data.selectedChoice;
-    const starsEarned = computeRushStars(parsed.data.timeSpentMs, limitMeta.limitMs, isCorrect);
+    const starsEarned = computeRushStars(timeSpentMs, limitMeta.limitMs, isCorrect);
 
     await db.insert(rushSessionAnswers).values({
       rushSessionId: sessionId,
@@ -701,7 +718,7 @@ router.post('/:sessionId/answer', requireAuth, rushActionLimiter, async (req: Au
       selectedChoice: parsed.data.selectedChoice,
       isCorrect,
       isExpired: exceededTime,
-      timeSpentMs: parsed.data.timeSpentMs,
+      timeSpentMs,
     });
 
     // Only count answered questions in question_attempts (unanswered must not count as incorrect in QB accuracy)
@@ -712,7 +729,7 @@ router.post('/:sessionId/answer', requireAuth, rushActionLimiter, async (req: Au
         sourceMode: 'rush',
         selectedChoice: parsed.data.selectedChoice,
         isCorrect,
-        timeSpentMs: parsed.data.timeSpentMs,
+        timeSpentMs,
       });
       await db
         .update(rushSessions)

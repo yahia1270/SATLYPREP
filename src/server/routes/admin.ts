@@ -40,6 +40,18 @@ import {
 } from '../helpers/referralRewards.ts';
 import { logSecurityEvent } from '../helpers/securityAudit.ts';
 import {
+  getRequire2faForSensitiveActions,
+  requireAdmin2faForSensitive,
+  setRequire2faForSensitiveActions,
+  verifiedAdminRateLimit,
+} from '../helpers/adminSecurity.ts';
+import {
+  REQUIRED_MODULE_QUESTION_COUNT,
+  autoFillExamModules,
+  getShortExamModules,
+  requiredQuestionCountForModule,
+} from '../helpers/examBuilder.ts';
+import {
   cancelPaymobRemoteSubscription,
   recordSubscriptionHistoryEntry,
   refundPaymobTransaction,
@@ -53,7 +65,7 @@ const router = Router();
 
 const MAX_ADMIN_QUESTION_PAGE_LIMIT = 200;
 
-router.use(requireAuth, requireAdmin);
+router.use(requireAuth, requireAdmin, verifiedAdminRateLimit);
 router.use('/surveys', adminSurveysRouter);
 router.use('/news', adminNewsRouter);
 router.use('/student-grades', adminStudentGradesRouter);
@@ -395,7 +407,7 @@ function escapeCsvCell(value: unknown): string {
   return str;
 }
 
-router.get('/questions/export', async (req: AuthRequest, res) => {
+router.get('/questions/export', requireAdmin2faForSensitive('export the question bank'), async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const rows = await db
@@ -764,7 +776,7 @@ router.delete('/questions/:id', async (req: AuthRequest, res) => {
   }
 });
 
-router.post('/questions/bulk-delete', async (req: AuthRequest, res) => {
+router.post('/questions/bulk-delete', requireAdmin2faForSensitive('bulk-delete questions'), async (req: AuthRequest, res) => {
   try {
     const schema = z.object({
       ids: z
@@ -1305,10 +1317,24 @@ router.get('/exams', async (_req: AuthRequest, res) => {
   try {
     const allExams = await db.select().from(exams).orderBy(exams.id);
     const allModules = await db.select().from(examModules).orderBy(examModules.id);
+    const moduleCounts =
+      allModules.length > 0
+        ? await db
+            .select({ moduleId: examQuestions.moduleId, n: sql<number>`count(*)::int` })
+            .from(examQuestions)
+            .groupBy(examQuestions.moduleId)
+        : [];
+    const countMap = new Map(moduleCounts.map((c) => [c.moduleId, Number(c.n)]));
     res.json({
       exams: allExams.map((e) => ({
         ...e,
-        modules: allModules.filter((m) => m.examId === e.id),
+        modules: allModules
+          .filter((m) => m.examId === e.id)
+          .map((m) => ({
+            ...m,
+            assignedQuestionCount: countMap.get(m.id) ?? 0,
+            requiredQuestionCount: Math.max(m.questionCount, requiredQuestionCountForModule(m)),
+          })),
       })),
     });
   } catch (error) {
@@ -1406,6 +1432,18 @@ router.patch('/exams/:id', async (req: AuthRequest, res) => {
     if (!parsed.success) return res.status(400).json({ error: 'Invalid exam update.' });
 
     const { routingThresholdPct, ...examFields } = parsed.data;
+    if (examFields.isPublished === true) {
+      const short = await getShortExamModules(id);
+      if (short.length > 0) {
+        return res.status(400).json({
+          error: `Cannot publish: ${short
+            .map((m) => `${m.title} has ${m.actual}/${m.required} questions`)
+            .join('; ')}. Use "Auto-Fill Questions" first.`,
+          code: 'EXAM_MODULES_SHORT',
+          shortModules: short,
+        });
+      }
+    }
     const [updated] = await db
       .update(exams)
       .set(examFields)
@@ -1481,55 +1519,68 @@ router.post('/exams', async (req: AuthRequest, res) => {
       })
       .returning();
 
-    const shuffle = <T,>(arr: T[]) => [...arr].sort(() => Math.random() - 0.5);
-    const rwPool = shuffle(rwQs);
-    const mathPool = shuffle(mathQs);
-
-    const rwMod1 = rwPool.slice(0, 27);
-    const rwMod2E = rwPool.slice(27, 54);
-    const rwMod2H = rwPool.slice(54, 81);
-
-    const mathMod1 = mathPool.slice(0, 22);
-    const mathMod2E = mathPool.slice(22, 44);
-    const mathMod2H = mathPool.slice(44, 66);
-
     const defs = [
-      { section: 'reading-writing', moduleNumber: 1, variant: 'base', title: 'Reading & Writing — Module 1', durationMinutes: 32, qs: rwMod1 },
-      { section: 'reading-writing', moduleNumber: 2, variant: 'easier', title: 'Reading & Writing — Module 2 (Standard)', durationMinutes: 32, qs: rwMod2E },
-      { section: 'reading-writing', moduleNumber: 2, variant: 'harder', title: 'Reading & Writing — Module 2 (Upper Adaptive)', durationMinutes: 32, qs: rwMod2H },
-      { section: 'math', moduleNumber: 1, variant: 'base', title: 'Math — Module 1', durationMinutes: 35, qs: mathMod1 },
-      { section: 'math', moduleNumber: 2, variant: 'easier', title: 'Math — Module 2 (Standard)', durationMinutes: 35, qs: mathMod2E },
-      { section: 'math', moduleNumber: 2, variant: 'harder', title: 'Math — Module 2 (Upper Adaptive)', durationMinutes: 35, qs: mathMod2H },
+      { section: 'reading-writing', moduleNumber: 1, variant: 'base', title: 'Reading & Writing — Module 1', durationMinutes: 32 },
+      { section: 'reading-writing', moduleNumber: 2, variant: 'easier', title: 'Reading & Writing — Module 2 (Standard)', durationMinutes: 32 },
+      { section: 'reading-writing', moduleNumber: 2, variant: 'harder', title: 'Reading & Writing — Module 2 (Upper Adaptive)', durationMinutes: 32 },
+      { section: 'math', moduleNumber: 1, variant: 'base', title: 'Math — Module 1', durationMinutes: 35 },
+      { section: 'math', moduleNumber: 2, variant: 'easier', title: 'Math — Module 2 (Standard)', durationMinutes: 35 },
+      { section: 'math', moduleNumber: 2, variant: 'harder', title: 'Math — Module 2 (Upper Adaptive)', durationMinutes: 35 },
     ];
 
-    for (const d of defs) {
-      const [m] = await db
-        .insert(examModules)
-        .values({
-          examId: created.id,
-          section: d.section,
-          moduleNumber: d.moduleNumber,
-          variant: d.variant,
-          title: d.title,
-          durationMinutes: d.durationMinutes,
-          questionCount: d.qs.length,
-          routingThresholdPct: parsed.data.routingThresholdPct,
-        })
-        .returning();
+    await db.insert(examModules).values(
+      defs.map((d) => ({
+        examId: created.id,
+        ...d,
+        questionCount: REQUIRED_MODULE_QUESTION_COUNT[d.section],
+        routingThresholdPct: parsed.data.routingThresholdPct,
+      }))
+    );
 
-      for (let i = 0; i < d.qs.length; i++) {
-        await db.insert(examQuestions).values({
-          moduleId: m.id,
-          questionId: d.qs[i].id,
-          questionOrder: i + 1,
-        });
-      }
+    const fillReport = await autoFillExamModules(created.id);
+    const shortModules = fillReport.filter((r) => r.short > 0);
+    let finalExam = created;
+    if (shortModules.length > 0 && created.isPublished) {
+      // Never leave an incomplete exam published.
+      [finalExam] = await db
+        .update(exams)
+        .set({ isPublished: false })
+        .where(eq(exams.id, created.id))
+        .returning();
     }
 
-    res.json({ exam: created });
+    return res.json({ exam: finalExam, fillReport, shortModules });
+
   } catch (error) {
     console.error('Error creating exam:', error);
     res.status(500).json({ error: 'Failed to create practice test.' });
+  }
+});
+
+router.post('/exams/:id/auto-build', async (req: AuthRequest, res) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid exam ID.' });
+    const [exam] = await db.select().from(exams).where(eq(exams.id, id)).limit(1);
+    if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+
+    const fillReport = await autoFillExamModules(id);
+    const shortModules = fillReport.filter((r) => r.short > 0);
+    await logSecurityEvent({
+      req,
+      eventType: 'admin_exam_auto_build',
+      severity: 'info',
+      endpoint: req.originalUrl,
+      details: {
+        examId: id,
+        added: fillReport.reduce((sum, r) => sum + r.added, 0),
+        shortModules: shortModules.map((m) => m.title),
+      },
+    });
+    res.json({ fillReport, shortModules });
+  } catch (error) {
+    console.error('Error auto-building exam:', error);
+    res.status(500).json({ error: 'Failed to auto-build exam questions.' });
   }
 });
 
@@ -1690,7 +1741,7 @@ router.get('/users', async (_req: AuthRequest, res) => {
   }
 });
 
-router.patch('/users/:id/role', async (req: AuthRequest, res) => {
+router.patch('/users/:id/role', requireAdmin2faForSensitive('change user roles'), async (req: AuthRequest, res) => {
   try {
     const id = parsePositiveIntId(req.params.id);
     if (!id) return res.status(400).json({ error: 'Invalid user ID.' });
@@ -2256,6 +2307,19 @@ router.delete('/users/:id', async (req: AuthRequest, res) => {
   }
 });
 
+router.get('/banned-emails', async (_req: AuthRequest, res) => {
+  try {
+    const bannedList = await db
+      .select()
+      .from(bannedAccounts)
+      .orderBy(desc(bannedAccounts.createdAt));
+    res.json({ bannedAccounts: bannedList });
+  } catch (error) {
+    console.error('Error loading banned emails:', error);
+    res.status(500).json({ error: 'Failed to load blocked emails.' });
+  }
+});
+
 router.post('/banned-emails', async (req: AuthRequest, res) => {
   try {
     const schema = z.object({
@@ -2319,6 +2383,14 @@ router.post('/banned-emails', async (req: AuthRequest, res) => {
       }
     }
 
+    await logSecurityEvent({
+      req,
+      eventType: 'admin_email_blocked',
+      severity: 'warning',
+      endpoint: req.originalUrl,
+      details: { email: normalizedEmail, reason: cleanReason, matchedUserId: matchedUser?.id ?? null },
+    });
+
     res.json({ bannedAccount: entry });
   } catch (error) {
     console.error('Error banning email:', error);
@@ -2361,12 +2433,67 @@ router.delete('/banned-emails/:id', async (req: AuthRequest, res) => {
       }
     }
 
+    await logSecurityEvent({
+      req,
+      eventType: 'admin_email_unblocked',
+      severity: 'warning',
+      endpoint: req.originalUrl,
+      details: { banRecordId: removed.id, email: removed.email },
+    });
+
     res.json({ unblocked: true });
   } catch (error) {
     console.error('Error removing ban record:', error);
     res.status(500).json({ error: 'Failed to unblock email.' });
   }
 });
+
+// Admin security settings
+router.get('/security-settings', async (req: AuthRequest, res) => {
+  try {
+    const require2faForSensitiveActions = await getRequire2faForSensitiveActions();
+    res.json({
+      require2faForSensitiveActions,
+      currentAdminHas2fa: Boolean(req.dbUser?.twoFactorEnabled),
+    });
+  } catch (error) {
+    console.error('Error loading admin security settings:', error);
+    res.status(500).json({ error: 'Failed to load security settings.' });
+  }
+});
+
+router.patch(
+  '/security-settings',
+  // Changing this setting is itself sensitive: you need 2FA to turn it off.
+  requireAdmin2faForSensitive('change admin security settings'),
+  async (req: AuthRequest, res) => {
+    try {
+      const parsed = z.object({ require2faForSensitiveActions: z.boolean() }).safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: 'Invalid security settings.' });
+      try {
+        await setRequire2faForSensitiveActions(
+          parsed.data.require2faForSensitiveActions,
+          req.dbUser!.email
+        );
+      } catch {
+        return res.status(503).json({
+          error: 'The app_settings table is missing. Run the database migration first.',
+        });
+      }
+      await logSecurityEvent({
+        req,
+        eventType: 'ADMIN_SECURITY_SETTING_CHANGED',
+        severity: 'alert',
+        endpoint: req.originalUrl,
+        details: { require2faForSensitiveActions: parsed.data.require2faForSensitiveActions },
+      });
+      res.json({ require2faForSensitiveActions: parsed.data.require2faForSensitiveActions });
+    } catch (error) {
+      console.error('Error updating admin security settings:', error);
+      res.status(500).json({ error: 'Failed to update security settings.' });
+    }
+  }
+);
 
 // Reported Questions
 router.get('/reports', async (_req: AuthRequest, res) => {
@@ -2737,7 +2864,7 @@ router.get('/payments', async (req: AuthRequest, res) => {
   }
 });
 
-router.post('/payments/:id/refund', async (req: AuthRequest, res) => {
+router.post('/payments/:id/refund', requireAdmin2faForSensitive('issue refunds'), async (req: AuthRequest, res) => {
   try {
     const paymentId = parsePositiveIntId(req.params.id);
     if (!paymentId) {

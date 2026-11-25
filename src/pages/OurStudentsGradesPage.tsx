@@ -368,7 +368,7 @@ export function OurStudentsGradesPage() {
             aria-modal="true"
             aria-label={`${activeLightboxItem.studentName} grade report`}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-5xl rounded-2xl border border-slate-800 bg-slate-900 text-white shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+            className="modal-panel w-full max-w-5xl rounded-2xl border border-slate-800 bg-slate-900 text-white shadow-2xl flex flex-col"
           >
             <div className="flex items-center justify-between gap-4 px-5 py-3.5 border-b border-slate-800">
               <div className="min-w-0">

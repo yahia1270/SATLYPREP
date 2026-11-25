@@ -1,5 +1,6 @@
 import { and, count, desc, eq, gt, gte, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
+import { isPlausibleSolveTime } from './answerTiming.ts';
 import {
   bookmarks,
   domains,
@@ -239,6 +240,47 @@ export async function isUserPremium(userId: number): Promise<boolean> {
   return computeSubscriptionEntitlement(sub).isPremium;
 }
 
+/**
+ * Question ids a user has been *served* today (UTC) through Question Bank practice sessions,
+ * plus any they answered today. Used so free users can't read unlimited question text by
+ * starting sessions without answering. Daily-challenge sessions are excluded: those two
+ * questions are public on the homepage anyway.
+ */
+export async function getQuestionIdsServedToday(userId: number): Promise<Set<number>> {
+  const startOfDay = new Date();
+  startOfDay.setUTCHours(0, 0, 0, 0);
+
+  const [sessionRows, attemptRows] = await Promise.all([
+    db
+      .select({ mode: practiceSessions.mode, questionIdsJson: practiceSessions.questionIdsJson })
+      .from(practiceSessions)
+      .where(and(eq(practiceSessions.userId, userId), gte(practiceSessions.startedAt, startOfDay))),
+    db
+      .select({ questionId: questionAttempts.questionId })
+      .from(questionAttempts)
+      .where(
+        and(
+          eq(questionAttempts.userId, userId),
+          eq(questionAttempts.sourceMode, 'question_bank'),
+          gte(questionAttempts.createdAt, startOfDay)
+        )
+      ),
+  ]);
+
+  const served = new Set<number>();
+  for (const row of sessionRows) {
+    if (row.mode === 'daily') continue;
+    if (Array.isArray(row.questionIdsJson)) {
+      for (const id of row.questionIdsJson) {
+        const n = Number(id);
+        if (Number.isInteger(n) && n > 0) served.add(n);
+      }
+    }
+  }
+  for (const row of attemptRows) served.add(row.questionId);
+  return served;
+}
+
 export async function getUserDailyUsage(userId: number) {
   const startOfDay = new Date();
   startOfDay.setUTCHours(0, 0, 0, 0);
@@ -451,7 +493,7 @@ export async function getUserFullAnalytics(userId: number | null, subjectFilterS
   const overallAccuracy =
     totalAttempted > 0 ? Math.round((correctCount / totalAttempted) * 100) : null;
 
-  const timedAttempts = scopedAttempts.filter((a) => a.timeSpentMs > 0);
+  const timedAttempts = scopedAttempts.filter((a) => isPlausibleSolveTime(a.timeSpentMs));
   const avgSolvingTimeSec =
     timedAttempts.length > 0
       ? Math.round(

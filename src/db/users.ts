@@ -34,6 +34,13 @@ export class BannedAccountError extends Error {
   }
 }
 
+function canonicalGmailAddress(email: string): string | null {
+  const m = /^([^@]+)@(gmail\.com|googlemail\.com)$/i.exec(email.trim());
+  if (!m) return null;
+  const local = m[1].toLowerCase().split('+')[0].replace(/\./g, '');
+  return `${local}@gmail.com`;
+}
+
 export async function findBanRecord(uid?: string | null, email?: string | null) {
   const normEmail = email?.trim().toLowerCase() || '';
   if (normEmail && isPermanentAdminEmail(normEmail)) {
@@ -53,6 +60,18 @@ export async function findBanRecord(uid?: string | null, email?: string | null) 
     if (blocked) {
       return { reason: blocked.reason ?? null };
     }
+  }
+
+  // Gmail ignores dots and "+tag" suffixes, so "j.doe+x@gmail.com" is the same inbox as
+  // "jdoe@gmail.com". Compare canonical forms so a blocked user can't re-register with an alias.
+  const canonical = canonicalGmailAddress(normEmail);
+  if (canonical) {
+    const gmailBans = await db
+      .select({ email: bannedAccounts.email, reason: bannedAccounts.reason })
+      .from(bannedAccounts)
+      .where(or(ilike(bannedAccounts.email, '%@gmail.com'), ilike(bannedAccounts.email, '%@googlemail.com')));
+    const hit = gmailBans.find((b) => canonicalGmailAddress(b.email) === canonical);
+    if (hit) return { reason: hit.reason ?? null };
   }
 
   const userConds = [];

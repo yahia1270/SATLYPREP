@@ -34,3 +34,20 @@
   overflow-x: auto;
   overflow-y: hidden;
 }
+
+/*
+ * Modal panels must never be taller than the viewport, otherwise their close buttons end up
+ * off-screen on short phones (the backdrop is position:fixed and can't scroll).
+ * 32px = the 16px (p-4) gutter the backdrop keeps on each side.
+ */
+.modal-panel {
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.modal-sticky-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}

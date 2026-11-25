@@ -109,6 +109,18 @@ export const adminGateSmsChallenges = pgTable(
   ]
 );
 
+/**
+ * Small key/value store for platform-wide settings that were added after launch. Kept in its own
+ * table (instead of new columns on existing tables) so a missing migration can't break reads of
+ * core tables: helpers fall back to safe defaults when the table doesn't exist yet.
+ */
+export const appSettings = pgTable('app_settings', {
+  key: text('key').primaryKey(),
+  valueJson: jsonb('value_json').notNull().default({}),
+  updatedByEmail: text('updated_by_email'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 export const bannedAccounts = pgTable('banned_accounts', {
   id: serial('id').primaryKey(),
   email: text('email').notNull().unique(),

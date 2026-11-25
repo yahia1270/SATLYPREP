@@ -1319,7 +1319,7 @@ export function RushPage({
                   aria-label={`Question ${selectedItem.order} review`}
                 >
                   <div
-                    className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+                    className="modal-panel w-full max-w-2xl flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 px-5 sm:px-6 py-4 bg-white dark:bg-slate-900 shrink-0">
@@ -1754,7 +1754,7 @@ export function RushPage({
       {/* FLASH Setup Configuration Modal */}
       {configOpen && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-5">
+          <div className="modal-panel w-full max-w-xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Zap className="h-5 w-5 text-amber-500" />

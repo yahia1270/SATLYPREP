@@ -9,6 +9,7 @@ import {
   domains,
   examAnswers,
   examAttempts,
+  exams,
   practiceSessions,
   questionAnnotations,
   questionAttempts,
@@ -25,6 +26,7 @@ import { formatExplanationPayload } from '../../lib/explanationSteps.ts';
 import { AuthRequest, optionalAuth, requireAuth } from '../../middleware/auth.ts';
 import {
   computeStudyStreak,
+  getQuestionIdsServedToday,
   getUserDailyUsage,
   getUserFullAnalytics,
 } from '../helpers/analytics.ts';
@@ -41,6 +43,7 @@ import {
   createAuditedRateLimiter,
   trackQuestionExtractionVolume,
 } from '../helpers/securityAudit.ts';
+import { plausibleTimeAvg, resolveServerTimedMs } from '../helpers/answerTiming.ts';
 
 const router = Router();
 
@@ -216,7 +219,13 @@ router.get('/overview', optionalAuth, catalogReadLimiter, async (req: AuthReques
         .map((t) => ({ topicId: t.id, topicName: t.name, attempts: 0, accuracyPct: null }));
     }
 
+    const [{ value: publishedExamCount }] = await db
+      .select({ value: count() })
+      .from(exams)
+      .where(eq(exams.isPublished, true));
+
     res.json({
+      publishedExamCount: Number(publishedExamCount),
       subjects: analytics.subjectSummaries,
       questionAnalytics: {
         questionsAttempted: analytics.totalAttempted,
@@ -721,11 +730,32 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
           ? 10
           : 15)
     );
-    const maxFreeLeft = hasPremium
-      ? requestedQty
-      : Math.max(1, usage.dailyQuestionLimit - usage.dailyQuestionAttempts);
-    const finalQty = Math.min(requestedQty, candidates.length, maxFreeLeft, MAX_PRACTICE_BATCH);
-    const selected = candidates.slice(0, finalQty);
+    let selected: typeof candidates;
+    if (hasPremium) {
+      selected = candidates.slice(0, Math.min(requestedQty, candidates.length, MAX_PRACTICE_BATCH));
+    } else {
+      // Free plan: count every question *served* today (not just answered) toward the daily
+      // limit. Questions already served today can be served again at no extra cost.
+      const servedToday = await getQuestionIdsServedToday(userId);
+      const newAllowance = Math.max(0, usage.dailyQuestionLimit - servedToday.size);
+      selected = [];
+      let newCount = 0;
+      for (const q of candidates) {
+        if (selected.length >= Math.min(requestedQty, MAX_PRACTICE_BATCH)) break;
+        if (servedToday.has(q.id)) {
+          selected.push(q);
+        } else if (newCount < newAllowance) {
+          selected.push(q);
+          newCount += 1;
+        }
+      }
+      if (selected.length === 0) {
+        return res.status(402).json({
+          error: `Free plan daily limit reached: you've opened ${usage.dailyQuestionLimit} Question Bank questions today. Finish the ones you've started, or upgrade to Premium for unlimited access.`,
+          code: 'FREE_LIMIT_REACHED',
+        });
+      }
+    }
 
     const selectedIds = selected.map((q) => q.id);
 
@@ -893,6 +923,18 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
         }
       }
 
+      // Server-side timing: the session's questions were served at session.startedAt; time
+      // already credited to other answers in this session can't be counted again.
+      const [{ value: creditedMs }] = await db
+        .select({ value: sql<number>`coalesce(sum(${questionAttempts.timeSpentMs}), 0)::int` })
+        .from(questionAttempts)
+        .where(and(eq(questionAttempts.sessionId, sessionId), eq(questionAttempts.userId, userId)));
+      const timeSpentMs = resolveServerTimedMs({
+        clientMs: parsed.data.timeSpentMs,
+        windowStart: session.startedAt,
+        alreadyAccountedMs: Number(creditedMs),
+      });
+
       await db.insert(questionAttempts).values({
         userId,
         questionId: question.id,
@@ -900,7 +942,7 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
         sourceMode: 'question_bank',
         selectedChoice: parsed.data.selectedChoice,
         isCorrect,
-        timeSpentMs: parsed.data.timeSpentMs,
+        timeSpentMs,
       });
 
       await evaluateReferralQualificationForUser(userId).catch((err) => {
@@ -1868,7 +1910,7 @@ async function getQuestionCommunityStats(questionIds: number[]) {
       attemptCount: count(),
       studentCount: sql<number>`count(distinct ${questionAttempts.userId})`,
       correctCount: sql<number>`coalesce(sum(case when ${questionAttempts.isCorrect} then 1 else 0 end), 0)`,
-      avgTimeMs: sql<number | null>`avg(nullif(${questionAttempts.timeSpentMs}, 0))`,
+      avgTimeMs: plausibleTimeAvg(questionAttempts.timeSpentMs),
     })
     .from(questionAttempts)
     .where(inArray(questionAttempts.questionId, questionIds))

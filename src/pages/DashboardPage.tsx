@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { usePublishedExamCount } from '../hooks/usePublishedExamCount.ts';
 import {
   AlertTriangle,
   ArrowRight,
@@ -86,6 +87,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
   const [loading, setLoading] = useState(true);
   const [newsItems, setNewsItems] = useState<NewsAnnouncementDTO[]>([]);
   const [copiedNewsId, setCopiedNewsId] = useState<number | null>(null);
+  const publishedExamCount = usePublishedExamCount();
 
   useEffect(() => {
     let active = true;
@@ -399,6 +401,25 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
           </p>
         </button>
 
+        {publishedExamCount === 0 ? (
+          <div
+            aria-disabled="true"
+            className="text-left rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 p-5 opacity-80"
+          >
+            <div className="flex items-center justify-between mb-3">
+              <FileCheck2 className="h-5 w-5 text-slate-400" />
+              <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                Coming soon
+              </span>
+            </div>
+            <h2 className="text-base font-display font-bold text-slate-700 dark:text-slate-300">
+              Full-Length Tests
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Full-length tests are coming soon. Use FLASH or the Question Bank to build your baseline.
+            </p>
+          </div>
+        ) : (
         <button
           onClick={() => onNavigate('tests')}
           className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-purple-400 dark:hover:border-purple-500 transition-colors group"
@@ -411,9 +432,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             Start Full-Length Test
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Official 98-question, 134-minute adaptive Digital SAT simulation.
+            Full 98-question, 134-minute adaptive simulation modeled on the Digital SAT format.
           </p>
         </button>
+        )}
       </section>
 
       {/* Subject Completion + Core Analytics */}

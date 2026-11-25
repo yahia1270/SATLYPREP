@@ -393,7 +393,7 @@ function SatlyShell() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="verify-email-title"
-            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4"
+            className="modal-panel w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4"
           >
             <div className="flex items-center gap-3">
               <div className="h-10 w-10 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
@@ -474,7 +474,7 @@ function SatlyShell() {
             aria-modal="true"
             aria-labelledby="admin-2fa-challenge-title"
             onSubmit={handleVerifyTwoFactorSubmit}
-            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4"
+            className="modal-panel w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4"
           >
             <div className="flex items-center gap-3">
               <div className="h-10 w-10 rounded-xl bg-purple-100 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
@@ -547,7 +547,7 @@ function SatlyShell() {
             aria-modal="true"
             aria-labelledby="admin-session-gate-title"
             onSubmit={handleVerifyAdminGateSubmit}
-            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4"
+            className="modal-panel w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4"
           >
             <div className="flex items-center gap-3">
               <div className="h-10 w-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
@@ -584,7 +584,6 @@ function SatlyShell() {
                 <input
                   id="admin-gate-code-input"
                   type="password"
-                  inputMode="numeric"
                   autoComplete="off"
                   required
                   autoFocus
@@ -627,7 +626,7 @@ function SatlyShell() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="flash-leave-title"
-            className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xl space-y-4"
+            className="modal-panel w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -700,7 +699,7 @@ function SatlyShell() {
               role="dialog"
               aria-modal="true"
               aria-labelledby="session-timeout-warning-title"
-              className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4"
+              className="modal-panel w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4"
             >
               <div className="flex items-center gap-3">
                 <div className="h-10 w-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
@@ -802,7 +801,7 @@ function SatlyShell() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="session-timed-out-title"
-            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4"
+            className="modal-panel w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">

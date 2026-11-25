@@ -188,6 +188,14 @@ const DEFAULT_SECURITY_STATUS: SecurityStatus = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+/**
+ * Identical GET requests fired by several components on the same page load (or by an effect that
+ * re-runs) share one network request. Responses are reused for a short window only, and any
+ * non-GET request clears the cache so mutations are never followed by stale reads.
+ */
+const GET_DEDUPE_WINDOW_MS = 2000;
+const recentGetCache = new Map<string, { promise: Promise<unknown>; at: number; pending: boolean }>();
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<AccountProfile | null>(null);
@@ -324,7 +332,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUpgradePrompt(null);
   }, []);
 
-  const apiFetch = useCallback(
+  const apiFetchRaw = useCallback(
     async <T = unknown>(url: string, options: RequestInit = {}): Promise<T> => {
       const currentUser = auth.currentUser;
       const headers = new Headers(options.headers || {});
@@ -373,7 +381,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [clearSignedInState]
   );
 
-  const mintServerSession = useCallback(
+  const apiFetch = useCallback(
+    async <T = unknown>(url: string, options: RequestInit = {}): Promise<T> => {
+      const method = (options.method || 'GET').toUpperCase();
+      const isPlainGet = method === 'GET' && !options.body;
+      if (!isPlainGet) {
+        // Any mutation may change server state: drop cached GET responses.
+        recentGetCache.clear();
+      } else {
+        const cacheKey = `${auth.currentUser?.uid ?? 'anon'}|${url}`;
+        const hit = recentGetCache.get(cacheKey);
+        if (hit && (hit.pending || Date.now() - hit.at < GET_DEDUPE_WINDOW_MS)) {
+          return hit.promise.then((data) => structuredClone(data) as T);
+        }
+        const entry: { promise: Promise<unknown>; at: number; pending: boolean } = {
+          promise: Promise.resolve(),
+          at: Date.now(),
+          pending: true,
+        };
+        entry.promise = apiFetchRaw<T>(url, options).then(
+          (data) => {
+            entry.pending = false;
+            entry.at = Date.now();
+            return data;
+          },
+          (err) => {
+            recentGetCache.delete(cacheKey);
+            throw err;
+          }
+        );
+        recentGetCache.set(cacheKey, entry);
+        return entry.promise.then((data) => structuredClone(data) as T);
+      }
+      return apiFetchRaw<T>(url, options);
+    },
+    [apiFetchRaw]
+  );
+
+  const mintServerSessionRaw = useCallback(
     async (user: User, opts: { forceNew?: boolean; forceRefreshToken?: boolean } = {}) => {
       const token = await user.getIdToken(Boolean(opts.forceRefreshToken));
       const headers: Record<string, string> = {
@@ -413,6 +458,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       sessionMintedUidRef.current = user.uid;
     },
     []
+  );
+
+  const mintInFlightRef = useRef<{ uid: string; promise: Promise<void> } | null>(null);
+
+  const mintServerSession = useCallback(
+    (user: User, opts: { forceNew?: boolean; forceRefreshToken?: boolean } = {}) => {
+      // A Google sign-in fires both onAuthStateChanged (→ refreshAccount) and the explicit
+      // sign-in handler. Share one in-flight request per user so one sign-in = one session.
+      const inflight = mintInFlightRef.current;
+      if (inflight && inflight.uid === user.uid && !opts.forceRefreshToken) {
+        return inflight.promise;
+      }
+      const promise = mintServerSessionRaw(user, opts).finally(() => {
+        if (mintInFlightRef.current?.promise === promise) mintInFlightRef.current = null;
+      });
+      mintInFlightRef.current = { uid: user.uid, promise };
+      return promise;
+    },
+    [mintServerSessionRaw]
   );
 
   const refreshAccount = useCallback(async () => {
@@ -551,8 +615,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
     try {
       const cred = await signInWithPopup(auth, googleAuthProvider);
-      sessionMintedUidRef.current = null;
-      await mintServerSession(cred.user, { forceNew: true });
+      if (mintInFlightRef.current?.uid === cred.user.uid) {
+        // onAuthStateChanged already started minting the session for this sign-in.
+        await mintInFlightRef.current.promise;
+      } else {
+        sessionMintedUidRef.current = null;
+        await mintServerSession(cred.user, { forceNew: true });
+      }
       await refreshAccount();
       setAuthModalOpen(false);
     } catch (err) {
