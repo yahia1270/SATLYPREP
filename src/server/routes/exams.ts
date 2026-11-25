@@ -185,6 +185,52 @@ function resolveActiveModuleForAttempt(
   };
 }
 
+/** Students needed before we show how a score compares (smaller groups would be meaningless). */
+const MIN_PEER_ATTEMPTS = 5;
+
+/**
+ * How this attempt's total compares with other students' completed full runs of the same test.
+ * Returns null until enough students have finished it.
+ */
+async function getPeerComparison(attempt: typeof examAttempts.$inferSelect) {
+  if (attempt.totalEstimatedScore === null) return null;
+  const rows = await db
+    .select({
+      userId: examAttempts.userId,
+      total: examAttempts.totalEstimatedScore,
+      selected: examAttempts.selectedModuleIdsJson,
+    })
+    .from(examAttempts)
+    .where(and(eq(examAttempts.examId, attempt.examId), eq(examAttempts.status, 'completed')));
+  // One score per student (their best full run), full runs only.
+  const best = new Map<number, number>();
+  for (const r of rows) {
+    if (r.total === null) continue;
+    if (Array.isArray(r.selected) && (r.selected as unknown[]).length > 0) continue;
+    best.set(r.userId, Math.max(best.get(r.userId) ?? 0, r.total));
+  }
+  const scores = Array.from(best.values());
+  if (scores.length < MIN_PEER_ATTEMPTS) {
+    return { studentCount: scores.length, minStudents: MIN_PEER_ATTEMPTS, available: false as const };
+  }
+  const mine = attempt.totalEstimatedScore;
+  const mean = scores.reduce((a, b) => a + b, 0) / scores.length;
+  const sd = Math.sqrt(scores.reduce((a, b) => a + (b - mean) ** 2, 0) / scores.length) || 1;
+  const below = scores.filter((x) => x < mine).length;
+  const equal = scores.filter((x) => x === mine).length;
+  return {
+    available: true as const,
+    studentCount: scores.length,
+    minStudents: MIN_PEER_ATTEMPTS,
+    averageScore: Math.round(mean / 10) * 10,
+    standardDeviation: Math.round(sd),
+    percentile: Math.round(((below + equal / 2) / scores.length) * 100),
+  };
+}
+
+/** Length of the break between the Reading & Writing and Math sections (as on test day). */
+const SECTION_BREAK_SECONDS = 10 * 60;
+
 router.get('/availability', examsCatalogLimiter, async (_req, res) => {
   try {
     await ensureSeeded();
@@ -455,6 +501,7 @@ router.post('/:examId/start', requireAuth, examStartLimiter, async (req: AuthReq
       Math.floor((Date.now() - new Date(attempt.moduleStartedAt).getTime()) / 1000)
     );
     const isUntimed = attempt.timerMode === 'untimed';
+
     const remainingSec = isUntimed
       ? null
       : Math.max(0, currentModule.durationMinutes * 60 - elapsedSec);
@@ -826,6 +873,19 @@ router.post('/attempts/:attemptId/submit-module', requireAuth, examActionLimiter
           .where(eq(examAttempts.id, attemptId))
           .returning();
 
+        if (currentModule!.section === 'reading-writing' && nextMod.section === 'math') {
+          return res.json({
+            completed: false,
+            onBreak: true,
+            breakSeconds: SECTION_BREAK_SECONDS,
+            routingNotice: 'Reading & Writing complete. Take a 10-minute break before Math.',
+            attempt: updatedAttempt,
+            nextModuleTitle: nextMod.title,
+            modulePosition: currIndex + 2,
+            totalModulesInRun: selectedMods.length,
+          });
+        }
+
         const payload = await getModulePayload(attemptId, nextMod);
         trackQuestionExtractionVolume(req, {
           endpoint: 'POST /api/exams/attempts/:attemptId/submit-module',
@@ -912,20 +972,17 @@ router.post('/attempts/:attemptId/submit-module', requireAuth, examActionLimiter
           )
           .limit(1);
 
-        const payload = await getModulePayload(attemptId, nextMod);
-        trackQuestionExtractionVolume(req, {
-          endpoint: 'POST /api/exams/attempts/:attemptId/submit-module',
-          questionCount: payload.questions.length,
-        });
+        // 10-minute break before Math. Math questions are only sent when the break ends
+        // (POST /attempts/:id/end-break), and the Math timer restarts then.
         return res.json({
           completed: false,
-          routingNotice: `Transitioned to Math — Module 1.`,
+          onBreak: true,
+          breakSeconds: SECTION_BREAK_SECONDS,
+          routingNotice: 'Reading & Writing complete. Take a 10-minute break before Math.',
           attempt: updatedAttempt,
-          remainingSec: isUntimed ? null : nextMod.durationMinutes * 60,
-          elapsedSec: 0,
+          nextModuleTitle: nextMod.title,
           modulePosition: 3,
           totalModulesInRun: 4,
-          ...payload,
         });
       }
 
@@ -1049,6 +1106,78 @@ router.post('/attempts/:attemptId/submit-module', requireAuth, examActionLimiter
   }
 });
 
+/**
+ * Ends the section break: restarts the current (first Math) module's clock and returns its
+ * questions. Only works while that module has no saved answers, so it can't be used to reset the
+ * timer mid-module.
+ */
+router.post('/attempts/:attemptId/end-break', requireAuth, examActionLimiter, async (req: AuthRequest, res) => {
+  try {
+    const userId = req.dbUser!.id;
+    const attemptId = parsePositiveIntId(req.params.attemptId);
+    if (!attemptId) return res.status(400).json({ error: 'Invalid exam attempt ID.' });
+
+    const [attempt] = await db
+      .select()
+      .from(examAttempts)
+      .where(and(eq(examAttempts.id, attemptId), eq(examAttempts.userId, userId)))
+      .limit(1);
+    if (!attempt || attempt.status !== 'in_progress') {
+      return res.status(400).json({ error: 'Exam attempt is not active.' });
+    }
+
+    const allModules = await db.select().from(examModules).where(eq(examModules.examId, attempt.examId));
+    const { currentModule, modulePosition, totalModulesInRun } = resolveActiveModuleForAttempt(
+      attempt,
+      allModules
+    );
+    if (!currentModule || currentModule.section !== 'math') {
+      return res.status(400).json({ error: 'There is no break to end right now.' });
+    }
+
+    const [answered] = await db
+      .select({ id: examAnswers.id })
+      .from(examAnswers)
+      .where(and(eq(examAnswers.attemptId, attemptId), eq(examAnswers.moduleId, currentModule.id)))
+      .limit(1);
+    const breakStartedMs = new Date(attempt.moduleStartedAt).getTime();
+    const withinBreakWindow = Date.now() - breakStartedMs <= (SECTION_BREAK_SECONDS + 5 * 60) * 1000;
+
+    let updatedAttempt = attempt;
+    if (!answered && withinBreakWindow) {
+      [updatedAttempt] = await db
+        .update(examAttempts)
+        .set({ moduleStartedAt: new Date() })
+        .where(eq(examAttempts.id, attemptId))
+        .returning();
+    }
+
+    const isUntimed = attempt.timerMode === 'untimed';
+    const elapsedSec = Math.max(
+      0,
+      Math.floor((Date.now() - new Date(updatedAttempt.moduleStartedAt).getTime()) / 1000)
+    );
+    const payload = await getModulePayload(attemptId, currentModule);
+    trackQuestionExtractionVolume(req, {
+      endpoint: 'POST /api/exams/attempts/:attemptId/end-break',
+      questionCount: payload.questions.length,
+    });
+    return res.json({
+      completed: false,
+      routingNotice: `Starting ${currentModule.title}.`,
+      attempt: updatedAttempt,
+      remainingSec: isUntimed ? null : Math.max(0, currentModule.durationMinutes * 60 - elapsedSec),
+      elapsedSec: isUntimed ? elapsedSec : 0,
+      modulePosition,
+      totalModulesInRun,
+      ...payload,
+    });
+  } catch (error) {
+    console.error('Error in POST /api/exams/attempts/:attemptId/end-break:', error);
+    res.status(500).json({ error: 'Failed to resume the test.' });
+  }
+});
+
 router.get('/attempts/:attemptId/results', requireAuth, examActionLimiter, async (req: AuthRequest, res) => {
   try {
     const userId = req.dbUser!.id;
@@ -1161,6 +1290,8 @@ router.get('/attempts/:attemptId/results', requireAuth, examActionLimiter, async
         difficulty: r.question.difficulty,
         passageText: r.question.passageText,
         promptText: r.question.promptText,
+        diagramUrl: r.question.diagramUrl,
+        questionType: r.question.questionType,
         correctChoice: r.question.correctChoice,
         ...formatExplanationPayload(r.question.explanation, isAdmin || hasPremium),
         selectedChoice: ans?.selectedChoice ?? null,
@@ -1258,6 +1389,20 @@ router.get('/attempts/:attemptId/results', requireAuth, examActionLimiter, async
           ...sectionStats('math'),
         },
       },
+      modules: sortModulesCanonical(
+        takenModuleIds
+          .map((id) => modMap.get(id))
+          .filter((m): m is typeof examModules.$inferSelect => Boolean(m))
+      ).map((m) => ({
+        id: m.id,
+        title: m.title,
+        section: m.section,
+        moduleNumber: m.moduleNumber,
+        variant: m.variant,
+        durationMinutes: m.durationMinutes,
+        questionCount: items.filter((i) => i.moduleId === m.id).length,
+      })),
+      peerComparison: await getPeerComparison(attempt),
       difficultyBreakdown,
       weakestTopics: topicPerformance.slice(0, 5),
       strongestTopics: [...topicPerformance].reverse().slice(0, 5),

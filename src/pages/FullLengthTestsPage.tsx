@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { QuestionDiagram } from '../components/QuestionDiagram.tsx';
+import { ExamScoreReport, type ExamResultsPayload } from '../components/ExamScoreReport.tsx';
+import { ExamBreakScreen } from '../components/ExamBreakScreen.tsx';
 import { SprAnswerInput } from '../components/SprAnswerInput.tsx';
 import { isSprQuestionType, validateSprResponse } from '../lib/studentProducedResponse.ts';
 import {
@@ -106,72 +108,6 @@ interface ActiveModuleState {
   questions: ExamQuestionItem[];
 }
 
-interface ExamResultsPayload {
-  exam: { id: number; title: string };
-  attempt: {
-    id: number;
-    timerMode?: string;
-    totalEstimatedScore: number | null;
-    rwEstimatedScore: number | null;
-    mathEstimatedScore: number | null;
-    rwModule2Variant: string | null;
-    mathModule2Variant: string | null;
-  };
-  scoreDisclaimer: string;
-  summary: {
-    totalQuestions: number;
-    totalCorrect: number;
-    totalIncorrect: number;
-    totalUnanswered: number;
-    timeUsedSec: number;
-    markedForReviewCount: number;
-  };
-  sections: {
-    readingWriting: {
-      estimatedScore: number | null;
-      module2Route: string | null;
-      total: number;
-      correct: number;
-      accuracyPct: number;
-      domains: Array<{ domainName: string; total: number; correct: number; accuracyPct: number }>;
-    };
-    math: {
-      estimatedScore: number | null;
-      module2Route: string | null;
-      total: number;
-      correct: number;
-      accuracyPct: number;
-      domains: Array<{ domainName: string; total: number; correct: number; accuracyPct: number }>;
-    };
-  };
-  difficultyBreakdown: Array<{ difficulty: string; total: number; correct: number; accuracyPct: number }>;
-  weakestTopics: Array<{ topicName: string; total: number; correct: number; accuracyPct: number }>;
-  strongestTopics: Array<{ topicName: string; total: number; correct: number; accuracyPct: number }>;
-  items: Array<{
-    moduleTitle: string;
-    section: string;
-    moduleNumber: number;
-    questionOrder: number;
-    questionId: number;
-    code: string;
-    subjectName: string;
-    domainName: string;
-    topicName: string;
-    difficulty: string;
-    passageText: string | null;
-    promptText: string;
-    correctChoice: string;
-    explanation: string;
-    explanationSteps?: string[];
-    totalExplanationSteps?: number;
-    explanationStepsLocked?: boolean;
-    selectedChoice: string | null;
-    isCorrect: boolean;
-    isMarkedForReview: boolean;
-    timeSpentMs: number;
-    choices: Array<{ label: string; choiceText: string; wrongExplanation?: string | null }>;
-  }>;
-}
 
 export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRoute) => void }) {
   const { apiFetch, profile, signInWithGoogle } = useAuth();
@@ -206,6 +142,36 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
   } = useQuestionAnnotations(activeTest?.questions.map((item) => item.id) ?? []);
 
   const [results, setResults] = useState<ExamResultsPayload | null>(null);
+  // Section break between Reading & Writing and Math. Remembered in the browser so a reload
+  // during the break brings the break screen back.
+  const [examBreak, setExamBreak] = useState<{
+    attemptId: number;
+    endsAt: number;
+    nextModuleTitle?: string;
+  } | null>(null);
+  const [resumingFromBreak, setResumingFromBreak] = useState(false);
+  const [breakError, setBreakError] = useState<string | null>(null);
+  const breakStorageKey = (attemptId: number) => `satly-exam-break-${attemptId}`;
+  const startBreak = (attemptId: number, seconds: number, nextModuleTitle?: string) => {
+    const endsAt = Date.now() + seconds * 1000;
+    try {
+      window.localStorage.setItem(breakStorageKey(attemptId), JSON.stringify({ endsAt, nextModuleTitle }));
+    } catch {
+      // storage unavailable; break still works for this page view
+    }
+    setBreakError(null);
+    setExamBreak({ attemptId, endsAt, nextModuleTitle });
+  };
+  const readStoredBreak = (attemptId: number) => {
+    try {
+      const raw = window.localStorage.getItem(breakStorageKey(attemptId));
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { endsAt: number; nextModuleTitle?: string };
+      return parsed.endsAt > Date.now() ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
   const [reviewFilter, setReviewFilter] = useState<'all' | 'incorrect' | 'flagged'>('all');
   const [editingQuestionId, setEditingQuestionId] = useState<number | null>(null);
 
@@ -307,6 +273,14 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
         | { completed: true; attempt: { id: number } }
         | {
             completed: false;
+            onBreak: true;
+            breakSeconds: number;
+            nextModuleTitle?: string;
+            attempt: ActiveModuleState['attempt'];
+          }
+        | {
+            completed: false;
+            onBreak?: undefined;
             routingNotice: string;
             attempt: ActiveModuleState['attempt'];
             module: ActiveModuleState['module'];
@@ -328,6 +302,8 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
         setActiveTest(null);
         setView('results');
         loadExams();
+      } else if (res.onBreak) {
+        startBreak(res.attempt.id, res.breakSeconds, res.nextModuleTitle);
       } else {
         setTransitionBanner(res.routingNotice);
         setActiveTest({
@@ -353,7 +329,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
 
   // Timer tick: counts down in timed mode (auto-submits at 0), counts up in untimed mode (pauses while admin edits)
   useEffect(() => {
-    if (view !== 'testing' || !activeTest || editingQuestionId !== null) return;
+    if (view !== 'testing' || !activeTest || editingQuestionId !== null || examBreak) return;
     const isUntimed = activeTest.attempt.timerMode === 'untimed' || secondsLeft === null;
     const interval = setInterval(() => {
       if (isUntimed) {
@@ -370,7 +346,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
       }
     }, 1000);
     return () => clearInterval(interval);
-  }, [activeTest, editingQuestionId, secondsLeft, submitCurrentModule, view]);
+  }, [activeTest, editingQuestionId, examBreak, secondsLeft, submitCurrentModule, view]);
 
   const startOrResumeExam = async (
     exam: ExamSummary,
@@ -399,6 +375,16 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
       });
       setWizardExam(null);
       setActiveTest(res);
+      // Came back (e.g. after a reload) during the section break: show the break again.
+      const storedBreak =
+        res.module?.section === 'math' && res.questions.every((q) => q.selectedChoice === null)
+          ? readStoredBreak(res.attempt.id)
+          : null;
+      setExamBreak(
+        storedBreak
+          ? { attemptId: res.attempt.id, endsAt: storedBreak.endsAt, nextModuleTitle: storedBreak.nextModuleTitle }
+          : null
+      );
       setCurrentIdx(0);
       setSecondsLeft(res.remainingSec);
       setUntimedElapsedSec(res.elapsedSec ?? 0);
@@ -535,11 +521,65 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
     }
   };
 
+  const endBreak = useCallback(async () => {
+    if (!examBreak || resumingFromBreak || !activeTest) return;
+    setResumingFromBreak(true);
+    setBreakError(null);
+    try {
+      const res = await apiFetch<{
+        attempt: ActiveModuleState['attempt'];
+        module: ActiveModuleState['module'];
+        remainingSec: number | null;
+        elapsedSec?: number;
+        modulePosition?: number;
+        totalModulesInRun?: number;
+        questions: ExamQuestionItem[];
+      }>(`/api/exams/attempts/${examBreak.attemptId}/end-break`, { method: 'POST' });
+      try {
+        window.localStorage.removeItem(breakStorageKey(examBreak.attemptId));
+      } catch {
+        // ignore
+      }
+      setActiveTest({
+        exam: activeTest.exam,
+        attempt: res.attempt,
+        module: res.module,
+        remainingSec: res.remainingSec,
+        elapsedSec: res.elapsedSec ?? 0,
+        modulePosition: res.modulePosition,
+        totalModulesInRun: res.totalModulesInRun,
+        questions: res.questions,
+      });
+      setCurrentIdx(0);
+      setSecondsLeft(res.remainingSec);
+      setUntimedElapsedSec(res.elapsedSec ?? 0);
+      setTransitionBanner(`Starting ${res.module.title}.`);
+      setExamBreak(null);
+    } catch (err) {
+      setBreakError(err instanceof Error ? err.message : 'Could not resume the test. Try again.');
+    } finally {
+      setResumingFromBreak(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTest, apiFetch, examBreak, resumingFromBreak]);
+
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60);
     const s = sec % 60;
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
+
+  if (view === 'testing' && activeTest && examBreak) {
+    return (
+      <ExamBreakScreen
+        endsAt={examBreak.endsAt}
+        nextModuleTitle={examBreak.nextModuleTitle}
+        resuming={resumingFromBreak}
+        error={breakError}
+        onResume={endBreak}
+      />
+    );
+  }
 
   if (view === 'testing' && activeTest) {
     const q = activeTest.questions[currentIdx];
@@ -883,287 +923,16 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
   }
 
   if (view === 'results' && results) {
-    const filteredItems = results.items.filter((i) => {
-      if (reviewFilter === 'incorrect') return !i.isCorrect;
-      if (reviewFilter === 'flagged') return i.isMarkedForReview;
-      return true;
-    });
-
     return (
-      <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <button
-              onClick={() => setView('library')}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white mb-2"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" /> Back to Practice Tests
-            </button>
-            <h1 className="text-2xl font-display font-bold text-slate-900 dark:text-white">
-              {results.exam.title} — Score Report
-            </h1>
-          </div>
-        </div>
-
-        {/* Disclaimer */}
-        <div className="rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 px-4 py-3 text-xs text-blue-900 dark:text-blue-200">
-          {results.scoreDisclaimer}
-        </div>
-
-        {/* Overall & Section Scores */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-            <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              SatlyPrep Practice Estimate (Total)
-            </div>
-            <div className="text-4xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-2">
-              {results.attempt.totalEstimatedScore ?? '—'}
-              <span className="text-base font-normal text-slate-400"> / 1600</span>
-            </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 mt-3 tabular-nums">
-              {results.summary.totalCorrect} correct · {results.summary.totalIncorrect} incorrect ·{' '}
-              {results.summary.totalUnanswered} unanswered ·{' '}
-              {Math.round(results.summary.timeUsedSec / 60)} min used
-              {results.attempt.timerMode === 'untimed' ? ' · Untimed' : ''}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-            <div className="text-xs font-semibold text-purple-600 dark:text-purple-400">
-              Reading &amp; Writing Estimate
-            </div>
-            <div className="text-3xl font-display font-bold tabular-nums mt-2">
-              {results.sections.readingWriting.estimatedScore ?? '—'}
-              <span className="text-sm font-normal text-slate-400"> / 800</span>
-            </div>
-            <div className="text-xs text-slate-500 mt-2 tabular-nums">
-              {results.sections.readingWriting.total > 0 ? (
-                <>
-                  {results.sections.readingWriting.correct}/{results.sections.readingWriting.total}{' '}
-                  correct ({results.sections.readingWriting.accuracyPct}%)
-                  {results.sections.readingWriting.module2Route ? (
-                    <>
-                      {' · Module 2: '}
-                      <span className="capitalize">{results.sections.readingWriting.module2Route}</span>
-                    </>
-                  ) : null}
-                </>
-              ) : (
-                'Not included in this run'
-              )}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-            <div className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-              Math Estimate
-            </div>
-            <div className="text-3xl font-display font-bold tabular-nums mt-2">
-              {results.sections.math.estimatedScore ?? '—'}
-              <span className="text-sm font-normal text-slate-400"> / 800</span>
-            </div>
-            <div className="text-xs text-slate-500 mt-2 tabular-nums">
-              {results.sections.math.total > 0 ? (
-                <>
-                  {results.sections.math.correct}/{results.sections.math.total} correct (
-                  {results.sections.math.accuracyPct}%)
-                  {results.sections.math.module2Route ? (
-                    <>
-                      {' · Module 2: '}
-                      <span className="capitalize">{results.sections.math.module2Route}</span>
-                    </>
-                  ) : null}
-                </>
-              ) : (
-                'Not included in this run'
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Domain & Difficulty Analytics */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-            <h2 className="text-sm font-display font-bold">Domain Performance</h2>
-            <div className="space-y-3">
-              {[...results.sections.readingWriting.domains, ...results.sections.math.domains].map(
-                (d) => (
-                  <div key={d.domainName} className="space-y-1">
-                    <div className="flex justify-between text-xs">
-                      <span className="font-medium">{d.domainName}</span>
-                      <span className="font-mono tabular-nums">
-                        {d.correct}/{d.total} ({d.accuracyPct}%)
-                      </span>
-                    </div>
-                    <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className="h-full bg-blue-600 rounded-full"
-                        style={{ width: `${d.accuracyPct}%` }}
-                      />
-                    </div>
-                  </div>
-                )
-              )}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-            <h2 className="text-sm font-display font-bold">Difficulty &amp; Topic Insights</h2>
-            <div
-              className={`grid gap-3 ${
-                results.difficultyBreakdown.length >= 4
-                  ? 'grid-cols-2 sm:grid-cols-4'
-                  : 'grid-cols-3'
-              }`}
-            >
-              {results.difficultyBreakdown.map((dbItem) => (
-                <div
-                  key={dbItem.difficulty}
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-center"
-                >
-                  <div
-                    className={`text-xs capitalize font-semibold ${
-                      dbItem.difficulty === 'boss'
-                        ? 'text-blue-600 dark:text-blue-400'
-                        : dbItem.difficulty === 'hard'
-                          ? 'text-rose-600 dark:text-rose-400'
-                          : dbItem.difficulty === 'medium'
-                            ? 'text-amber-600 dark:text-amber-400'
-                            : 'text-emerald-600 dark:text-emerald-400'
-                    }`}
-                  >
-                    {dbItem.difficulty}
-                  </div>
-                  <div className="text-lg font-display font-bold tabular-nums mt-1">
-                    {dbItem.accuracyPct}%
-                  </div>
-                  <div className="text-[11px] text-slate-400 tabular-nums">
-                    {dbItem.correct}/{dbItem.total}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 text-xs">
-              <div>
-                <div className="font-semibold text-rose-600 dark:text-rose-400 mb-1.5">
-                  Weakest Topics
-                </div>
-                {results.weakestTopics.map((t) => (
-                  <div key={t.topicName} className="flex justify-between py-0.5 tabular-nums">
-                    <span className="truncate pr-2">{t.topicName}</span>
-                    <span>{t.accuracyPct}%</span>
-                  </div>
-                ))}
-              </div>
-              <div>
-                <div className="font-semibold text-emerald-600 dark:text-emerald-400 mb-1.5">
-                  Strongest Topics
-                </div>
-                {results.strongestTopics.map((t) => (
-                  <div key={t.topicName} className="flex justify-between py-0.5 tabular-nums">
-                    <span className="truncate pr-2">{t.topicName}</span>
-                    <span>{t.accuracyPct}%</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Question Review */}
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-base font-display font-bold">Full Exam Question Review</h2>
-            <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs">
-              {(
-                [
-                  { id: 'all', label: `All (${results.items.length})` },
-                  {
-                    id: 'incorrect',
-                    label: `Incorrect (${results.items.filter((i) => !i.isCorrect).length})`,
-                  },
-                  {
-                    id: 'flagged',
-                    label: `Marked (${results.summary.markedForReviewCount})`,
-                  },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => setReviewFilter(tab.id)}
-                  className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
-                    reviewFilter === tab.id
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {filteredItems.map((item, idx) => (
-            <div
-              key={`${item.moduleTitle}-${item.questionId}-${idx}`}
-              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-slate-500 dark:text-slate-400">
-                  {item.moduleTitle} · Q{item.questionOrder} · {item.topicName}
-                </span>
-                <div className="flex items-center gap-3">
-                  {item.isMarkedForReview && (
-                    <span className="text-amber-600 dark:text-amber-400 font-medium">
-                      Marked for Review
-                    </span>
-                  )}
-                  {item.isCorrect ? (
-                    <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
-                      <CheckCircle2 className="h-4 w-4" /> Correct ({item.correctChoice})
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 font-semibold text-rose-600 dark:text-rose-400">
-                      <XCircle className="h-4 w-4" /> Chose {item.selectedChoice || 'None'} (Ans{' '}
-                      {item.correctChoice})
-                    </span>
-                  )}
-                  {profile?.role === 'admin' && (
-                    <button
-                      type="button"
-                      onClick={() => setEditingQuestionId(item.questionId)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950/70 font-semibold whitespace-nowrap shrink-0 transition-colors"
-                    >
-                      <Pencil className="h-3 w-3" />
-                      <span>Edit</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-              {item.passageText && (
-                <div className="text-xs bg-slate-50 dark:bg-slate-950/40 p-3 rounded-lg border border-slate-100 dark:border-slate-800">
-                  <MathText text={item.passageText} />
-                </div>
-              )}
-              <div className="text-sm font-medium">
-                <MathText text={item.promptText} />
-              </div>
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 p-3.5">
-                <StepByStepExplanation
-                  questionId={item.questionId}
-                  explanation={item.explanation}
-                  explanationSteps={item.explanationSteps}
-                  totalExplanationSteps={item.totalExplanationSteps}
-                  explanationStepsLocked={item.explanationStepsLocked}
-                  resetKey={`exam-${results.attempt.id}-${item.section}-${item.moduleNumber}-${item.questionId}`}
-                  compact
-                />
-              </div>
-            </div>
-          ))}
-        </div>
+      <>
+        <ExamScoreReport
+          results={results}
+          onBack={() => setView('library')}
+          isAdmin={profile?.role === 'admin'}
+          onEditQuestion={(id) => setEditingQuestionId(id)}
+        />
         {editModalNode}
-      </div>
+      </>
     );
   }
 
@@ -1326,112 +1095,104 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
         </h2>
 
         {allCompletedAttempts.length > 0 ? (
-          <div className="space-y-5">
-            {allCompletedAttempts.slice(0, 3).map((att) => {
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {allCompletedAttempts.slice(0, 6).map((att) => {
               const totalQ = att.totalQuestions ?? 98;
               const correct = att.correctCount ?? 0;
               const incorrect = att.incorrectCount ?? 0;
               const omitted = att.omittedCount ?? Math.max(0, totalQ - correct - incorrect);
               const outcomes = att.outcomes || [];
+              const isFullScore = att.totalEstimatedScore !== null;
               const dateLabel = new Date(att.completedAt).toLocaleDateString('en-US', {
                 month: 'long',
                 day: 'numeric',
                 year: 'numeric',
               });
               return (
-                <div key={att.id} className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {/* Card 1: Questions Correct + Grid */}
-                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col justify-between space-y-5">
-                    <div>
-                      <div className="text-sm font-display font-bold text-slate-900 dark:text-white">
-                        {att.examTitle}
+                <article
+                  key={att.id}
+                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col justify-between gap-5"
+                >
+                  <div>
+                    <h3 className="text-sm font-display font-bold text-slate-900 dark:text-white">
+                      {att.examTitle}
+                    </h3>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      {isFullScore
+                        ? 'Full test'
+                        : `Module practice · ${att.selectedModuleCount ?? 1} module${
+                            (att.selectedModuleCount ?? 1) === 1 ? '' : 's'
+                          }`}{' '}
+                      · {dateLabel}
+                    </div>
+                  </div>
+
+                  {isFullScore ? (
+                    <div className="space-y-5">
+                      <div className="text-center">
+                        <div className="text-xs text-slate-500 dark:text-slate-400">Total Score</div>
+                        <div className="text-5xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-1">
+                          {att.totalEstimatedScore}
+                        </div>
+                        <div className="text-xs text-slate-400 mt-0.5">400–1600</div>
                       </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        Full Test Breakdown · {dateLabel}
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400">Reading and Writing</div>
+                          <div className="text-2xl font-display font-bold tabular-nums">
+                            {att.rwEstimatedScore ?? '—'}
+                          </div>
+                          <div className="text-[11px] text-slate-400">200–800</div>
+                        </div>
+                        <div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400">Math</div>
+                          <div className="text-2xl font-display font-bold tabular-nums">
+                            {att.mathEstimatedScore ?? '—'}
+                          </div>
+                          <div className="text-[11px] text-slate-400">200–800</div>
+                        </div>
                       </div>
                     </div>
-
-                    <div className="text-center space-y-1">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">
-                        Questions Correct
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="text-center">
+                        <div className="text-xs text-slate-500 dark:text-slate-400">Questions Correct</div>
+                        <div className="text-5xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-1">
+                          {correct}/{totalQ}
+                        </div>
                       </div>
-                      <div className="text-4xl font-display font-bold tabular-nums text-slate-900 dark:text-white">
-                        {correct}/{totalQ}
-                      </div>
-                    </div>
-
-                    <div className="space-y-2.5">
                       <div className="flex items-center justify-center gap-3 text-xs font-medium tabular-nums">
-                        <span className="text-emerald-600 dark:text-emerald-400">
-                          {correct} correct
-                        </span>
-                        <span className="text-rose-600 dark:text-rose-400">
-                          {incorrect} incorrect
-                        </span>
-                        <span className="text-slate-500 dark:text-slate-400">
-                          {omitted} omitted
-                        </span>
+                        <span className="text-emerald-600 dark:text-emerald-400">{correct} correct</span>
+                        <span className="text-rose-600 dark:text-rose-400">{incorrect} incorrect</span>
+                        <span className="text-slate-500 dark:text-slate-400">{omitted} omitted</span>
                       </div>
-
                       {outcomes.length > 0 && (
-                        <div className="flex flex-wrap justify-center gap-1">
+                        <div className="flex flex-wrap justify-center gap-1.5" aria-hidden="true">
                           {outcomes.map((status, idx) => (
                             <span
                               key={idx}
-                              className={`h-4 w-4 rounded-[3px] ${
+                              className={`h-6 w-6 rounded-md ${
                                 status === 'correct'
                                   ? 'bg-emerald-500'
                                   : status === 'incorrect'
                                   ? 'bg-rose-500'
-                                  : 'border border-slate-200 dark:border-slate-700 bg-transparent'
+                                  : 'border border-slate-300 dark:border-slate-700'
                               }`}
                             />
                           ))}
                         </div>
                       )}
                     </div>
+                  )}
 
-                    <button
-                      onClick={() => viewAttemptResults(att.id)}
-                      className="w-full py-2.5 rounded-xl bg-sky-100/80 hover:bg-sky-200/80 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 text-xs font-semibold transition-colors"
-                    >
-                      Score Details
-                    </button>
-                  </div>
-
-                  {/* Card 2: Estimated SAT Score */}
-                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col justify-between space-y-5">
-                    <div>
-                      <div className="text-sm font-display font-bold text-slate-900 dark:text-white">
-                        {att.examTitle}
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        Estimated Score · {dateLabel}
-                      </div>
-                    </div>
-
-                    <div className="text-center py-6 space-y-2">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">
-                        Total Score
-                      </div>
-                      <div className="text-4xl font-display font-bold tabular-nums text-slate-900 dark:text-white">
-                        {att.totalEstimatedScore ?? '—'}
-                        <span className="text-lg font-normal text-slate-400">/1600</span>
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums pt-1">
-                        R&amp;W {att.rwEstimatedScore ?? '—'}/800 · Math{' '}
-                        {att.mathEstimatedScore ?? '—'}/800
-                      </div>
-                    </div>
-
-                    <button
-                      onClick={() => viewAttemptResults(att.id)}
-                      className="w-full py-2.5 rounded-xl bg-sky-100/80 hover:bg-sky-200/80 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 text-xs font-semibold transition-colors"
-                    >
-                      Score Details
-                    </button>
-                  </div>
-                </div>
+                  <button
+                    type="button"
+                    onClick={() => viewAttemptResults(att.id)}
+                    className="w-full py-2.5 rounded-xl bg-sky-100/80 hover:bg-sky-200/80 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 text-xs font-semibold transition-colors"
+                  >
+                    Score Details
+                  </button>
+                </article>
               );
             })}
           </div>
