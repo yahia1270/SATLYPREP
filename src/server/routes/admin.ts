@@ -56,6 +56,13 @@ import {
   verifiedAdminRateLimit,
 } from '../helpers/adminSecurity.ts';
 import {
+  EXAM_MODULE_DEFS,
+  type ExamModuleKey,
+  defaultCodePrefixFromTitle,
+  normalizeExamImportRow,
+  resolveExamModuleKey,
+} from '../helpers/examImport.ts';
+import {
   REQUIRED_MODULE_QUESTION_COUNT,
   autoFillExamModules,
   getShortExamModules,
@@ -1006,6 +1013,33 @@ router.post('/questions/bulk-delete', requireAdmin2faForSensitive('bulk-delete q
 });
 
 // Bulk Import (with duplicate-code Edit/Skip preview & field-level diff summary)
+/**
+ * Common topic names used by question writers → the official Digital SAT topic slugs in
+ * src/db/curriculum.ts. Only used when the exact slug doesn't exist in the database.
+ */
+const TOPIC_SLUG_ALIASES: Record<string, string> = {
+  'systems-of-linear-equations': 'systems-linear-equations',
+  inequalities: 'linear-inequalities',
+  'linear-models': 'linear-functions',
+  'linear-equations-two-variable': 'linear-equations-two-variables',
+  'quadratic-equations': 'nonlinear-equations-systems',
+  'quadratic-functions': 'nonlinear-functions',
+  'exponential-functions': 'nonlinear-functions',
+  'function-notation': 'nonlinear-functions',
+  'polynomial-expressions': 'equivalent-expressions',
+  'rational-expressions': 'equivalent-expressions',
+  statistics: 'one-variable-data',
+  'mean-median-mode': 'one-variable-data',
+  'scatterplots': 'two-variable-data',
+  'ratios-rates-proportions': 'ratios-rates-proportions-units',
+  probability: 'probability-conditional',
+  'right-triangles': 'right-triangles-trigonometry',
+  trigonometry: 'right-triangles-trigonometry',
+  'similar-triangles': 'lines-angles-triangles',
+  angles: 'lines-angles-triangles',
+  'coordinate-geometry': 'lines-angles-triangles',
+};
+
 const bulkImportRowSchema = z.object({
   code: z.string().trim().min(2),
   subjectSlug: z.enum(['reading-writing', 'math']),
@@ -1137,7 +1171,8 @@ async function analyzeBulkImportRows(rawRows: unknown[]) {
 
     const subj = subjBySlug.get(r.subjectSlug);
     const dom = domBySlug.get(r.domainSlug);
-    const top = topBySlug.get(r.topicSlug);
+    const top =
+      topBySlug.get(r.topicSlug) ?? topBySlug.get(TOPIC_SLUG_ALIASES[r.topicSlug] ?? '');
     if (!subj || !dom || !top) {
       errors.push({
         row: i + 1,
@@ -1840,6 +1875,281 @@ router.post('/exams/:id/auto-build', async (req: AuthRequest, res) => {
     res.status(500).json({ error: 'Failed to auto-build exam questions.' });
   }
 });
+
+const examImportSchema = z.object({
+  title: z.string().trim().min(3).max(160),
+  description: z.string().trim().min(5).max(2000),
+  estimatedDifficulty: z.string().trim().max(60).optional(),
+  isPremium: z.boolean().default(false),
+  isPublished: z.boolean().default(false),
+  routingThresholdPct: z.number().int().min(30).max(95).default(65),
+  codePrefix: z
+    .string()
+    .trim()
+    .max(24)
+    .regex(/^[A-Za-z0-9_-]*$/, 'Code prefix can only use letters, numbers, "-" and "_".')
+    .optional(),
+  questions: z.array(z.record(z.string(), z.unknown())).min(1).max(400),
+});
+
+/** Validates a full-test import; shared by the preview (dry run) and the real import. */
+async function prepareExamImport(body: unknown) {
+  const parsed = examImportSchema.safeParse(body);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]
+        ? `${String(parsed.error.issues[0].path.join('.') || 'request')}: ${parsed.error.issues[0].message}`
+        : 'Invalid import payload.',
+    };
+  }
+  const input = parsed.data;
+  const codePrefix =
+    input.codePrefix !== undefined ? input.codePrefix : defaultCodePrefixFromTitle(input.title);
+
+  const errors: Array<{ row: number; code?: string; message: string }> = [];
+  const moduleByRow: Array<ExamModuleKey | null> = [];
+  const orderByRow: number[] = [];
+  const normalized = input.questions.map((raw, i) => {
+    const key = resolveExamModuleKey(raw);
+    moduleByRow.push(key);
+    const idx = Number(raw.index);
+    orderByRow.push(Number.isFinite(idx) ? idx : i);
+    if (!key) {
+      errors.push({
+        row: i + 1,
+        code: String(raw.code ?? ''),
+        message:
+          'Can’t tell which module this question belongs to. Add a "module" column (e.g. "1", "2-easier", "2-harder") or use a subtopic like "RW Module 2 (Harder)".',
+      });
+    }
+    return normalizeExamImportRow(raw, codePrefix);
+  });
+
+  const { preparedRows, existingByCode, errors: rowErrors } = await analyzeBulkImportRows(normalized);
+  errors.push(...rowErrors);
+
+  for (const item of preparedRows) {
+    if (existingByCode.has(item.data.code)) {
+      errors.push({
+        row: item.rowNumber,
+        code: item.data.code,
+        message: `Question code "${item.data.code}" already exists. Use a different code prefix.`,
+      });
+    }
+  }
+
+  const modules = EXAM_MODULE_DEFS.map((def) => {
+    const rows = preparedRows
+      .filter((p) => moduleByRow[p.rowNumber - 1] === def.key)
+      .sort((a, b) => orderByRow[a.rowNumber - 1] - orderByRow[b.rowNumber - 1]);
+    return {
+      ...def,
+      rows,
+      count: rows.length,
+      gridInCount: rows.filter((r) => isSprQuestionType(r.data.questionType)).length,
+    };
+  });
+  for (const m of modules) {
+    if (m.count === 0) {
+      errors.push({ row: 0, message: `${m.title} has no questions. A full test needs all 6 modules.` });
+    }
+  }
+
+  return { ok: true as const, input, codePrefix, errors, modules, totalRows: input.questions.length };
+}
+
+function summarizeExamImport(prep: Extract<Awaited<ReturnType<typeof prepareExamImport>>, { ok: true }>) {
+  return {
+    codePrefix: prep.codePrefix,
+    totalRows: prep.totalRows,
+    modules: prep.modules.map((m) => ({
+      key: m.key,
+      title: m.title,
+      count: m.count,
+      required: m.required,
+      gridInCount: m.gridInCount,
+      short: Math.max(0, m.required - m.count),
+    })),
+    errors: prep.errors.slice(0, 200),
+    errorCount: prep.errors.length,
+  };
+}
+
+router.post('/exams/import-preview', async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const prep = await prepareExamImport(req.body);
+    if (!prep.ok) return res.status(400).json({ error: prep.error });
+    res.json(summarizeExamImport(prep));
+  } catch (error) {
+    console.error('Error previewing full-test import:', error);
+    res.status(500).json({ error: 'Failed to check the full-test file.' });
+  }
+});
+
+router.post('/exams/import', async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const prep = await prepareExamImport(req.body);
+    if (!prep.ok) return res.status(400).json({ error: prep.error });
+    const summary = summarizeExamImport(prep);
+    if (prep.errors.length > 0) {
+      return res.status(400).json({
+        error: `Nothing was imported: ${prep.errors.length} problem(s) found. Fix them and try again.`,
+        ...summary,
+      });
+    }
+
+    const { input } = prep;
+    const anyShort = prep.modules.some((m) => m.count < m.required);
+    const publish = input.isPublished && !anyShort;
+    const maxOf = (a: string, b: string) =>
+      Math.max(prep.modules.find((m) => m.key === a)!.count, prep.modules.find((m) => m.key === b)!.count);
+    const totalQuestions =
+      prep.modules.find((m) => m.key === 'reading-writing-1')!.count +
+      maxOf('reading-writing-2-easier', 'reading-writing-2-harder') +
+      prep.modules.find((m) => m.key === 'math-1')!.count +
+      maxOf('math-2-easier', 'math-2-harder');
+
+    // All-or-nothing: questions, exam, modules and assignments are created in one transaction.
+    const created = await db.transaction(async (tx) => {
+      const [exam] = await tx
+        .insert(exams)
+        .values({
+          slug: `satly-exam-import-${Date.now()}`,
+          title: input.title,
+          description: input.description,
+          estimatedDifficulty: input.estimatedDifficulty || 'Standard Adaptive',
+          totalQuestions,
+          totalDurationMinutes: 134,
+          isPremium: input.isPremium,
+          isPublished: publish,
+        })
+        .returning();
+
+      for (const m of prep.modules) {
+        const [mod] = await tx
+          .insert(examModules)
+          .values({
+            examId: exam.id,
+            section: m.section,
+            moduleNumber: m.moduleNumber,
+            variant: m.variant,
+            title: m.title,
+            durationMinutes: m.durationMinutes,
+            questionCount: Math.max(m.count, m.required),
+            routingThresholdPct: input.routingThresholdPct,
+          })
+          .returning();
+
+        let order = 0;
+        for (const item of m.rows) {
+          const r = item.data;
+          const raw = input.questions[item.rowNumber - 1];
+          const [q] = await tx
+            .insert(questions)
+            .values({
+              code: r.code,
+              subjectId: item.subjectId,
+              domainId: item.domainId,
+              topicId: item.topicId,
+              subtopic: r.subtopic?.trim() || null,
+              difficulty: r.difficulty,
+              questionType: r.questionType ?? 'multiple_choice',
+              passageText: r.passageText?.trim() || null,
+              promptText: r.promptText,
+              diagramUrl: r.diagramUrl?.trim() || null,
+              correctChoice: r.correctChoice!,
+              explanation: r.explanation,
+              sourceInfo:
+                typeof raw?.sourceInfo === 'string' && raw.sourceInfo.trim()
+                  ? raw.sourceInfo.trim().slice(0, 200)
+                  : `Imported with full test: ${input.title}`.slice(0, 200),
+              isPublished: r.isPublished,
+              isPremium: r.isPremium ?? false,
+            })
+            .returning({ id: questions.id });
+          if (item.choiceMap.length > 0) {
+            await tx.insert(answerChoices).values(
+              item.choiceMap.map((c) => ({
+                questionId: q.id,
+                label: c.label,
+                choiceText: c.text,
+                wrongExplanation: c.hint,
+              }))
+            );
+          }
+          order += 1;
+          await tx.insert(examQuestions).values({ moduleId: mod.id, questionId: q.id, questionOrder: order });
+        }
+      }
+      return exam;
+    });
+
+    await logSecurityEvent({
+      req,
+      eventType: 'ADMIN_EXAM_IMPORTED',
+      severity: 'info',
+      endpoint: req.originalUrl,
+      questionCount: prep.modules.reduce((sum, m) => sum + m.count, 0),
+      details: { examId: created.id, title: created.title, published: publish },
+    });
+
+    res.status(201).json({
+      exam: created,
+      published: publish,
+      ...summary,
+    });
+  } catch (error) {
+    console.error('Error importing full test:', error);
+    res.status(500).json({ error: 'Full-test import failed. Nothing was saved.' });
+  }
+});
+
+router.delete(
+  '/exams/:id',
+  requireAdmin2faForSensitive('delete full-length tests'),
+  async (req: AuthRequest, res) => {
+    try {
+      const id = parsePositiveIntId(req.params.id);
+      if (!id) return res.status(400).json({ error: 'Invalid exam ID.' });
+      const [exam] = await db.select().from(exams).where(eq(exams.id, id)).limit(1);
+      if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+
+      const [{ value: attemptCount }] = await db
+        .select({ value: count() })
+        .from(examAttempts)
+        .where(eq(examAttempts.examId, id));
+      const confirmTitle = typeof req.body?.confirmTitle === 'string' ? req.body.confirmTitle.trim() : '';
+      // Deleting a test also deletes students' attempts and scores for it (database cascade),
+      // so that case needs the admin to type the test title.
+      if (Number(attemptCount) > 0 && confirmTitle !== exam.title.trim()) {
+        return res.status(409).json({
+          error: `${attemptCount} student attempt(s) exist for this test and would be deleted too. Type the test title to confirm.`,
+          code: 'EXAM_HAS_ATTEMPTS',
+          attemptCount: Number(attemptCount),
+        });
+      }
+
+      // Removes the exam, its modules and question assignments (and attempts, via cascade).
+      // The questions themselves stay in the Question Bank.
+      await db.delete(exams).where(eq(exams.id, id));
+
+      await logSecurityEvent({
+        req,
+        eventType: 'ADMIN_EXAM_DELETED',
+        severity: 'warning',
+        endpoint: req.originalUrl,
+        details: { examId: id, title: exam.title, attemptsDeleted: Number(attemptCount) },
+      });
+      res.json({ deleted: true, attemptsDeleted: Number(attemptCount) });
+    } catch (error) {
+      console.error('Error deleting exam:', error);
+      res.status(500).json({ error: 'Failed to delete the test.' });
+    }
+  }
+);
 
 // Rush & Global Free Quota Settings
 router.get('/rush-settings', async (_req: AuthRequest, res) => {

@@ -420,6 +420,24 @@ export function AdminDashboardPage({
     initialQuestion?: Partial<EditableAdminQuestion> | null;
   } | null>(null);
   const [autoFillingExamId, setAutoFillingExamId] = useState<number | null>(null);
+  const [deletingExamId, setDeletingExamId] = useState<number | null>(null);
+  const [examImportRows, setExamImportRows] = useState<Array<Record<string, unknown>>>([]);
+  const [examImportFileName, setExamImportFileName] = useState('');
+  const [examImportTitle, setExamImportTitle] = useState('');
+  const [examImportDesc, setExamImportDesc] = useState('');
+  const [examImportPrefix, setExamImportPrefix] = useState('');
+  const [examImportPremium, setExamImportPremium] = useState(false);
+  const [examImportPublish, setExamImportPublish] = useState(false);
+  const [examImportBusy, setExamImportBusy] = useState(false);
+  const [examImportReport, setExamImportReport] = useState<{
+    codePrefix: string;
+    totalRows: number;
+    modules: Array<{ key: string; title: string; count: number; required: number; gridInCount: number; short: number }>;
+    errors: Array<{ row: number; code?: string; message: string }>;
+    errorCount: number;
+    imported?: boolean;
+    published?: boolean;
+  } | null>(null);
   const [expandedExamIds, setExpandedExamIds] = useState<number[]>([]);
   const [examModulesById, setExamModulesById] = useState<
     Record<number, AdminExamModuleQuestions[]>
@@ -815,6 +833,199 @@ export function AdminDashboardPage({
       }));
     } finally {
       setLoadingExamIds((prev) => ({ ...prev, [examId]: false }));
+    }
+  };
+
+  const EXAM_TEMPLATE_COLUMNS = [
+    'index', 'code', 'module', 'subjectSlug', 'domainSlug', 'topicSlug', 'difficulty', 'questionType',
+    'passageText', 'promptText', 'choiceA', 'choiceB', 'choiceC', 'choiceD', 'correctChoice',
+    'acceptedAnswers', 'explanation', 'hintA', 'hintB', 'hintC', 'hintD', 'isPublished', 'isPremium',
+    'subtopic', 'diagramUrl', 'sourceInfo',
+  ];
+  const EXAM_TEMPLATE_SAMPLE_ROWS: Array<Record<string, unknown>> = [
+    {
+      index: 0, code: 'RW-M1-001', module: '1', subjectSlug: 'reading-writing', domainSlug: 'craft-and-structure',
+      topicSlug: 'words-in-context', difficulty: 'easy', questionType: 'multiple-choice',
+      passageText: 'Short passage text.', promptText: 'Which choice completes the text with the most logical and precise word or phrase?',
+      choiceA: 'obstacle', choiceB: 'indicator', choiceC: 'imitation', choiceD: 'origin', correctChoice: 'B',
+      acceptedAnswers: '', explanation: 'Why B is correct.', hintA: 'Hint shown if A is picked.', hintB: '', hintC: '', hintD: '',
+      isPublished: false, isPremium: false, subtopic: 'RW Module 1', diagramUrl: '', sourceInfo: 'SatlyPrep Original',
+    },
+    {
+      index: 1, code: 'M-M2-002', module: '2-harder', subjectSlug: 'math', domainSlug: 'algebra',
+      topicSlug: 'linear-functions', difficulty: 'hard', questionType: 'student-produced-response',
+      passageText: '', promptText: 'If 2x = 1, what is the value of x?', choiceA: '', choiceB: '', choiceC: '', choiceD: '',
+      correctChoice: '', acceptedAnswers: '1/2|0.5', explanation: 'Divide both sides by 2, so x = 1/2.',
+      hintA: '', hintB: '', hintC: '', hintD: '', isPublished: false, isPremium: false,
+      subtopic: 'Math Module 2 (Harder)', diagramUrl: '', sourceInfo: 'SatlyPrep Original',
+    },
+  ];
+
+  const downloadExamTemplate = (format: 'csv' | 'json') => {
+    const body =
+      format === 'csv'
+        ? Papa.unparse({
+            fields: EXAM_TEMPLATE_COLUMNS,
+            data: EXAM_TEMPLATE_SAMPLE_ROWS.map((r) => EXAM_TEMPLATE_COLUMNS.map((c) => r[c] ?? '')),
+          })
+        : JSON.stringify(
+            {
+              exam: {
+                title: 'SatlyPrep Practice Test 3',
+                description: 'Full-length adaptive practice test.',
+                isPremium: false,
+              },
+              questions: EXAM_TEMPLATE_SAMPLE_ROWS,
+            },
+            null,
+            2
+          );
+    const blob = new Blob([body], {
+      type: format === 'csv' ? 'text/csv;charset=utf-8;' : 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `satlyprep_full_test_template.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExamImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setExamImportReport(null);
+    setError(null);
+    setExamImportFileName(file.name);
+    const applyRows = (rows: Array<Record<string, unknown>>, meta?: Record<string, unknown>) => {
+      setExamImportRows(rows);
+      const metaTitle = typeof meta?.title === 'string' ? meta.title : '';
+      const metaDesc = typeof meta?.description === 'string' ? meta.description : '';
+      const fallbackTitle = file.name.replace(/\.(json|csv)$/i, '').replace(/[_-]+/g, ' ').trim();
+      setExamImportTitle((prev) => prev || metaTitle || fallbackTitle);
+      setExamImportDesc((prev) => prev || metaDesc || 'Full-length adaptive Digital SAT-format practice test.');
+      if (typeof meta?.isPremium === 'boolean') setExamImportPremium(meta.isPremium);
+    };
+    if (/\.json$/i.test(file.name)) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          if (Array.isArray(parsed)) {
+            applyRows(parsed);
+          } else if (parsed && Array.isArray(parsed.questions)) {
+            applyRows(parsed.questions, { ...(parsed.exam || {}), ...parsed });
+          } else {
+            setError('The JSON file must be a list of questions, or an object with a "questions" list.');
+          }
+        } catch {
+          setError('That file is not valid JSON.');
+        }
+      };
+      reader.readAsText(file);
+    } else {
+      Papa.parse(file, {
+        header: true,
+        skipEmptyLines: true,
+        complete: (results) => applyRows(results.data as Array<Record<string, unknown>>),
+        error: (err) => setError(err.message),
+      });
+    }
+  };
+
+  const submitExamImport = async (dryRun: boolean) => {
+    if (examImportRows.length === 0) return;
+    setExamImportBusy(true);
+    setError(null);
+    try {
+      const payload = {
+        title: examImportTitle.trim(),
+        description: examImportDesc.trim(),
+        isPremium: examImportPremium,
+        isPublished: examImportPublish,
+        codePrefix: examImportPrefix.trim() || undefined,
+        questions: examImportRows,
+      };
+      const url = dryRun ? '/api/admin/exams/import-preview' : '/api/admin/exams/import';
+      const res = await apiFetch<NonNullable<typeof examImportReport>>(url, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      setExamImportReport({ ...res, imported: !dryRun });
+      if (!examImportPrefix.trim()) setExamImportPrefix(res.codePrefix);
+      if (!dryRun) {
+        showNotice(
+          res.published
+            ? `Imported "${payload.title}" and published it.`
+            : `Imported "${payload.title}" (unpublished — review it, then click Publish).`
+        );
+        setExamImportRows([]);
+        setExamImportFileName('');
+        setExamImportTitle('');
+        setExamImportDesc('');
+        setExamImportPrefix('');
+        await loadAllAdmin();
+      }
+    } catch (err) {
+      const e = err as Error & { status?: number };
+      setError(e.message || 'Import failed.');
+      // A rejected import returns 400 with the problem list; re-run the check to show it.
+      if (!dryRun && e.status === 400) {
+        try {
+          const report = await apiFetch<NonNullable<typeof examImportReport>>(
+            '/api/admin/exams/import-preview',
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                title: examImportTitle.trim(),
+                description: examImportDesc.trim(),
+                codePrefix: examImportPrefix.trim() || undefined,
+                questions: examImportRows,
+              }),
+            }
+          );
+          setExamImportReport(report);
+        } catch {
+          // the error message above is enough
+        }
+      }
+    } finally {
+      setExamImportBusy(false);
+    }
+  };
+
+  const deleteExam = async (ex: AdminExam) => {
+    if (!window.confirm(`Delete the full-length test "${ex.title}"? Its questions stay in the Question Bank.`)) {
+      return;
+    }
+    setDeletingExamId(ex.id);
+    setError(null);
+    try {
+      let res: { attemptsDeleted: number };
+      try {
+        res = await apiFetch(`/api/admin/exams/${ex.id}`, { method: 'DELETE', body: JSON.stringify({}) });
+      } catch (err) {
+        const e = err as Error & { code?: string };
+        if (e.code !== 'EXAM_HAS_ATTEMPTS') throw err;
+        const typed = window.prompt(
+          `${e.message}\n\nThis permanently deletes those students' attempts and scores for this test. Type the exact test title to delete it:`
+        );
+        if (typed === null) return;
+        res = await apiFetch(`/api/admin/exams/${ex.id}`, {
+          method: 'DELETE',
+          body: JSON.stringify({ confirmTitle: typed }),
+        });
+      }
+      showNotice(
+        `Deleted "${ex.title}"${res.attemptsDeleted ? ` and ${res.attemptsDeleted} attempt(s)` : ''}.`
+      );
+      setExpandedExamIds((prev) => prev.filter((id) => id !== ex.id));
+      await loadAllAdmin();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete the test.');
+    } finally {
+      setDeletingExamId(null);
     }
   };
 
@@ -3881,6 +4092,110 @@ export function AdminDashboardPage({
             </div>
           </form>
 
+          {/* Import Full Test (JSON / CSV) */}
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-display font-bold">Import Full Test (JSON or CSV)</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 max-w-2xl">
+                  One row per question, same columns as the Question Bank import. Each row is placed in a
+                  module by its <code>module</code> column (1, 2-easier, 2-harder), its subtopic
+                  (“RW Module 2 (Harder)”) or its code (RW-M1-…, M-M2E-…). Grid-in questions use
+                  <code> questionType = student-produced-response</code> and <code>acceptedAnswers</code>.
+                  Imported questions stay out of the Question Bank unless <code>isPublished</code> is true.
+                </p>
+              </div>
+              <div className="flex gap-2 text-xs">
+                <button type="button" onClick={() => downloadExamTemplate('csv')} className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold">
+                  CSV template
+                </button>
+                <button type="button" onClick={() => downloadExamTemplate('json')} className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold">
+                  JSON template
+                </button>
+              </div>
+            </div>
+
+            <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-xs font-semibold cursor-pointer">
+              <Upload className="h-3.5 w-3.5" />
+              <span>{examImportFileName ? `${examImportFileName} · ${examImportRows.length} questions` : 'Choose .json or .csv file'}</span>
+              <input type="file" accept=".json,.csv,application/json,text/csv" className="sr-only" onChange={handleExamImportFile} />
+            </label>
+
+            {examImportRows.length > 0 && (
+              <div className="grid sm:grid-cols-2 gap-3 text-xs">
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">Test title</span>
+                  <input value={examImportTitle} onChange={(e) => setExamImportTitle(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">Question code prefix</span>
+                  <input
+                    value={examImportPrefix}
+                    onChange={(e) => setExamImportPrefix(e.target.value.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24))}
+                    placeholder="auto from title, e.g. MSAMV3-"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-mono"
+                  />
+                  <span className="block text-[11px] text-slate-500">Added in front of every code so tests don’t clash (RW-M1-001 → MSAMV3-RW-M1-001).</span>
+                </label>
+                <label className="space-y-1 sm:col-span-2">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">Description</span>
+                  <input value={examImportDesc} onChange={(e) => setExamImportDesc(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" />
+                </label>
+                <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
+                  <label className="inline-flex items-center gap-2"><input type="checkbox" checked={examImportPremium} onChange={(e) => setExamImportPremium(e.target.checked)} /> Premium only</label>
+                  <label className="inline-flex items-center gap-2"><input type="checkbox" checked={examImportPublish} onChange={(e) => setExamImportPublish(e.target.checked)} /> Publish right away (only if all modules are full)</label>
+                  <div className="ml-auto flex gap-2">
+                    <button type="button" disabled={examImportBusy} onClick={() => submitExamImport(true)} className="px-3 py-2 rounded-lg border border-blue-300 text-blue-700 dark:text-blue-300 font-semibold disabled:opacity-50">
+                      Check file
+                    </button>
+                    <button type="button" disabled={examImportBusy || examImportTitle.trim().length < 3 || examImportDesc.trim().length < 5} onClick={() => submitExamImport(false)} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold disabled:opacity-50">
+                      {examImportBusy ? 'Working…' : 'Import test'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {examImportReport && (
+              <div className="space-y-2 text-xs">
+                <ul className="flex flex-wrap gap-1.5">
+                  {examImportReport.modules.map((m) => (
+                    <li
+                      key={m.key}
+                      className={`px-2 py-0.5 rounded-md border tabular-nums ${
+                        m.short > 0
+                          ? 'border-amber-300 text-amber-800 dark:border-amber-800 dark:text-amber-300'
+                          : 'border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300'
+                      }`}
+                    >
+                      {m.title.replace('Reading & Writing', 'R&W')}: {m.count}/{m.required}
+                      {m.gridInCount > 0 ? ` · ${m.gridInCount} grid-in` : ''}
+                    </li>
+                  ))}
+                </ul>
+                {examImportReport.errorCount > 0 ? (
+                  <div className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 p-3 space-y-1 max-h-60 overflow-y-auto">
+                    <p className="font-semibold text-rose-800 dark:text-rose-200">
+                      {examImportReport.errorCount} problem(s) — nothing will be imported until they’re fixed:
+                    </p>
+                    {examImportReport.errors.map((er, i) => (
+                      <p key={i} className="text-rose-700 dark:text-rose-300">
+                        {er.row > 0 ? `Row ${er.row}` : 'File'}
+                        {er.code ? ` (${er.code})` : ''}: {er.message}
+                      </p>
+                    ))}
+                  </div>
+                ) : (
+                  !examImportReport.imported && (
+                    <p className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                      File looks good: {examImportReport.totalRows} questions ready to import.
+                    </p>
+                  )
+                )}
+              </div>
+            )}
+          </section>
+
           {/* Existing Exams */}
           <div className="space-y-3">
             {exams.map((ex) => {
@@ -4012,6 +4327,15 @@ export function AdminDashboardPage({
                         className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold"
                       >
                         {ex.isPremium ? 'Premium' : 'Free Access'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingExamId === ex.id}
+                        onClick={() => deleteExam(ex)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-semibold disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>{deletingExamId === ex.id ? 'Deleting…' : 'Delete'}</span>
                       </button>
                     </div>
                   </div>
