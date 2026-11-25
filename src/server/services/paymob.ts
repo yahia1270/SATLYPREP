@@ -1697,11 +1697,11 @@ async function handleSubscriptionModuleWebhook(params: {
         or(eq(payments.paymobTransactionId, initialTxId), eq(payments.externalInvoiceId, initialTxId))
       )
       .limit(1);
-    if (matchedPay) {
+    if (matchedPay?.userId) {
       [localSub] = await db
         .select()
         .from(subscriptions)
-        .where(eq(subscriptions.userId, matchedPay.userId))
+        .where(eq(subscriptions.userId, matchedPay.userId!))
         .limit(1);
     }
   }
@@ -2030,6 +2030,10 @@ export async function reconcilePaymentWithPaymob(
   if (!payment) {
     throw new Error('Payment record not found.');
   }
+  if (payment.userId === null) {
+    // The student deleted their account; the payment is kept only as a financial record.
+    throw new Error('This payment belongs to a deleted account and can no longer be reconciled.');
+  }
 
   const [currentSub] = await db
     .select()
@@ -2247,7 +2251,11 @@ async function executeAtomicPaymentActivation(params: {
   rawPayload: Record<string, unknown>;
   req?: Request;
 }): Promise<{ payment: typeof payments.$inferSelect; subscription: typeof subscriptions.$inferSelect }> {
-  const { payment, receivedAmountCents, receivedCurrency, paymobTransactionId, paymobOrderId } = params;
+  const { receivedAmountCents, receivedCurrency, paymobTransactionId, paymobOrderId } = params;
+  if (params.payment.userId === null) {
+    throw new Error('Cannot activate a payment whose account was deleted.');
+  }
+  const payment = { ...params.payment, userId: params.payment.userId };
   const now = new Date();
 
   const [existingSub] = await db

@@ -3498,7 +3498,17 @@ router.post('/payments/:id/refund', requireAdmin2faForSensitive('issue refunds')
 
     const now = new Date();
     let remoteSubToCancel: string | null = null;
+    const paymentUserId = payment.userId;
     const updatedPayment = await db.transaction(async (txDb) => {
+      if (paymentUserId === null) {
+        // Account was deleted: only the payment record remains to be marked refunded.
+        const [refundedOnly] = await txDb
+          .update(payments)
+          .set({ status: 'refunded', updatedAt: now })
+          .where(eq(payments.id, paymentId))
+          .returning();
+        return refundedOnly;
+      }
       const [refundedRow] = await txDb
         .update(payments)
         .set({ status: 'refunded', updatedAt: now })
@@ -3508,7 +3518,7 @@ router.post('/payments/:id/refund', requireAdmin2faForSensitive('issue refunds')
       const [existingSub] = await txDb
         .select()
         .from(subscriptions)
-        .where(eq(subscriptions.userId, payment.userId))
+        .where(eq(subscriptions.userId, paymentUserId))
         .limit(1);
 
       if (existingSub?.paymobSubscriptionId && existingSub.autoRenew) {
@@ -3527,12 +3537,12 @@ router.post('/payments/:id/refund', requireAdmin2faForSensitive('issue refunds')
           gracePeriodEndsAt: null,
           updatedAt: now,
         })
-        .where(eq(subscriptions.userId, payment.userId))
+        .where(eq(subscriptions.userId, paymentUserId))
         .returning();
 
       if (updatedSub) {
         await recordSubscriptionHistoryEntry(txDb, {
-          userId: payment.userId,
+          userId: paymentUserId,
           subscriptionId: updatedSub.id,
           paymentId: payment.id,
           planId: updatedSub.planId || payment.planId || 'free',
@@ -3602,7 +3612,7 @@ router.post('/payments/:id/refund', requireAdmin2faForSensitive('issue refunds')
       eventType: 'ADMIN_PAYMENT_REFUNDED',
       severity: 'warning',
       req,
-      userId: payment.userId,
+      userId: paymentUserId,
       endpoint: 'POST /api/admin/payments/:id/refund',
       details: {
         paymentId,

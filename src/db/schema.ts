@@ -160,8 +160,9 @@ export const payments = pgTable(
   {
     id: serial('id').primaryKey(),
     userId: integer('user_id')
-      .references(() => users.id, { onDelete: 'cascade' })
-      .notNull(),
+      // Kept (unlinked) when the account is deleted: payment records must be retained for
+      // tax and accounting.
+      .references(() => users.id, { onDelete: 'set null' }),
     subscriptionId: integer('subscription_id').references(() => subscriptions.id, {
       onDelete: 'set null',
     }),
@@ -695,8 +696,9 @@ export const discountRedemptions = pgTable('discount_redemptions', {
     .references(() => discountCodes.id, { onDelete: 'cascade' })
     .notNull(),
   userId: integer('user_id')
-    .references(() => users.id, { onDelete: 'cascade' })
-    .notNull(),
+      // Kept (unlinked) when the account is deleted: payment records must be retained for
+      // tax and accounting.
+      .references(() => users.id, { onDelete: 'set null' }),
   codeUsed: text('code_used').notNull(),
   planKey: text('plan_key').notNull(),
   originalPriceEgp: integer('original_price_egp').notNull(),
@@ -713,8 +715,9 @@ export const checkoutOrders = pgTable('checkout_orders', {
   merchantOrderId: text('merchant_order_id').notNull().unique(),
   paymobOrderId: text('paymob_order_id'),
   userId: integer('user_id')
-    .references(() => users.id, { onDelete: 'cascade' })
-    .notNull(),
+      // Kept (unlinked) when the account is deleted: payment records must be retained for
+      // tax and accounting.
+      .references(() => users.id, { onDelete: 'set null' }),
   planKey: text('plan_key').notNull(),
   planKind: text('plan_kind').notNull(), // 'duration' | 'exam'
   planLabel: text('plan_label').notNull(),

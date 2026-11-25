@@ -121,9 +121,9 @@ const TERMS: Section[] = [
         </li>
         <li>
           Refunds: full refund within 3 calendar days of purchase for the 1-month plan, 5 calendar
-          days for exam-date passes and 14 calendar days for 3-, 6- and 12-month passes, once per
-          user (except for billing errors or verified account problems). See the Refund Policy in
-          Account Settings. This doesn’t limit any rights you have under consumer protection law.
+          days for exam-date passes and 14 calendar days for 3-, 6- and 12-month passes. Billing
+          errors are always refunded. See the Refund Policy in Account Settings. This doesn’t limit
+          any rights you have under consumer protection law.
         </li>
         <li>
           Discount codes and referral rewards (free premium days) have no cash value, can’t be
@@ -295,8 +295,8 @@ const PRIVACY: Section[] = [
     body: (
       <ul>
         <li>
-          The leaderboard shows your display name, profile photo and points. Email us to be removed
-          from the leaderboard.
+          The leaderboard shows your display name, profile photo and points. You can hide yourself
+          at any time with “Show me on the leaderboard” in Account Settings.
         </li>
         <li>
           Question statistics shown to others (such as average time and accuracy) are combined and
@@ -313,7 +313,7 @@ const PRIVACY: Section[] = [
       <>
         <p>We don’t sell your personal data. We share it only with providers that help us run SatlyPrep:</p>
         <ul>
-          <li>Google (Firebase Authentication, cloud hosting and database, and Google Fonts);</li>
+          <li>Google (Firebase Authentication, cloud hosting and database);</li>
           <li>Paymob (payment processing);</li>
           <li>our email delivery provider (for account and service emails);</li>
           <li>Desmos (the graphing calculator inside Math questions).</li>
@@ -345,8 +345,9 @@ const PRIVACY: Section[] = [
         <li>We keep your account and study data while your account is open.</li>
         <li>
           When you delete your account, we delete your profile, study activity, notes, bookmarks and
-          subscription and payment records held in our database. Paymob keeps its own transaction
-          records under its policies.
+          subscription. Payment and order records (amount, plan, date and payment reference) are
+          kept, no longer linked to your account, because tax and accounting law requires us to keep
+          them. Paymob keeps its own transaction records under its policies.
         </li>
         <li>
           Security logs (which may include your email and IP address) can be kept after deletion for

@@ -216,6 +216,9 @@ router.post('/:id/reconcile', requireAuth, statusLimiter, async (req: AuthReques
       return res.status(403).json({ error: 'Access denied.' });
     }
 
+    if (payment.userId === null) {
+      return res.status(410).json({ error: 'This payment belongs to a deleted account.' });
+    }
     const recon = await reconcilePaymentWithPaymob(paymentId, req);
     const subscription = await getEffectiveSubscription(payment.userId);
     const { isPremium, inGracePeriod } = computeSubscriptionEntitlement(subscription);
