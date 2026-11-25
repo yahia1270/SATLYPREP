@@ -64,6 +64,9 @@ import {
 } from '../services/paymob.ts';
 import referralsRouter from './referrals.ts';
 
+import { LEGAL_DOCUMENTS_VERSION } from '../../lib/legal.ts';
+import { getClientIp } from '../middleware/rateLimit.ts';
+import { getLegalStatus, recordLegalAcceptance } from '../helpers/legalAcceptance.ts';
 const router = Router();
 router.use('/referrals', referralsRouter);
 
@@ -161,6 +164,7 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
         examDate: user.examDate,
         onboardingCompleted: user.onboardingCompleted,
         onboardingCompletedAt: user.onboardingCompletedAt,
+        hideFromLeaderboard: user.hideFromLeaderboard,
         createdAt: user.createdAt,
       },
       security: {
@@ -183,6 +187,7 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
       isPremium: premium,
       inGracePeriod,
       usage,
+      legal: await getLegalStatus(user.id),
       billing: {
         paymobConfigured,
         recurringConfigured,
@@ -192,6 +197,27 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
   } catch (error) {
     console.error('Error in GET /api/account/me:', error);
     res.status(500).json({ error: 'Failed to load account.' });
+  }
+});
+
+// Students choose whether their name and photo appear on the public leaderboard.
+router.patch('/leaderboard-visibility', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const parsed = z.object({ visible: z.boolean() }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid leaderboard setting.' });
+    await db
+      .update(users)
+      .set({
+        hideFromLeaderboard: !parsed.data.visible,
+        // An admin "always show" override must never beat the student's own choice to hide.
+        ...(parsed.data.visible ? {} : { forceOnLeaderboard: false }),
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, req.dbUser!.id));
+    res.json({ visible: parsed.data.visible });
+  } catch (error) {
+    console.error('Error in PATCH /api/account/leaderboard-visibility:', error);
+    res.status(500).json({ error: 'Failed to update leaderboard visibility.' });
   }
 });
 
@@ -394,6 +420,40 @@ router.post('/onboarding/dismiss', requireAuth, async (req: AuthRequest, res) =>
   } catch (error) {
     console.error('Error in POST /api/account/onboarding/dismiss:', error);
     res.status(500).json({ error: 'Failed to dismiss onboarding survey.' });
+  }
+});
+
+// Accept the current Terms & Conditions and Privacy Policy
+router.post('/legal/accept', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
+  try {
+    const parsed = z
+      .object({ version: z.string().min(4).max(20), agreed: z.literal(true) })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Please tick the box to agree to the Terms and Privacy Policy.' });
+    }
+    if (parsed.data.version !== LEGAL_DOCUMENTS_VERSION) {
+      return res.status(409).json({
+        error: 'The Terms or Privacy Policy were just updated. Please review the latest version.',
+        code: 'LEGAL_VERSION_CHANGED',
+        requiredVersion: LEGAL_DOCUMENTS_VERSION,
+      });
+    }
+    try {
+      await recordLegalAcceptance({
+        userId: req.dbUser!.id,
+        ipAddress: getClientIp(req),
+        userAgent: String(req.headers['user-agent'] || ''),
+      });
+    } catch {
+      return res.status(503).json({
+        error: 'Your agreement could not be saved right now. Please try again shortly.',
+      });
+    }
+    res.json({ legal: await getLegalStatus(req.dbUser!.id) });
+  } catch (error) {
+    console.error('Error in POST /api/account/legal/accept:', error);
+    res.status(500).json({ error: 'Failed to save your agreement.' });
   }
 });
 

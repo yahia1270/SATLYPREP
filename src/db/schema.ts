@@ -160,8 +160,9 @@ export const payments = pgTable(
   {
     id: serial('id').primaryKey(),
     userId: integer('user_id')
-      .references(() => users.id, { onDelete: 'cascade' })
-      .notNull(),
+      // Kept (unlinked) when the account is deleted: payment records must be retained for
+      // tax and accounting.
+      .references(() => users.id, { onDelete: 'set null' }),
     subscriptionId: integer('subscription_id').references(() => subscriptions.id, {
       onDelete: 'set null',
     }),
@@ -695,8 +696,9 @@ export const discountRedemptions = pgTable('discount_redemptions', {
     .references(() => discountCodes.id, { onDelete: 'cascade' })
     .notNull(),
   userId: integer('user_id')
-    .references(() => users.id, { onDelete: 'cascade' })
-    .notNull(),
+      // Kept (unlinked) when the account is deleted: payment records must be retained for
+      // tax and accounting.
+      .references(() => users.id, { onDelete: 'set null' }),
   codeUsed: text('code_used').notNull(),
   planKey: text('plan_key').notNull(),
   originalPriceEgp: integer('original_price_egp').notNull(),
@@ -713,8 +715,9 @@ export const checkoutOrders = pgTable('checkout_orders', {
   merchantOrderId: text('merchant_order_id').notNull().unique(),
   paymobOrderId: text('paymob_order_id'),
   userId: integer('user_id')
-    .references(() => users.id, { onDelete: 'cascade' })
-    .notNull(),
+      // Kept (unlinked) when the account is deleted: payment records must be retained for
+      // tax and accounting.
+      .references(() => users.id, { onDelete: 'set null' }),
   planKey: text('plan_key').notNull(),
   planKind: text('plan_kind').notNull(), // 'duration' | 'exam'
   planLabel: text('plan_label').notNull(),
@@ -790,6 +793,27 @@ export const studentGradeVerifications = pgTable('student_grade_verifications', 
   confirmedByEmail: text('confirmed_by_email'),
   confirmedAt: timestamp('confirmed_at'),
 });
+
+/**
+ * Each time a user accepts the Terms & Conditions and Privacy Policy (by document version).
+ * Kept as its own table so a pending migration can't break reads of the users table.
+ */
+export const legalAcceptances = pgTable(
+  'legal_acceptances',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    documentVersion: text('document_version').notNull(),
+    acceptedAt: timestamp('accepted_at').defaultNow().notNull(),
+    ipAddress: text('ip_address').notNull().default(''),
+    userAgent: text('user_agent').notNull().default(''),
+  },
+  (table) => [
+    uniqueIndex('legal_acceptances_user_version_idx').on(table.userId, table.documentVersion),
+  ]
+);
 
 export const newsAnnouncements = pgTable(
   'news_announcements',
