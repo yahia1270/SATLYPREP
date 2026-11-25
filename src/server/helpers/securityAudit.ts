@@ -104,8 +104,9 @@ export function trackQuestionExtractionVolume(
   const authReq = req as Request & {
     dbUser?: RequestUserContext;
     twoFactorVerified?: boolean;
+    adminGateVerified?: boolean;
   };
-  if (isAdminUser(authReq.dbUser, authReq.twoFactorVerified)) return;
+  if (isAdminUser(authReq.dbUser, authReq.twoFactorVerified, authReq.adminGateVerified)) return;
   if (opts.questionCount <= 0) return;
 
   const now = Date.now();

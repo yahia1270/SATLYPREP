@@ -91,8 +91,8 @@ export function SidebarLayout({
   };
 
   const sidebarContent = (
-    <div className="flex h-full flex-col justify-between bg-slate-50/80 dark:bg-[#0F172A] border-r border-slate-200 dark:border-slate-800 px-3 py-5">
-      <div>
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto overflow-x-hidden overscroll-contain bg-slate-50/80 dark:bg-[#0F172A] border-r border-slate-200 dark:border-slate-800 px-3 py-5">
+      <div className="shrink-0">
         {/* Brand Wordmark */}
         <div className="flex items-center justify-between px-2 mb-6 gap-2">
           <button
@@ -179,7 +179,7 @@ export function SidebarLayout({
       </div>
 
       {/* Bottom Controls: Theme, Subscription, Profile */}
-      <div className="space-y-3 pt-4 border-t border-slate-200 dark:border-slate-800">
+      <div className="mt-auto shrink-0 space-y-3 pt-4 border-t border-slate-200 dark:border-slate-800">
         {!isPremium && (
           <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 p-3">
             <div className="flex items-center justify-between text-xs font-semibold text-slate-900 dark:text-slate-100 mb-1">
@@ -261,7 +261,7 @@ export function SidebarLayout({
     <div className="min-h-screen flex bg-white dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
       {/* Desktop Sidebar */}
       {!focusMode && (
-        <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
+        <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-dvh overflow-hidden">
           {sidebarContent}
         </aside>
       )}
@@ -273,7 +273,7 @@ export function SidebarLayout({
             className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
           />
-          <div className="relative w-72 max-w-[85vw] h-full z-10">{sidebarContent}</div>
+          <div className="relative w-72 max-w-[85vw] h-full overflow-hidden z-10">{sidebarContent}</div>
         </div>
       )}
 

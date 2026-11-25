@@ -15,6 +15,7 @@ import {
   exams,
   payments,
   questions,
+  referrals,
   reportedQuestions,
   rushSessions,
   rushSettings,
@@ -33,32 +34,28 @@ import { AuthRequest, requireAdmin, requireAuth } from '../../middleware/auth.ts
 import { expireStaleSubscriptions } from '../helpers/analytics.ts';
 import { parsePositiveIntId } from '../helpers/dbPermissions.ts';
 import {
-  createAuditedRateLimiter,
-  logSecurityEvent,
-} from '../helpers/securityAudit.ts';
+  evaluateAllPendingReferralsGlobal,
+  getReferralPolicy,
+  getSolvedQuestionCountMapForUsers,
+} from '../helpers/referralRewards.ts';
+import { logSecurityEvent } from '../helpers/securityAudit.ts';
 import {
   cancelPaymobRemoteSubscription,
   recordSubscriptionHistoryEntry,
   refundPaymobTransaction,
 } from '../services/paymob.ts';
 import adminSurveysRouter from './adminSurveys.ts';
+import adminNewsRouter from './adminNews.ts';
 import { adminStudentGradesRouter } from './studentGrades.ts';
 import { sanitizeAccountUser } from './auth.ts';
 
 const router = Router();
 
 const MAX_ADMIN_QUESTION_PAGE_LIMIT = 200;
-const MAX_ADMIN_BULK_BATCH = 200;
-
-const adminBulkLimiter = createAuditedRateLimiter({
-  bucket: 'admin:bulk',
-  windowMs: 5 * 60_000,
-  maxAttempts: 10,
-  message: 'Too many bulk question operations. Please wait a few minutes.',
-});
 
 router.use(requireAuth, requireAdmin);
 router.use('/surveys', adminSurveysRouter);
+router.use('/news', adminNewsRouter);
 router.use('/student-grades', adminStudentGradesRouter);
 
 router.get('/overview', async (_req: AuthRequest, res) => {
@@ -288,15 +285,18 @@ router.get('/questions', async (req: AuthRequest, res) => {
         : [];
 
     res.json({
-      questions: rows.map((r) => ({
-        ...r.question,
-        subjectName: r.subjectName,
-        domainName: r.domainName,
-        topicName: r.topicName,
-        choices: choicesRows
-          .filter((c) => c.questionId === r.question.id)
-          .sort((a, b) => a.label.localeCompare(b.label)),
-      })),
+      questions: rows.map((r) => {
+        const { sourceInfo: _sourceInfo, ...questionRest } = r.question;
+        return {
+          ...questionRest,
+          subjectName: r.subjectName,
+          domainName: r.domainName,
+          topicName: r.topicName,
+          choices: choicesRows
+            .filter((c) => c.questionId === r.question.id)
+            .sort((a, b) => a.label.localeCompare(b.label)),
+        };
+      }),
       total,
       page: safePage,
       limit,
@@ -305,6 +305,40 @@ router.get('/questions', async (req: AuthRequest, res) => {
   } catch (error) {
     console.error('Error in GET /api/admin/questions:', error);
     res.status(500).json({ error: 'Failed to load questions.' });
+  }
+});
+
+router.get('/questions/ids', async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const trimmedSearch = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 120) : '';
+    const searchPattern = trimmedSearch ? `%${trimmedSearch}%` : null;
+
+    const searchWhere = searchPattern
+      ? or(
+          ilike(questions.code, searchPattern),
+          ilike(questions.promptText, searchPattern),
+          ilike(topics.name, searchPattern),
+          ilike(subjects.name, searchPattern)
+        )
+      : undefined;
+
+    const rows = await db
+      .select({ id: questions.id })
+      .from(questions)
+      .innerJoin(subjects, eq(questions.subjectId, subjects.id))
+      .innerJoin(domains, eq(questions.domainId, domains.id))
+      .innerJoin(topics, eq(questions.topicId, topics.id))
+      .where(searchWhere)
+      .orderBy(desc(questions.id));
+
+    res.json({
+      ids: rows.map((r) => r.id),
+      total: rows.length,
+    });
+  } catch (error) {
+    console.error('Error in GET /api/admin/questions/ids:', error);
+    res.status(500).json({ error: 'Failed to load matching question IDs.' });
   }
 });
 
@@ -343,8 +377,9 @@ async function getEnrichedAdminQuestion(questionId: number) {
     .from(answerChoices)
     .where(eq(answerChoices.questionId, questionId));
 
+  const { sourceInfo: _sourceInfo, ...questionRest } = row.question;
   return {
-    ...row.question,
+    ...questionRest,
     subjectName: row.subjectName,
     domainName: row.domainName,
     topicName: row.topicName,
@@ -360,7 +395,7 @@ function escapeCsvCell(value: unknown): string {
   return str;
 }
 
-router.get('/questions/export', adminBulkLimiter, async (req: AuthRequest, res) => {
+router.get('/questions/export', async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const rows = await db
@@ -420,7 +455,6 @@ router.get('/questions/export', adminBulkLimiter, async (req: AuthRequest, res) 
       'isPremium',
       'diagramUrl',
       'subtopic',
-      'sourceInfo',
     ];
 
     const lines = [headers.join(',')];
@@ -449,7 +483,6 @@ router.get('/questions/export', adminBulkLimiter, async (req: AuthRequest, res) 
         q.isPremium ? 'true' : 'false',
         q.diagramUrl ?? '',
         q.subtopic ?? '',
-        q.sourceInfo ?? '',
       ];
       lines.push(rowValues.map(escapeCsvCell).join(','));
     }
@@ -509,7 +542,6 @@ const questionPayloadSchema = z.object({
     .optional(),
   correctChoice: z.enum(['A', 'B', 'C', 'D']),
   explanation: z.string().min(3),
-  sourceInfo: z.string().max(200).default('SATLY Original'),
   isPublished: z.boolean().default(true),
   isPremium: z.boolean().default(false),
   choices: z
@@ -574,7 +606,6 @@ router.post('/questions', async (req: AuthRequest, res) => {
           diagramUrl: d.diagramUrl?.trim() || null,
           correctChoice: d.correctChoice,
           explanation: d.explanation,
-          sourceInfo: d.sourceInfo?.trim() || 'SATLY Original',
           isPublished: d.isPublished,
           isPremium: d.isPremium,
         })
@@ -684,9 +715,6 @@ router.patch('/questions/:id', async (req: AuthRequest, res) => {
     if (rawFields.subtopic !== undefined) {
       updateSet.subtopic = rawFields.subtopic?.trim() || null;
     }
-    if (rawFields.sourceInfo !== undefined) {
-      updateSet.sourceInfo = rawFields.sourceInfo?.trim() || 'SATLY Original';
-    }
 
     await db.transaction(async (tx) => {
       await tx.update(questions).set(updateSet).where(eq(questions.id, id));
@@ -736,32 +764,36 @@ router.delete('/questions/:id', async (req: AuthRequest, res) => {
   }
 });
 
-router.post('/questions/bulk-delete', adminBulkLimiter, async (req: AuthRequest, res) => {
+router.post('/questions/bulk-delete', async (req: AuthRequest, res) => {
   try {
     const schema = z.object({
       ids: z
         .array(z.number().int().positive())
-        .min(1, 'Select at least one question.')
-        .max(
-          MAX_ADMIN_BULK_BATCH,
-          `At most ${MAX_ADMIN_BULK_BATCH} questions can be deleted per batch.`
-        ),
+        .min(1, 'Select at least one question.'),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({
         error:
           parsed.error.issues[0]?.message ||
-          'Provide between 1 and 200 valid question IDs to delete.',
+          'Provide at least one valid question ID to delete.',
       });
     }
 
     const uniqueIds = Array.from(new Set(parsed.data.ids));
-    const removed = await db
-      .delete(questions)
-      .where(inArray(questions.id, uniqueIds))
-      .returning({ id: questions.id });
-    const deletedIds = removed.map((row) => row.id);
+    const DELETE_CHUNK_SIZE = 500;
+    const deletedIds: number[] = [];
+
+    await db.transaction(async (tx) => {
+      for (let i = 0; i < uniqueIds.length; i += DELETE_CHUNK_SIZE) {
+        const chunk = uniqueIds.slice(i, i + DELETE_CHUNK_SIZE);
+        const removed = await tx
+          .delete(questions)
+          .where(inArray(questions.id, chunk))
+          .returning({ id: questions.id });
+        deletedIds.push(...removed.map((row) => row.id));
+      }
+    });
 
     await logSecurityEvent({
       eventType: 'ADMIN_QUESTIONS_BULK_DELETE',
@@ -806,7 +838,6 @@ const bulkImportRowSchema = z.object({
   isPremium: z.boolean().optional(),
   diagramUrl: z.string().optional(),
   subtopic: z.string().optional(),
-  sourceInfo: z.string().optional(),
 });
 
 type BulkImportRowInput = z.infer<typeof bulkImportRowSchema>;
@@ -1049,9 +1080,6 @@ async function analyzeBulkImportRows(rawRows: unknown[]) {
     if (r.subtopic !== undefined) {
       pushIfChanged('subtopic', 'Subtopic', existing.subtopic, r.subtopic);
     }
-    if (r.sourceInfo !== undefined) {
-      pushIfChanged('sourceInfo', 'Source Info', existing.sourceInfo, r.sourceInfo || 'SATLY Original');
-    }
 
     return diffs;
   };
@@ -1114,7 +1142,7 @@ router.post('/questions/import-preview', async (req: AuthRequest, res) => {
   }
 });
 
-router.post('/questions/import', adminBulkLimiter, async (req: AuthRequest, res) => {
+router.post('/questions/import', async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
@@ -1175,9 +1203,6 @@ router.post('/questions/import', adminBulkLimiter, async (req: AuthRequest, res)
           if (r.subtopic !== undefined) {
             updateValues.subtopic = r.subtopic.trim() || null;
           }
-          if (r.sourceInfo !== undefined) {
-            updateValues.sourceInfo = r.sourceInfo.trim() || 'SATLY Original';
-          }
 
           await tx.update(questions).set(updateValues).where(eq(questions.id, existing.id));
 
@@ -1227,9 +1252,6 @@ router.post('/questions/import', adminBulkLimiter, async (req: AuthRequest, res)
             ...(r.isPremium !== undefined ? { isPremium: r.isPremium } : {}),
             ...(r.diagramUrl !== undefined ? { diagramUrl: r.diagramUrl.trim() || null } : {}),
             ...(r.subtopic !== undefined ? { subtopic: r.subtopic.trim() || null } : {}),
-            ...(r.sourceInfo !== undefined
-              ? { sourceInfo: r.sourceInfo.trim() || 'SATLY Original' }
-              : {}),
           })
           .returning();
 
@@ -1535,6 +1557,11 @@ router.patch('/rush-settings', async (req: AuthRequest, res) => {
       freeDailyQuestionLimit: z.number().int().min(0).max(5000).optional(),
       freeBookmarkLimit: z.number().int().min(0).max(5000).optional(),
       monthlyPriceEgp: z.number().int().min(1).max(100000).optional(),
+      studentIdleTimeoutMinutes: z.number().int().min(2).max(240).optional(),
+      adminIdleTimeoutMinutes: z.number().int().min(2).max(240).optional(),
+      idleWarningSeconds: z.number().int().min(15).max(180).optional(),
+      referralRewardDays: z.number().int().min(1).max(90).optional(),
+      referralRequiredQuestions: z.number().int().min(0).max(500).optional(),
       clearUserOverrides: z.boolean().optional(),
     });
     const parsed = schema.safeParse(req.body);
@@ -1564,10 +1591,64 @@ router.patch('/rush-settings', async (req: AuthRequest, res) => {
       });
     }
 
+    if (settingsUpdates.referralRequiredQuestions !== undefined) {
+      await evaluateAllPendingReferralsGlobal().catch((err) => {
+        console.error('Failed to re-evaluate pending referrals after admin threshold update:', err);
+      });
+    }
+
     res.json({ settings: savedSettings, clearedUserOverrides: Boolean(clearUserOverrides) });
   } catch (error) {
     console.error('Error updating rush settings:', error);
     res.status(500).json({ error: 'Failed to update quota settings.' });
+  }
+});
+
+router.get('/referrals', async (_req: AuthRequest, res) => {
+  try {
+    const [policy, rows] = await Promise.all([
+      getReferralPolicy(),
+      db
+        .select()
+        .from(referrals)
+        .orderBy(desc(referrals.createdAt), desc(referrals.id))
+        .limit(50),
+    ]);
+
+    const referredUserIds = rows
+      .map((r) => r.referredUserId)
+      .filter((id): id is number => typeof id === 'number' && id > 0);
+    const solvedMap = await getSolvedQuestionCountMapForUsers(referredUserIds);
+
+    const creditedCount = rows.filter((r) => r.status === 'credited').length;
+    const pendingCount = rows.filter((r) => r.status === 'pending').length;
+    const totalDaysGranted = rows.reduce((sum, r) => sum + (Number(r.rewardDaysGranted) || 0), 0);
+
+    res.json({
+      policy,
+      stats: {
+        total: rows.length,
+        credited: creditedCount,
+        pending: pendingCount,
+        totalDaysGranted,
+      },
+      recent: rows.slice(0, 15).map((r) => ({
+        id: r.id,
+        referredDisplayName: r.referredDisplayName,
+        referredEmail: r.referredEmail,
+        codeUsed: r.referralCodeUsed,
+        status: r.status,
+        rewardDaysGranted: r.rewardDaysGranted,
+        questionsSolved: r.referredUserId ? solvedMap.get(r.referredUserId) ?? 0 : 0,
+        requiredQuestions:
+          r.status === 'credited' ? r.requiredQuestionsSnapshot : policy.requiredQuestions,
+        createdAt: r.createdAt.toISOString(),
+        creditedAt: r.creditedAt ? r.creditedAt.toISOString() : null,
+      })),
+    });
+  } catch (error) {
+    console.error('Error loading admin referral overview:', error);
+    res.status(500).json({ error: 'Failed to load referral stats.' });
   }
 });
 

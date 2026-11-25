@@ -1,6 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
 import { DecodedIdToken } from 'firebase-admin/auth';
 import { adminAuth } from '../lib/firebase-admin.ts';
+import { and, desc, eq, gt, isNull } from 'drizzle-orm';
+import { db } from '../db/index.ts';
 import {
   BannedAccountError,
   getOrCreateUser,
@@ -12,6 +14,7 @@ import {
   SATLY_SESSION_COOKIE,
   clearSessionCookie,
   findActiveDbSessionByRawToken,
+  isRawTokenRevoked,
   parseCookies,
   touchDbSession,
 } from '../server/helpers/sessions.ts';
@@ -20,6 +23,7 @@ export interface AuthRequest extends Request {
   firebaseUser?: DecodedIdToken;
   dbSession?: typeof userSessions.$inferSelect;
   twoFactorVerified?: boolean;
+  adminGateVerified?: boolean;
   dbUser?: NonNullable<Awaited<ReturnType<typeof getUserWithSubscription>>>;
 }
 
@@ -83,16 +87,25 @@ async function resolveAuth(
     }
 > {
   const cookies = parseCookies(req.headers.cookie);
-  const rawSessionCookie = cookies[SATLY_SESSION_COOKIE];
+  const headerSessionToken = String(
+    req.headers['x-satly-session-token'] || req.headers['x-session-token'] || ''
+  ).trim();
+  const cookieSessionToken = String(cookies[SATLY_SESSION_COOKIE] || '').trim();
+  const tokenCandidates = Array.from(new Set([headerSessionToken, cookieSessionToken].filter(Boolean)));
   const authHeader = req.headers.authorization;
   const bearerToken =
     authHeader && authHeader.startsWith('Bearer ')
       ? authHeader.slice('Bearer '.length).trim()
       : '';
 
-  // 1. Prefer server-backed HttpOnly session cookie when present and active
-  if (rawSessionCookie) {
-    const dbSession = await findActiveDbSessionByRawToken(rawSessionCookie);
+  // 1. Prefer server-backed X-Satly-Session-Token header or HttpOnly session cookie
+  if (tokenCandidates.length > 0) {
+    let dbSession: Awaited<ReturnType<typeof findActiveDbSessionByRawToken>> = null;
+    for (const candidate of tokenCandidates) {
+      dbSession = await findActiveDbSessionByRawToken(candidate);
+      if (dbSession) break;
+    }
+
     if (dbSession) {
       if (!bearerToken && !passesCsrfCheck(req)) {
         return {
@@ -135,12 +148,15 @@ async function resolveAuth(
         req.dbUser = dbUser;
         req.dbSession = dbSession;
         req.twoFactorVerified = dbSession.twoFactorVerified;
+        req.adminGateVerified = dbSession.adminGateVerified;
         return { ok: true };
       }
     } else {
-      // Cookie was present but expired or explicitly revoked
+      // Cookie or header token was invalid, expired, or explicitly revoked
       clearSessionCookie(res, req);
-      if (!bearerToken || !options.allowRevokedCookieFallbackToBearer) {
+      const primaryToken = headerSessionToken || cookieSessionToken;
+      const explicitlyRevoked = primaryToken ? await isRawTokenRevoked(primaryToken) : false;
+      if (!bearerToken || (explicitlyRevoked && !options.allowRevokedCookieFallbackToBearer)) {
         return {
           ok: false,
           status: 401,
@@ -196,8 +212,31 @@ async function resolveAuth(
         code: 'SESSION_REVOKED',
       };
     }
+
+    // Link active user session so admin verification & 2FA state are preserved across iframe calls
+    const [latestDbSession] = await db
+      .select()
+      .from(userSessions)
+      .where(
+        and(
+          eq(userSessions.userId, dbUser.id),
+          isNull(userSessions.revokedAt),
+          gt(userSessions.expiresAt, new Date())
+        )
+      )
+      .orderBy(desc(userSessions.lastSeenAt), desc(userSessions.id))
+      .limit(1);
+
     req.dbUser = dbUser;
-    req.twoFactorVerified = false;
+    if (latestDbSession) {
+      req.dbSession = latestDbSession;
+      req.twoFactorVerified = latestDbSession.twoFactorVerified;
+      req.adminGateVerified = latestDbSession.adminGateVerified;
+      void touchDbSession(latestDbSession).catch(() => {});
+    } else {
+      req.twoFactorVerified = !dbUser.twoFactorEnabled;
+      req.adminGateVerified = dbUser.role !== 'admin';
+    }
     return { ok: true };
   } catch (error) {
     if (error instanceof BannedAccountError) {
@@ -284,6 +323,12 @@ export const requireAdmin = (
     return res.status(403).json({
       error: 'Two-factor authentication verification required for administrator access.',
       code: 'TWO_FACTOR_REQUIRED',
+    });
+  }
+  if (!req.dbSession || !req.adminGateVerified) {
+    return res.status(403).json({
+      error: 'Enter the administrator access code before beginning your admin session.',
+      code: 'ADMIN_GATE_REQUIRED',
     });
   }
   next();

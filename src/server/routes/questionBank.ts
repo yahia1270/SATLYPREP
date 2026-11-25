@@ -28,6 +28,7 @@ import {
   getUserDailyUsage,
   getUserFullAnalytics,
 } from '../helpers/analytics.ts';
+import { evaluateReferralQualificationForUser } from '../helpers/referralRewards.ts';
 import {
   canAccessQuestion,
   getPermittedAnswerQuestionIds,
@@ -321,9 +322,9 @@ router.get('/subject/:slug', optionalAuth, catalogReadLimiter, async (req: AuthR
       .where(and(eq(questions.subjectId, subject.id), eq(questions.isPublished, true)));
 
     const userId = req.dbUser?.id ?? null;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const hasPremium = req.dbUser
-      ? await hasPremiumEntitlement(req.dbUser.id, req.dbUser, req.twoFactorVerified)
+      ? await hasPremiumEntitlement(req.dbUser.id, req.dbUser, req.twoFactorVerified, req.adminGateVerified)
       : false;
     const subjectQuestions = rawSubjectQuestions.filter((q) =>
       canAccessQuestion(q, { isAdmin, hasPremium })
@@ -498,8 +499,8 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
     }
 
     const input = parsed.data;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
-    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
+    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const usage = await getUserDailyUsage(userId);
 
     if (!hasPremium && usage.dailyQuestionAttempts >= usage.dailyQuestionLimit) {
@@ -778,7 +779,6 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
         passageText: q.passageText,
         promptText: q.promptText,
         diagramUrl: q.diagramUrl,
-        sourceInfo: q.sourceInfo,
         isBookmarked: bookmarkSet.has(q.id),
         previousStatus,
         choices: choicesRows
@@ -809,7 +809,7 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
 router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, async (req: AuthRequest, res) => {
   try {
     const userId = req.dbUser!.id;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const sessionId = parsePositiveIntId(req.params.sessionId);
     if (!sessionId) {
       return res.status(400).json({ error: 'Invalid practice session ID.' });
@@ -857,7 +857,7 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
       return res.status(404).json({ error: 'Question not found.' });
     }
 
-    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified);
+    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     if (!canAccessQuestion(question, { isAdmin, hasPremium })) {
       return res.status(question.isPremium && !hasPremium ? 402 : 403).json({
         error: question.isPremium && !hasPremium
@@ -901,6 +901,10 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
         selectedChoice: parsed.data.selectedChoice,
         isCorrect,
         timeSpentMs: parsed.data.timeSpentMs,
+      });
+
+      await evaluateReferralQualificationForUser(userId).catch((err) => {
+        console.error('Error evaluating referral qualification after QB attempt:', err);
       });
 
       if (isCorrect) {
@@ -972,7 +976,7 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
 router.post('/practice/:sessionId/reveal', requireAuth, answerActionLimiter, async (req: AuthRequest, res) => {
   try {
     const userId = req.dbUser!.id;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const sessionId = parsePositiveIntId(req.params.sessionId);
     if (!sessionId) {
       return res.status(400).json({ error: 'Invalid practice session ID.' });
@@ -1009,7 +1013,7 @@ router.post('/practice/:sessionId/reveal', requireAuth, answerActionLimiter, asy
       return res.status(404).json({ error: 'Question not found.' });
     }
 
-    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified);
+    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     if (!canAccessQuestion(question, { isAdmin, hasPremium })) {
       return res.status(question.isPremium && !hasPremium ? 402 : 403).json({
         error: question.isPremium && !hasPremium
@@ -1062,13 +1066,13 @@ router.post('/practice/:sessionId/reveal', requireAuth, answerActionLimiter, asy
 router.get('/questions/:questionId/explanation', requireAuth, answerActionLimiter, async (req: AuthRequest, res) => {
   try {
     const userId = req.dbUser!.id;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const questionId = parsePositiveIntId(req.params.questionId);
     if (!questionId) {
       return res.status(400).json({ error: 'Invalid question ID.' });
     }
 
-    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified);
+    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     if (!isAdmin && !hasPremium) {
       return res.status(402).json({
         error: 'Upgrade to SatlyPrep Pro to unlock all step-by-step explanation steps.',
@@ -1202,8 +1206,8 @@ router.get('/bookmarks', requireAuth, reviewReadLimiter, async (req: AuthRequest
     const { page, limit } = pageParsed.data;
 
     const userId = req.dbUser!.id;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
-    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
+    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
 
     const rows = await db
       .select({
@@ -1297,7 +1301,7 @@ router.get('/bookmarks', requireAuth, reviewReadLimiter, async (req: AuthRequest
 router.post('/bookmarks/:questionId', requireAuth, async (req: AuthRequest, res) => {
   try {
     const userId = req.dbUser!.id;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const questionId = parsePositiveIntId(req.params.questionId);
     if (!questionId) {
       return res.status(400).json({ error: 'Invalid question ID.' });
@@ -1324,7 +1328,7 @@ router.post('/bookmarks/:questionId', requireAuth, async (req: AuthRequest, res)
       return res.status(404).json({ error: 'Question not found.' });
     }
 
-    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified);
+    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     if (!canAccessQuestion(question, { isAdmin, hasPremium })) {
       return res.status(question.isPremium && !hasPremium ? 402 : 403).json({
         error: question.isPremium && !hasPremium
@@ -1362,8 +1366,8 @@ router.get('/mistakes', requireAuth, reviewReadLimiter, async (req: AuthRequest,
     const { page, limit } = pageParsed.data;
 
     const userId = req.dbUser!.id;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
-    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
+    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
 
     const attempts = await db
       .select()
@@ -1484,7 +1488,7 @@ router.get('/mistakes', requireAuth, reviewReadLimiter, async (req: AuthRequest,
 router.post('/report/:questionId', requireAuth, async (req: AuthRequest, res) => {
   try {
     const userId = req.dbUser!.id;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const questionId = parsePositiveIntId(req.params.questionId);
     if (!questionId) {
       return res.status(400).json({ error: 'Invalid question ID.' });
@@ -1506,7 +1510,7 @@ router.post('/report/:questionId', requireAuth, async (req: AuthRequest, res) =>
     if (!question) {
       return res.status(404).json({ error: 'Question not found.' });
     }
-    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified);
+    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     if (!canAccessQuestion(question, { isAdmin, hasPremium })) {
       return res.status(403).json({ error: 'This question is not accessible.' });
     }
@@ -1643,7 +1647,7 @@ router.get('/annotations', requireAuth, reviewReadLimiter, async (req: AuthReque
 router.put('/annotations/:questionId', requireAuth, async (req: AuthRequest, res) => {
   try {
     const userId = req.dbUser!.id;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const questionId = parsePositiveIntId(req.params.questionId);
     if (!questionId) {
       return res.status(400).json({ error: 'Invalid question ID.' });
@@ -1662,7 +1666,7 @@ router.put('/annotations/:questionId', requireAuth, async (req: AuthRequest, res
     if (!question) {
       return res.status(404).json({ error: 'Question not found.' });
     }
-    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified);
+    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     if (!canAccessQuestion(question, { isAdmin, hasPremium })) {
       return res.status(403).json({ error: 'This question is not accessible.' });
     }
@@ -2131,7 +2135,6 @@ router.post('/daily/start', requireAuth, sessionStartLimiter, async (req: AuthRe
         passageText: q.passageText,
         promptText: q.promptText,
         diagramUrl: q.diagramUrl,
-        sourceInfo: q.sourceInfo,
         isBookmarked: bookmarkSet.has(q.id),
         previousStatus,
         communityStats: statsMap.get(q.id) || {

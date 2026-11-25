@@ -1,12 +1,17 @@
+import bcrypt from 'bcryptjs';
 import { count, eq } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
+  adminGateSettings,
   domains,
   rushSettings,
   subjects,
   topics,
 } from './schema.ts';
 import { DIGITAL_SAT_CURRICULUM } from './curriculum.ts';
+
+const INITIAL_ADMIN_GATE_CODE_HASH =
+  '$2b$10$XbPnGJ0jA7vJAr.u1v3DeuVPyN3TCCCEtvFlMpR8NmkKfiEU0jyfO';
 
 let seedPromise: Promise<void> | null = null;
 
@@ -20,7 +25,28 @@ export async function ensureSeeded(): Promise<void> {
   return seedPromise;
 }
 
+async function ensureAdminGateSeeded(): Promise<void> {
+  const [{ value: gateCount }] = await db
+    .select({ value: count() })
+    .from(adminGateSettings);
+
+  if (Number(gateCount) > 0) return;
+
+  const envCode = process.env.ADMIN_ACCESS_CODE?.trim();
+  const codeHash = envCode ? await bcrypt.hash(envCode, 10) : INITIAL_ADMIN_GATE_CODE_HASH;
+  const alertPhone = process.env.ADMIN_ALERT_PHONE?.trim() || '0114105591';
+  const supportEmail = process.env.SUPPORT_EMAIL?.trim() || 'satlysupport@gmail.com';
+
+  await db.insert(adminGateSettings).values({
+    codeHash,
+    alertPhone,
+    supportEmail,
+  });
+}
+
 async function runSeed(): Promise<void> {
+  await ensureAdminGateSeeded();
+
   const [{ value: existingSubjectCount }] = await db
     .select({ value: count() })
     .from(subjects);

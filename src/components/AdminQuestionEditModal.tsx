@@ -33,7 +33,6 @@ export interface EditableAdminQuestion {
   diagramUrl: string | null;
   correctChoice: 'A' | 'B' | 'C' | 'D';
   explanation: string;
-  sourceInfo: string;
   isPublished: boolean;
   isPremium: boolean;
   choices: Array<{
@@ -96,9 +95,6 @@ export function AdminQuestionEditModal({
   );
   const [isPublished, setIsPublished] = useState<boolean>(initialQuestion?.isPublished ?? true);
   const [isPremium, setIsPremium] = useState<boolean>(initialQuestion?.isPremium ?? false);
-  const [sourceInfo, setSourceInfo] = useState<string>(
-    initialQuestion?.sourceInfo || 'SATLY Original'
-  );
   const [diagramUrl, setDiagramUrl] = useState<string>(initialQuestion?.diagramUrl || '');
   const [diagramPreviewFailed, setDiagramPreviewFailed] = useState(false);
   const [passageText, setPassageText] = useState<string>(initialQuestion?.passageText || '');
@@ -150,7 +146,6 @@ export function AdminQuestionEditModal({
           setCorrectChoice(q.correctChoice);
           setIsPublished(q.isPublished);
           setIsPremium(q.isPremium);
-          setSourceInfo(q.sourceInfo || 'SATLY Original');
           setDiagramUrl(q.diagramUrl || '');
           setDiagramPreviewFailed(false);
           setPassageText(q.passageText || '');
@@ -277,7 +272,6 @@ export function AdminQuestionEditModal({
         diagramUrl: trimmedDiagram || null,
         correctChoice,
         explanation: trimmedExplanation,
-        sourceInfo: sourceInfo.trim() || 'SATLY Original',
         isPublished,
         isPremium,
         choices: choices.map((c) => ({
@@ -435,7 +429,7 @@ export function AdminQuestionEditModal({
                 </div>
               </div>
 
-              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="grid sm:grid-cols-3 gap-3 text-xs">
                 <div>
                   <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
                     Difficulty
@@ -468,17 +462,6 @@ export function AdminQuestionEditModal({
                       </option>
                     ))}
                   </select>
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                    Source Info
-                  </label>
-                  <input
-                    value={sourceInfo}
-                    onChange={(e) => setSourceInfo(e.target.value)}
-                    placeholder="SATLY Original"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-                  />
                 </div>
                 <div className="flex items-end gap-4 pb-2">
                   <label className="flex items-center gap-1.5 cursor-pointer">

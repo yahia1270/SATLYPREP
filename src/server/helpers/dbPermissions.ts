@@ -705,19 +705,22 @@ export interface AdminPrivilegeUser {
 
 export function isAdminUser(
   user?: AdminPrivilegeUser | null,
-  twoFactorVerified?: boolean
+  twoFactorVerified?: boolean,
+  adminGateVerified?: boolean
 ): boolean {
   if (user?.role !== 'admin') return false;
   if (user.twoFactorEnabled && !twoFactorVerified) return false;
+  if (!adminGateVerified) return false;
   return true;
 }
 
 export async function hasPremiumEntitlement(
   userId: number,
   adminUser?: AdminPrivilegeUser | null,
-  twoFactorVerified?: boolean
+  twoFactorVerified?: boolean,
+  adminGateVerified?: boolean
 ): Promise<boolean> {
-  if (isAdminUser(adminUser, twoFactorVerified)) return true;
+  if (isAdminUser(adminUser, twoFactorVerified, adminGateVerified)) return true;
   return isUserPremium(userId);
 }
 

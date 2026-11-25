@@ -3,6 +3,8 @@ import { and, asc, count, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
+  newsAnnouncements,
+  newsDismissals,
   payments,
   rushSettings,
   studyPlans,
@@ -14,6 +16,7 @@ import {
 } from '../../db/schema.ts';
 import { ensureSeeded } from '../../db/seed.ts';
 import { adminAuth } from '../../lib/firebase-admin.ts';
+import type { NewsAnnouncementDTO } from '../../lib/newsTypes.ts';
 import {
   getApprovedExamDatePlans,
   getDurationPlans,
@@ -24,6 +27,7 @@ import {
 import { getUsernameCooldownStatus, validateDisplayName } from '../../lib/usernameValidation.ts';
 import {
   AuthRequest,
+  optionalAuth,
   requireAuth,
   requireAuthAllowUnverified,
 } from '../../middleware/auth.ts';
@@ -111,6 +115,11 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
     const twoFactorEnabled = Boolean(user.twoFactorEnabled);
     const twoFactorVerified = twoFactorEnabled ? Boolean(req.twoFactorVerified) : true;
     const requiresTwoFactor = user.role === 'admin' && twoFactorEnabled && !twoFactorVerified;
+    const adminGateVerified =
+      user.role === 'admin' ? Boolean(req.dbSession && req.adminGateVerified) : true;
+    const requiresAdminGate = user.role === 'admin' && !adminGateVerified;
+
+    const [platformSettings] = await db.select().from(rushSettings).limit(1);
 
     res.json({
       user: {
@@ -141,9 +150,16 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
         twoFactorEnabled,
         twoFactorVerified,
         requiresTwoFactor,
+        adminGateVerified,
+        requiresAdminGate,
         backupCodesRemaining: Array.isArray(user.twoFactorBackupHashesJson)
           ? user.twoFactorBackupHashesJson.length
           : 0,
+      },
+      sessionPolicy: {
+        studentIdleTimeoutMinutes: Number(platformSettings?.studentIdleTimeoutMinutes ?? 30),
+        adminIdleTimeoutMinutes: Number(platformSettings?.adminIdleTimeoutMinutes ?? 15),
+        idleWarningSeconds: Number(platformSettings?.idleWarningSeconds ?? 60),
       },
       subscription: effectiveSub,
       isPremium: premium,
@@ -192,7 +208,7 @@ router.patch('/me', requireAuth, async (req: AuthRequest, res) => {
     if (parsed.data.dailyQuestionGoal !== undefined) updateData.dailyQuestionGoal = parsed.data.dailyQuestionGoal;
     if (parsed.data.examDate !== undefined) updateData.examDate = parsed.data.examDate;
 
-    const isVerifiedAdmin = isAdminUser(currentUser, req.twoFactorVerified);
+    const isVerifiedAdmin = isAdminUser(currentUser, req.twoFactorVerified, req.adminGateVerified);
     if (updateData.displayName !== undefined) {
       const check = validateDisplayName(updateData.displayName, {
         isAdmin: isVerifiedAdmin,
@@ -254,7 +270,7 @@ router.post('/onboarding', requireAuth, async (req: AuthRequest, res) => {
     }
 
     const d = parsed.data;
-    const isVerifiedAdmin = isAdminUser(currentUser, req.twoFactorVerified);
+    const isVerifiedAdmin = isAdminUser(currentUser, req.twoFactorVerified, req.adminGateVerified);
     const check = validateDisplayName(d.displayName, {
       isAdmin: isVerifiedAdmin,
     });
@@ -339,7 +355,7 @@ router.post('/onboarding/dismiss', requireAuth, async (req: AuthRequest, res) =>
     if (currentUser.role !== 'admin') {
       return res.status(403).json({ error: 'Students must complete the setup survey.' });
     }
-    if (!isAdminUser(currentUser, req.twoFactorVerified)) {
+    if (!isAdminUser(currentUser, req.twoFactorVerified, req.adminGateVerified)) {
       return res.status(403).json({
         error: 'Two-factor authentication verification required for administrator access.',
         code: 'TWO_FACTOR_REQUIRED',
@@ -860,7 +876,7 @@ router.post('/surveys/:id/submit', requireAuth, async (req: AuthRequest, res) =>
     }
 
     const [survey] = await db.select().from(surveys).where(eq(surveys.id, surveyId)).limit(1);
-    if (!survey || (!survey.isActive && !isAdminUser(currentUser, req.twoFactorVerified))) {
+    if (!survey || (!survey.isActive && !isAdminUser(currentUser, req.twoFactorVerified, req.adminGateVerified))) {
       return res.status(404).json({ error: 'Survey not found or no longer active.' });
     }
 
@@ -984,6 +1000,127 @@ router.post('/surveys/:id/submit', requireAuth, async (req: AuthRequest, res) =>
   } catch (error) {
     console.error('Error in POST /api/account/surveys/:id/submit:', error);
     res.status(500).json({ error: 'Failed to submit survey response.' });
+  }
+});
+
+const NEW_USER_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+router.get('/news', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const now = new Date();
+    const activeRows = await db
+      .select()
+      .from(newsAnnouncements)
+      .where(eq(newsAnnouncements.isActive, true))
+      .orderBy(desc(newsAnnouncements.createdAt), desc(newsAnnouncements.id));
+
+    const scheduledRows = activeRows.filter((row) => {
+      if (row.startsAt && row.startsAt.getTime() > now.getTime()) return false;
+      if (row.expiresAt && row.expiresAt.getTime() < now.getTime()) return false;
+      return true;
+    });
+
+    if (scheduledRows.length === 0) {
+      return res.json({ items: [], pendingPopup: null });
+    }
+
+    const currentUser = req.dbUser;
+    let isPremiumUser = false;
+    let isNewUser = false;
+    let dismissedSet = new Set<number>();
+
+    if (currentUser) {
+      const effectiveSub = await getEffectiveSubscription(currentUser.id);
+      isPremiumUser = computeSubscriptionEntitlement(effectiveSub).isPremium;
+      isNewUser =
+        !isPremiumUser &&
+        now.getTime() - new Date(currentUser.createdAt).getTime() <= NEW_USER_WINDOW_MS;
+
+      const dismissals = await db
+        .select({ newsId: newsDismissals.newsId })
+        .from(newsDismissals)
+        .where(
+          and(
+            eq(newsDismissals.userId, currentUser.id),
+            inArray(
+              newsDismissals.newsId,
+              scheduledRows.map((r) => r.id)
+            )
+          )
+        );
+      dismissedSet = new Set(dismissals.map((d) => d.newsId));
+    }
+
+    const eligibleRows = scheduledRows.filter((row) => {
+      if (!currentUser) {
+        return Boolean(
+          row.showToGuests &&
+            (row.targetAudience === 'all' ||
+              row.targetAudience === 'new_users' ||
+              row.targetAudience === 'free_users')
+        );
+      }
+      if (row.targetAudience === 'all') return true;
+      if (row.targetAudience === 'new_users') return isNewUser || currentUser.role === 'admin';
+      if (row.targetAudience === 'free_users') return !isPremiumUser || currentUser.role === 'admin';
+      if (row.targetAudience === 'premium_users') return isPremiumUser || currentUser.role === 'admin';
+      return true;
+    });
+
+    const items: NewsAnnouncementDTO[] = eligibleRows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      body: row.body,
+      badgeLabel: row.badgeLabel,
+      category: row.category as NewsAnnouncementDTO['category'],
+      promoCode: row.promoCode ?? null,
+      ctaLabel: row.ctaLabel ?? null,
+      ctaRoute: (row.ctaRoute || 'none') as NewsAnnouncementDTO['ctaRoute'],
+      targetAudience: (row.targetAudience || 'all') as NewsAnnouncementDTO['targetAudience'],
+      showToGuests: Boolean(row.showToGuests),
+      showAsPopup: Boolean(row.showAsPopup),
+      showOnce: Boolean(row.showOnce),
+      isActive: Boolean(row.isActive),
+      startsAt: row.startsAt ? row.startsAt.toISOString() : null,
+      expiresAt: row.expiresAt ? row.expiresAt.toISOString() : null,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+      dismissed: dismissedSet.has(row.id),
+    }));
+
+    const pendingPopup = items.find((item) => item.showAsPopup && !item.dismissed) ?? null;
+
+    res.json({ items, pendingPopup });
+  } catch (error) {
+    console.error('Error in GET /api/account/news:', error);
+    res.status(500).json({ error: 'Failed to load news and promotions.' });
+  }
+});
+
+router.post('/news/:id/dismiss', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
+  try {
+    const user = req.dbUser!;
+    const newsId = Number(req.params.id);
+    if (!Number.isInteger(newsId) || newsId <= 0) {
+      return res.status(400).json({ error: 'Invalid announcement ID.' });
+    }
+
+    await db
+      .insert(newsDismissals)
+      .values({
+        newsId,
+        userId: user.id,
+        dismissedAt: new Date(),
+      })
+      .onConflictDoNothing({
+        target: [newsDismissals.newsId, newsDismissals.userId],
+      });
+
+    res.json({ dismissed: true });
+  } catch (error) {
+    console.error('Error in POST /api/account/news/:id/dismiss:', error);
+    res.status(500).json({ error: 'Failed to dismiss announcement.' });
   }
 });
 

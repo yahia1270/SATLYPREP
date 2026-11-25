@@ -23,6 +23,7 @@ import {
   isAdminUser,
   parsePositiveIntId,
 } from '../helpers/dbPermissions.ts';
+import { evaluateReferralQualificationForUser } from '../helpers/referralRewards.ts';
 import {
   createAuditedRateLimiter,
   logAuditedAlert,
@@ -193,7 +194,7 @@ router.get('/', optionalAuth, examsCatalogLimiter, async (req: AuthRequest, res)
 
     const userId = req.dbUser?.id ?? null;
     const premium = req.dbUser
-      ? await hasPremiumEntitlement(req.dbUser.id, req.dbUser, req.twoFactorVerified)
+      ? await hasPremiumEntitlement(req.dbUser.id, req.dbUser, req.twoFactorVerified, req.adminGateVerified)
       : false;
 
     const attempts = userId
@@ -309,7 +310,7 @@ router.post('/:examId/start', requireAuth, examStartLimiter, async (req: AuthReq
   try {
     await ensureSeeded();
     const userId = req.dbUser!.id;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const examId = parsePositiveIntId(req.params.examId);
     if (!examId) {
       return res.status(400).json({ error: 'Invalid exam ID.' });
@@ -340,7 +341,7 @@ router.post('/:examId/start', requireAuth, examStartLimiter, async (req: AuthReq
       return res.status(404).json({ error: 'Practice test not found.' });
     }
 
-    const premium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified);
+    const premium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     if (exam.isPremium && !premium) {
       return res.status(402).json({
         error: 'This full-length practice test requires a SatlyPrep Premium subscription.',
@@ -499,7 +500,7 @@ router.post('/attempts/:attemptId/answer', requireAuth, examActionLimiter, async
       .where(eq(exams.id, attempt.examId))
       .limit(1);
     if (examMeta?.isPremium) {
-      const premium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified);
+      const premium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
       if (!premium) {
         return res.status(402).json({
           error: 'Your SatlyPrep Premium subscription is no longer active. Please renew to continue this Premium practice test.',
@@ -637,7 +638,7 @@ router.post('/attempts/:attemptId/submit-module', requireAuth, examActionLimiter
       .where(eq(exams.id, attempt.examId))
       .limit(1);
     if (examMeta?.isPremium) {
-      const premium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified);
+      const premium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
       if (!premium) {
         return res.status(402).json({
           error: 'Your SatlyPrep Premium subscription is no longer active. Please renew to continue this Premium practice test.',
@@ -727,6 +728,12 @@ router.post('/attempts/:attemptId/submit-module', requireAuth, examActionLimiter
           timeSpentMs: ans.timeSpentMs,
         });
       }
+    }
+
+    if (savedAnswers.some((a) => Boolean(a.selectedChoice))) {
+      await evaluateReferralQualificationForUser(userId).catch((err) => {
+        console.error('Error evaluating referral qualification after exam module:', err);
+      });
     }
 
     const modulePct =
@@ -994,7 +1001,7 @@ router.post('/attempts/:attemptId/submit-module', requireAuth, examActionLimiter
 router.get('/attempts/:attemptId/results', requireAuth, examActionLimiter, async (req: AuthRequest, res) => {
   try {
     const userId = req.dbUser!.id;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const attemptId = parsePositiveIntId(req.params.attemptId);
     if (!attemptId) {
       return res.status(400).json({ error: 'Invalid exam attempt ID.' });
@@ -1021,7 +1028,7 @@ router.get('/attempts/:attemptId/results', requireAuth, examActionLimiter, async
       });
     }
 
-    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified);
+    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
 
     const [exam] = await db
       .select()

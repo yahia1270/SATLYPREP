@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
+import { PENDING_PROMO_STORAGE_KEY } from '../components/NewsPopupModal.tsx';
 import { normalizeDiscountCode } from '../lib/discountCodes.ts';
 import {
   getApprovedExamDatePlans,
@@ -88,6 +89,77 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
       resolveSubscriptionPlan('1m', new Date(), monthlyPriceEgp, 'one_time')!,
     [selectedKey, monthlyPriceEgp]
   );
+
+  // Auto-fill and validate any promo code forwarded from a News / Promo pop-up CTA
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let pendingCode = '';
+    try {
+      pendingCode = normalizeDiscountCode(
+        window.localStorage.getItem(PENDING_PROMO_STORAGE_KEY) || ''
+      );
+      if (pendingCode) {
+        window.localStorage.removeItem(PENDING_PROMO_STORAGE_KEY);
+      }
+    } catch {
+      pendingCode = '';
+    }
+    if (!pendingCode) return;
+
+    setDiscountInput(pendingCode);
+    setDiscountError(null);
+    if (!profile) {
+      setNotice(`Promo code ${pendingCode} pre-filled below. Sign in and click Apply to claim it.`);
+      return;
+    }
+
+    let cancelled = false;
+    setDiscountValidating(true);
+    (async () => {
+      try {
+        const res = await apiFetch<{
+          discount: {
+            code: string;
+            description: string;
+            discountType: 'percent' | 'fixed';
+            discountValue: number;
+          };
+          pricing: {
+            originalPriceEgp: number;
+            discountAmountEgp: number;
+            finalPriceEgp: number;
+          };
+        }>('/api/account/billing/validate-discount', {
+          method: 'POST',
+          body: JSON.stringify({ code: pendingCode, planKey: selectedPlan.key }),
+        });
+        if (!cancelled) {
+          setDiscountInput(res.discount.code);
+          setAppliedDiscount({
+            code: res.discount.code,
+            description: res.discount.description,
+            discountType: res.discount.discountType,
+            discountValue: res.discount.discountValue,
+            originalPriceEgp: res.pricing.originalPriceEgp,
+            discountAmountEgp: res.pricing.discountAmountEgp,
+            finalPriceEgp: res.pricing.finalPriceEgp,
+          });
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setDiscountError(err instanceof Error ? err.message : 'Invalid discount code.');
+        }
+      } finally {
+        if (!cancelled) {
+          setDiscountValidating(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [apiFetch, profile, selectedPlan.key]);
 
   // Auto-revalidate active promo code when user switches One-Time plans
   const activePromoCode = appliedDiscount?.code ?? null;

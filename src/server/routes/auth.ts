@@ -1,14 +1,21 @@
+import bcrypt from 'bcryptjs';
 import { Router } from 'express';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import QRCode from 'qrcode';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
-import { userSessions, users } from '../../db/schema.ts';
+import {
+  adminGateSettings,
+  userSessions,
+  users,
+} from '../../db/schema.ts';
+import { ensureSeeded } from '../../db/seed.ts';
 import { BannedAccountError, getOrCreateUser, getUserWithSubscription } from '../../db/users.ts';
 import { adminAuth } from '../../lib/firebase-admin.ts';
 import { validateStrongPassword } from '../../lib/passwordPolicy.ts';
 import {
   AuthRequest,
+  requireAdmin,
   requireAuth,
   requireAuthAllowUnverified,
 } from '../../middleware/auth.ts';
@@ -18,7 +25,7 @@ import {
   createRateLimiter,
   getClientIp,
 } from '../middleware/rateLimit.ts';
-import { logAuditedAlert } from '../helpers/securityAudit.ts';
+import { logAuditedAlert, logSecurityEvent } from '../helpers/securityAudit.ts';
 import {
   SATLY_SESSION_COOKIE,
   clearSessionCookie,
@@ -93,6 +100,17 @@ const twoFactorVerifyLimiter = createRateLimiter({
     return `${getClientIp(req)}:${authReq.dbUser?.id ?? 'anon'}`;
   },
   message: 'Too many two-factor verification attempts. Please wait 15 minutes and try again.',
+});
+
+const adminGateVerifyLimiter = createRateLimiter({
+  bucket: 'auth-admin-gate-verify',
+  maxAttempts: 6,
+  windowMs: 15 * 60 * 1000,
+  keyFn: (req) => {
+    const authReq = req as AuthRequest;
+    return `${getClientIp(req)}:${authReq.dbUser?.id ?? 'anon'}`;
+  },
+  message: 'Too many administrator access code attempts. Please wait 15 minutes and try again.',
 });
 
 // 1. Password strength policy pre-validation (OWASP checks)
@@ -361,45 +379,66 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
       }
     }
 
-    // Check if an existing active session cookie already has 2FA verified for this user
+    // Check if an existing active header token or session cookie already exists for this user
     const cookies = parseCookies(req.headers.cookie);
-    const existingRaw = cookies[SATLY_SESSION_COOKIE];
-    let session = existingRaw ? await findActiveDbSessionByRawToken(existingRaw) : null;
-    if (
-      session &&
-      (session.userId !== dbUser.id ||
-        (dbUser.sessionInvalidatedBefore &&
-          new Date(session.createdAt).getTime() <
-            new Date(dbUser.sessionInvalidatedBefore).getTime()))
-    ) {
-      session = null;
+    const headerSessionToken = String(
+      req.headers['x-satly-session-token'] || req.headers['x-session-token'] || ''
+    ).trim();
+    const cookieSessionToken = String(cookies[SATLY_SESSION_COOKIE] || '').trim();
+    const tokenCandidates = Array.from(new Set([headerSessionToken, cookieSessionToken].filter(Boolean)));
+    let matchedRawToken: string | undefined;
+    let session: Awaited<ReturnType<typeof findActiveDbSessionByRawToken>> = null;
+    for (const candidate of tokenCandidates) {
+      const candidateSession = await findActiveDbSessionByRawToken(candidate);
+      if (
+        candidateSession &&
+        candidateSession.userId === dbUser.id &&
+        !(
+          dbUser.sessionInvalidatedBefore &&
+          new Date(candidateSession.createdAt).getTime() <
+            new Date(dbUser.sessionInvalidatedBefore).getTime()
+        )
+      ) {
+        session = candidateSession;
+        matchedRawToken = candidate;
+        break;
+      }
     }
 
     const forceNew = Boolean(req.body?.forceNew);
+    let sessionToken: string | undefined = session && !forceNew ? matchedRawToken : undefined;
     if (!session || forceNew) {
       const created = await createDbSession({
         userId: dbUser.id,
         userAgent: String(req.headers['user-agent'] || ''),
         ipAddress: getClientIp(req),
         twoFactorVerified: !dbUser.twoFactorEnabled,
+        adminGateVerified: false,
       });
       session = created.session;
+      sessionToken = created.rawToken;
       setSessionCookie(res, req, created.rawToken);
     }
 
     const twoFactorVerified = dbUser.twoFactorEnabled ? session.twoFactorVerified : true;
     const requiresTwoFactor =
       dbUser.role === 'admin' && dbUser.twoFactorEnabled && !twoFactorVerified;
+    const adminGateVerified =
+      dbUser.role === 'admin' ? Boolean(session.adminGateVerified) : true;
+    const requiresAdminGate = dbUser.role === 'admin' && !adminGateVerified;
 
     res.json({
       user: sanitizeAccountUser(dbUser),
       sessionId: session.id,
+      sessionToken,
       emailVerified: dbUser.emailVerified,
       security: {
         emailVerified: dbUser.emailVerified,
         twoFactorEnabled: dbUser.twoFactorEnabled,
         twoFactorVerified,
         requiresTwoFactor,
+        adminGateVerified,
+        requiresAdminGate,
       },
     });
   } catch (error) {
@@ -419,8 +458,12 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
 router.post('/logout', async (req, res) => {
   try {
     const cookies = parseCookies(req.headers.cookie);
-    const raw = cookies[SATLY_SESSION_COOKIE];
-    if (raw) {
+    const headerSessionToken = String(
+      req.headers['x-satly-session-token'] || req.headers['x-session-token'] || ''
+    ).trim();
+    const cookieSessionToken = String(cookies[SATLY_SESSION_COOKIE] || '').trim();
+    const candidates = Array.from(new Set([headerSessionToken, cookieSessionToken].filter(Boolean)));
+    for (const raw of candidates) {
       const session = await findActiveDbSessionByRawToken(raw);
       if (session) {
         await revokeSingleSession(session.id, session.userId);
@@ -830,6 +873,232 @@ router.post(
     } catch (error) {
       console.error('Error in POST /api/auth/2fa/backup-codes/regenerate:', error);
       res.status(500).json({ error: 'Failed to regenerate backup codes.' });
+    }
+  }
+);
+
+// 11. Administrator Session Access Gate & SMS-verified Code Rotation
+router.post(
+  '/admin-gate/verify',
+  requireAuth,
+  adminGateVerifyLimiter,
+  async (req: AuthRequest, res) => {
+    try {
+      await ensureSeeded();
+      const user = req.dbUser!;
+      if (user.role !== 'admin') {
+        return res.status(403).json({ error: 'Administrator privileges required.' });
+      }
+      if (user.twoFactorEnabled && (!req.dbSession || !req.twoFactorVerified)) {
+        return res.status(403).json({
+          error: 'Verify two-factor authentication before entering the administrator access code.',
+          code: 'TWO_FACTOR_REQUIRED',
+        });
+      }
+
+      const schema = z.object({ code: z.string().trim().min(4).max(32) });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Enter the administrator access code.' });
+      }
+
+      const [gateRow] = await db.select().from(adminGateSettings).limit(1);
+      if (!gateRow) {
+        return res.status(500).json({ error: 'Administrator access configuration unavailable.' });
+      }
+
+      const matched = await bcrypt.compare(parsed.data.code, gateRow.codeHash);
+      if (!matched) {
+        void logSecurityEvent({
+          eventType: 'ADMIN_GATE_FAILED',
+          severity: 'warning',
+          req,
+          endpoint: 'POST /api/auth/admin-gate/verify',
+        });
+        return res.status(400).json({ error: 'Invalid administrator access code.' });
+      }
+
+      clearRateLimit('auth-admin-gate-verify', `${getClientIp(req)}:${user.id}`);
+      const now = new Date();
+
+      // Ensure every active session for this administrator is marked verified
+      await db
+        .update(userSessions)
+        .set({ adminGateVerified: true, adminGateVerifiedAt: now, lastSeenAt: now })
+        .where(and(eq(userSessions.userId, user.id), isNull(userSessions.revokedAt)));
+
+      let sessionToken: string | undefined;
+      let activeSession = req.dbSession;
+      const cookies = parseCookies(req.headers.cookie);
+      const headerSessionToken = String(
+        req.headers['x-satly-session-token'] || req.headers['x-session-token'] || ''
+      ).trim();
+      const cookieSessionToken = String(cookies[SATLY_SESSION_COOKIE] || '').trim();
+      const tokenCandidates = Array.from(
+        new Set([headerSessionToken, cookieSessionToken].filter(Boolean))
+      );
+
+      let incomingRawToken: string | undefined;
+      let verifiedRawSession: Awaited<ReturnType<typeof findActiveDbSessionByRawToken>> = null;
+      for (const candidate of tokenCandidates) {
+        const candidateSession = await findActiveDbSessionByRawToken(candidate);
+        if (candidateSession && candidateSession.userId === user.id) {
+          verifiedRawSession = candidateSession;
+          incomingRawToken = candidate;
+          break;
+        }
+      }
+
+      if (!activeSession || !verifiedRawSession || !incomingRawToken) {
+        const created = await createDbSession({
+          userId: user.id,
+          userAgent: String(req.headers['user-agent'] || ''),
+          ipAddress: getClientIp(req),
+          twoFactorVerified: !user.twoFactorEnabled,
+          adminGateVerified: true,
+        });
+        activeSession = created.session;
+        sessionToken = created.rawToken;
+        setSessionCookie(res, req, created.rawToken);
+      } else {
+        sessionToken = incomingRawToken;
+      }
+
+      void logSecurityEvent({
+        eventType: 'ADMIN_GATE_UNLOCKED',
+        severity: 'info',
+        req,
+        endpoint: 'POST /api/auth/admin-gate/verify',
+      });
+
+      res.json({
+        verified: true,
+        sessionToken,
+        security: {
+          emailVerified: Boolean(user.emailVerified),
+          twoFactorEnabled: user.twoFactorEnabled,
+          twoFactorVerified: user.twoFactorEnabled ? Boolean(activeSession?.twoFactorVerified) : true,
+          requiresTwoFactor: false,
+          adminGateVerified: true,
+          requiresAdminGate: false,
+          backupCodesRemaining: Array.isArray(user.twoFactorBackupHashesJson)
+            ? user.twoFactorBackupHashesJson.length
+            : 0,
+        },
+      });
+    } catch (error) {
+      console.error('Error in POST /api/auth/admin-gate/verify:', error);
+      res.status(500).json({ error: 'Failed to verify administrator access code.' });
+    }
+  }
+);
+
+router.post('/admin-gate/lock', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = req.dbUser!;
+    if (user.role !== 'admin') {
+      return res.status(403).json({ error: 'Administrator privileges required.' });
+    }
+    await db
+      .update(userSessions)
+      .set({ adminGateVerified: false, adminGateVerifiedAt: null })
+      .where(and(eq(userSessions.userId, user.id), isNull(userSessions.revokedAt)));
+    res.json({ locked: true });
+  } catch (error) {
+    console.error('Error in POST /api/auth/admin-gate/lock:', error);
+    res.status(500).json({ error: 'Failed to lock administrator session.' });
+  }
+});
+
+router.get('/admin-gate/status', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const [gateRow] = await db.select().from(adminGateSettings).limit(1);
+    res.json({
+      updatedAt: gateRow?.updatedAt?.toISOString() ?? null,
+      updatedByEmail: gateRow?.updatedByEmail ?? null,
+    });
+  } catch (error) {
+    console.error('Error in GET /api/auth/admin-gate/status:', error);
+    res.status(500).json({ error: 'Failed to load administrator gate status.' });
+  }
+});
+
+router.post(
+  '/admin-gate/change-code',
+  requireAuth,
+  requireAdmin,
+  adminGateVerifyLimiter,
+  async (req: AuthRequest, res) => {
+    try {
+      await ensureSeeded();
+      const user = req.dbUser!;
+      const schema = z.object({
+        currentCode: z.string().trim().min(4).max(32),
+        newCode: z
+          .string()
+          .trim()
+          .regex(/^\d{6}$/, 'New administrator access code must be exactly 6 digits.'),
+      });
+
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid code change payload.',
+        });
+      }
+
+      const { currentCode, newCode } = parsed.data;
+
+      const [gateRow] = await db.select().from(adminGateSettings).limit(1);
+      if (!gateRow) {
+        return res.status(500).json({ error: 'Administrator access configuration unavailable.' });
+      }
+
+      const currentMatches = await bcrypt.compare(currentCode, gateRow.codeHash);
+      if (!currentMatches) {
+        return res.status(400).json({ error: 'Current administrator access code is incorrect.' });
+      }
+
+      if (currentCode === newCode) {
+        return res.status(400).json({ error: 'New code must differ from the current code.' });
+      }
+
+      const now = new Date();
+      const newHash = await bcrypt.hash(newCode, 10);
+
+      await db.transaction(async (tx) => {
+        await tx
+          .update(adminGateSettings)
+          .set({
+            codeHash: newHash,
+            updatedByUserId: user.id,
+            updatedByEmail: user.email,
+            updatedAt: now,
+          })
+          .where(eq(adminGateSettings.id, gateRow.id));
+
+        // Require all other admin sessions to re-verify using the new access code
+        await tx
+          .update(userSessions)
+          .set({ adminGateVerified: false, adminGateVerifiedAt: null })
+          .where(ne(userSessions.userId, user.id));
+      });
+
+      await logSecurityEvent({
+        eventType: 'ADMIN_GATE_CODE_CHANGED',
+        severity: 'alert',
+        req,
+        endpoint: 'POST /api/auth/admin-gate/change-code',
+      });
+
+      res.json({
+        changed: true,
+        updatedAt: now.toISOString(),
+      });
+    } catch (error) {
+      console.error('Error in POST /api/auth/admin-gate/change-code:', error);
+      res.status(500).json({ error: 'Failed to update administrator access code.' });
     }
   }
 );

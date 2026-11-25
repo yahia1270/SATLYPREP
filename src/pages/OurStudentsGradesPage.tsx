@@ -32,7 +32,9 @@ function extractNumericTotal(item: StudentGradeItem): number | null {
 export function OurStudentsGradesPage() {
   const { profile, securityStatus } = useAuth();
   const isVerifiedAdmin = Boolean(
-    profile?.role === 'admin' && !securityStatus.requiresTwoFactor
+    profile?.role === 'admin' &&
+      !securityStatus.requiresTwoFactor &&
+      !securityStatus.requiresAdminGate
   );
 
   const [grades, setGrades] = useState<StudentGradeItem[]>([]);

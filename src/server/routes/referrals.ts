@@ -3,16 +3,23 @@ import { Router } from 'express';
 import { and, desc, eq, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
-import { referralCodes, referrals, subscriptions, users } from '../../db/schema.ts';
+import { referralCodes, referrals, users } from '../../db/schema.ts';
 import {
   REFERRAL_NEW_USER_WINDOW_MS,
-  REFERRAL_REWARD_DAYS,
   isValidReferralCodeFormat,
   maskReferredEmail,
   normalizeReferralCode,
 } from '../../lib/referrals.ts';
 import { AuthRequest, requireAuth } from '../../middleware/auth.ts';
 import { getEffectiveSubscription } from '../helpers/analytics.ts';
+import {
+  creditReferrerSubscription,
+  evaluateAllPendingReferralsForReferrer,
+  evaluateReferralQualificationForUser,
+  getReferralPolicy,
+  getSolvedQuestionCountForUser,
+  getSolvedQuestionCountMapForUsers,
+} from '../helpers/referralRewards.ts';
 
 const router = Router();
 
@@ -84,17 +91,21 @@ router.get('/validate/:code', async (req, res) => {
       return res.status(404).json({ valid: false, error: 'Invalid invite code format.' });
     }
 
-    const [row] = await db
-      .select({
-        code: referralCodes.code,
-        isActive: referralCodes.isActive,
-        referrerDisplayName: users.displayName,
-        isBanned: users.isBanned,
-      })
-      .from(referralCodes)
-      .innerJoin(users, eq(referralCodes.userId, users.id))
-      .where(eq(referralCodes.code, cleanCode))
-      .limit(1);
+    const [row, policy] = await Promise.all([
+      db
+        .select({
+          code: referralCodes.code,
+          isActive: referralCodes.isActive,
+          referrerDisplayName: users.displayName,
+          isBanned: users.isBanned,
+        })
+        .from(referralCodes)
+        .innerJoin(users, eq(referralCodes.userId, users.id))
+        .where(eq(referralCodes.code, cleanCode))
+        .limit(1)
+        .then((rows) => rows[0]),
+      getReferralPolicy(),
+    ]);
 
     if (!row || !row.isActive || row.isBanned) {
       return res.status(404).json({ valid: false, error: 'Invite link is inactive or not found.' });
@@ -104,7 +115,8 @@ router.get('/validate/:code', async (req, res) => {
       valid: true,
       code: row.code,
       referrerDisplayName: row.referrerDisplayName,
-      rewardDaysPerSignup: REFERRAL_REWARD_DAYS,
+      rewardDaysPerSignup: policy.rewardDays,
+      requiredQuestions: policy.requiredQuestions,
     });
   } catch (error) {
     console.error('Error in GET /api/account/referrals/validate/:code:', error);
@@ -118,27 +130,41 @@ router.get('/', requireAuth, async (req: AuthRequest, res) => {
     const currentUser = req.dbUser!;
     const normEmail = currentUser.email.trim().toLowerCase();
 
-    const [[activeCodeRow], referralRows, [myReferralRecord], effectiveSub] = await Promise.all([
-      db
-        .select({ code: referralCodes.code, createdAt: referralCodes.createdAt })
-        .from(referralCodes)
-        .where(and(eq(referralCodes.userId, currentUser.id), eq(referralCodes.isActive, true)))
-        .orderBy(desc(referralCodes.id))
-        .limit(1),
-      db
-        .select()
-        .from(referrals)
-        .where(eq(referrals.referrerUserId, currentUser.id))
-        .orderBy(desc(referrals.createdAt), desc(referrals.id)),
-      db
-        .select()
-        .from(referrals)
-        .where(
-          or(eq(referrals.referredUserId, currentUser.id), eq(referrals.referredEmail, normEmail))
-        )
-        .limit(1),
-      getEffectiveSubscription(currentUser.id),
+    // Ensure any pending referrals that now meet current qualification are credited before reading
+    await Promise.all([
+      evaluateReferralQualificationForUser(currentUser.id).catch(() => {}),
+      evaluateAllPendingReferralsForReferrer(currentUser.id).catch(() => {}),
     ]);
+
+    const [policy, [activeCodeRow], referralRows, [myReferralRecord], effectiveSub, mySolvedCount] =
+      await Promise.all([
+        getReferralPolicy(),
+        db
+          .select({ code: referralCodes.code, createdAt: referralCodes.createdAt })
+          .from(referralCodes)
+          .where(and(eq(referralCodes.userId, currentUser.id), eq(referralCodes.isActive, true)))
+          .orderBy(desc(referralCodes.id))
+          .limit(1),
+        db
+          .select()
+          .from(referrals)
+          .where(eq(referrals.referrerUserId, currentUser.id))
+          .orderBy(desc(referrals.createdAt), desc(referrals.id)),
+        db
+          .select()
+          .from(referrals)
+          .where(
+            or(eq(referrals.referredUserId, currentUser.id), eq(referrals.referredEmail, normEmail))
+          )
+          .limit(1),
+        getEffectiveSubscription(currentUser.id),
+        getSolvedQuestionCountForUser(currentUser.id),
+      ]);
+
+    const referredUserIds = referralRows
+      .map((r) => r.referredUserId)
+      .filter((id): id is number => typeof id === 'number' && id > 0);
+    const solvedMap = await getSolvedQuestionCountMapForUsers(referredUserIds);
 
     const accountAgeMs = Date.now() - new Date(currentUser.createdAt).getTime();
     const canClaimReferral = !myReferralRecord && accountAgeMs <= REFERRAL_NEW_USER_WINDOW_MS;
@@ -147,31 +173,54 @@ router.get('/', requireAuth, async (req: AuthRequest, res) => {
       (sum, row) => sum + (Number(row.rewardDaysGranted) || 0),
       0
     );
+    const qualifiedSignups = referralRows.filter((r) => r.status === 'credited').length;
+    const pendingSignups = referralRows.filter((r) => r.status === 'pending').length;
 
     res.json({
       activeCode: activeCodeRow?.code || null,
       codeCreatedAt: activeCodeRow?.createdAt ? activeCodeRow.createdAt.toISOString() : null,
-      rewardDaysPerSignup: REFERRAL_REWARD_DAYS,
+      rewardDaysPerSignup: policy.rewardDays,
+      requiredQuestions: policy.requiredQuestions,
       totalSignups: referralRows.length,
+      qualifiedSignups,
+      pendingSignups,
       totalDaysEarned,
       alreadyReferred: Boolean(myReferralRecord),
       canClaimReferral,
       referredBy: myReferralRecord
         ? {
             codeUsed: myReferralRecord.referralCodeUsed,
+            status: myReferralRecord.status,
+            rewardDaysGranted: myReferralRecord.rewardDaysGranted,
+            questionsSolved: mySolvedCount,
+            requiredQuestions:
+              myReferralRecord.status === 'credited'
+                ? myReferralRecord.requiredQuestionsSnapshot
+                : policy.requiredQuestions,
             joinedAt: myReferralRecord.createdAt.toISOString(),
+            creditedAt: myReferralRecord.creditedAt
+              ? myReferralRecord.creditedAt.toISOString()
+              : null,
           }
         : null,
       subscription: effectiveSub,
-      signups: referralRows.map((r) => ({
-        id: r.id,
-        displayName: r.referredDisplayName,
-        maskedEmail: maskReferredEmail(r.referredEmail),
-        codeUsed: r.referralCodeUsed,
-        rewardDaysGranted: r.rewardDaysGranted,
-        status: r.status,
-        createdAt: r.createdAt.toISOString(),
-      })),
+      signups: referralRows.map((r) => {
+        const solved = r.referredUserId ? solvedMap.get(r.referredUserId) ?? 0 : 0;
+        const required =
+          r.status === 'credited' ? r.requiredQuestionsSnapshot : policy.requiredQuestions;
+        return {
+          id: r.id,
+          displayName: r.referredDisplayName,
+          maskedEmail: maskReferredEmail(r.referredEmail),
+          codeUsed: r.referralCodeUsed,
+          rewardDaysGranted: r.rewardDaysGranted,
+          questionsSolved: solved,
+          requiredQuestions: required,
+          status: r.status,
+          creditedAt: r.creditedAt ? r.creditedAt.toISOString() : null,
+          createdAt: r.createdAt.toISOString(),
+        };
+      }),
     });
   } catch (error) {
     console.error('Error in GET /api/account/referrals:', error);
@@ -190,14 +239,15 @@ router.post('/generate', requireAuth, async (req: AuthRequest, res) => {
       return res.status(400).json({ error: 'Invalid generate request.' });
     }
 
-    const activeCode = await generateUniqueInviteCodeForUser(
-      req.dbUser!.id,
-      parsed.data.regenerate
-    );
+    const [activeCode, policy] = await Promise.all([
+      generateUniqueInviteCodeForUser(req.dbUser!.id, parsed.data.regenerate),
+      getReferralPolicy(),
+    ]);
 
     res.json({
       activeCode,
-      rewardDaysPerSignup: REFERRAL_REWARD_DAYS,
+      rewardDaysPerSignup: policy.rewardDays,
+      requiredQuestions: policy.requiredQuestions,
     });
   } catch (error) {
     console.error('Error in POST /api/account/referrals/generate:', error);
@@ -205,7 +255,7 @@ router.post('/generate', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
-// Claim a referral code as a newly signed-up user, crediting extra Premium days to the referrer
+// Claim a referral code as a newly signed-up user (credits immediately if threshold met, else pending until solved)
 router.post('/claim', requireAuth, async (req: AuthRequest, res) => {
   try {
     const schema = z.object({
@@ -279,80 +329,35 @@ router.post('/claim', requireAuth, async (req: AuthRequest, res) => {
         return { status: 409 as const, error: 'This account has already claimed a referral invite.' };
       }
 
+      const policy = await getReferralPolicy(tx);
+      const solvedCount = await getSolvedQuestionCountForUser(currentUser.id, tx);
+      const alreadyQualified = solvedCount >= policy.requiredQuestions;
+      const now = new Date();
+
       await tx.insert(referrals).values({
         referrerUserId: referrer.id,
         referredUserId: currentUser.id,
         referredEmail: normEmail,
         referredDisplayName: currentUser.displayName,
         referralCodeUsed: cleanCode,
-        rewardDaysGranted: REFERRAL_REWARD_DAYS,
-        status: 'credited',
+        rewardDaysGranted: alreadyQualified ? policy.rewardDays : 0,
+        requiredQuestionsSnapshot: policy.requiredQuestions,
+        status: alreadyQualified ? 'credited' : 'pending',
+        creditedAt: alreadyQualified ? now : null,
       });
 
-      const [referrerSub] = await tx
-        .select()
-        .from(subscriptions)
-        .where(eq(subscriptions.userId, referrer.id))
-        .limit(1);
-
-      const now = new Date();
-      const isLifetimeUnlimited =
-        referrerSub &&
-        referrerSub.plan === 'premium' &&
-        referrerSub.status === 'active' &&
-        referrerSub.currentPeriodEnd === null;
-
-      if (!isLifetimeUnlimited) {
-        const rewardMs = REFERRAL_REWARD_DAYS * 24 * 60 * 60 * 1000;
-        const hasActiveTimedPeriod =
-          referrerSub &&
-          referrerSub.plan === 'premium' &&
-          (referrerSub.status === 'active' || referrerSub.status === 'trialing') &&
-          referrerSub.currentPeriodEnd &&
-          new Date(referrerSub.currentPeriodEnd).getTime() > now.getTime();
-
-        const baseDate = hasActiveTimedPeriod
-          ? new Date(referrerSub.currentPeriodEnd!)
-          : now;
-        const newPeriodEnd = new Date(baseDate.getTime() + rewardMs);
-
-        const nextProvider =
-          referrerSub?.provider &&
-          referrerSub.provider !== 'free' &&
-          referrerSub.provider !== 'trial'
-            ? referrerSub.provider
-            : 'referral';
-
-        await tx
-          .insert(subscriptions)
-          .values({
-            userId: referrer.id,
-            plan: 'premium',
-            status: 'active',
-            provider: nextProvider,
-            currentPeriodStart: referrerSub?.currentPeriodStart ?? now,
-            currentPeriodEnd: newPeriodEnd,
-            cancelAtPeriodEnd: false,
-            updatedAt: now,
-          })
-          .onConflictDoUpdate({
-            target: subscriptions.userId,
-            set: {
-              plan: 'premium',
-              status: 'active',
-              provider: nextProvider,
-              currentPeriodStart: referrerSub?.currentPeriodStart ?? now,
-              currentPeriodEnd: newPeriodEnd,
-              cancelAtPeriodEnd: false,
-              updatedAt: now,
-            },
-          });
+      if (alreadyQualified) {
+        await creditReferrerSubscription(tx, referrer.id, policy.rewardDays);
       }
 
       return {
         status: 200 as const,
         claimed: true,
-        rewardDaysGranted: REFERRAL_REWARD_DAYS,
+        referralStatus: alreadyQualified ? ('credited' as const) : ('pending' as const),
+        rewardDaysGranted: alreadyQualified ? policy.rewardDays : 0,
+        rewardDaysPerSignup: policy.rewardDays,
+        requiredQuestions: policy.requiredQuestions,
+        questionsSolved: solvedCount,
         referrerDisplayName: referrer.displayName,
       };
     });
@@ -363,7 +368,11 @@ router.post('/claim', requireAuth, async (req: AuthRequest, res) => {
 
     res.json({
       claimed: result.claimed,
+      status: result.referralStatus,
       rewardDaysGranted: result.rewardDaysGranted,
+      rewardDaysPerSignup: result.rewardDaysPerSignup,
+      requiredQuestions: result.requiredQuestions,
+      questionsSolved: result.questionsSolved,
       referrerDisplayName: result.referrerDisplayName,
     });
   } catch (error: unknown) {

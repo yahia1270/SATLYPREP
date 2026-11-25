@@ -143,7 +143,7 @@ export const studentGradesRouter = Router();
 
 studentGradesRouter.get('/', optionalAuth, async (req: AuthRequest, res) => {
   try {
-    const canViewDrafts = isAdminUser(req.dbUser, req.twoFactorVerified);
+    const canViewDrafts = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const includeUnpublished =
       canViewDrafts && String(req.query.includeUnpublished || '').toLowerCase() === 'true';
 
@@ -198,7 +198,7 @@ studentGradesRouter.get('/:id/image', optionalAuth, async (req: AuthRequest, res
       return res.status(404).json({ error: 'Student grade image not found.' });
     }
 
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     if (!row.isPublished && !isAdmin) {
       return res.status(404).json({ error: 'Student grade image not found.' });
     }

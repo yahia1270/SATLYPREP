@@ -209,7 +209,10 @@ router.post('/:id/reconcile', requireAuth, statusLimiter, async (req: AuthReques
       return res.status(404).json({ error: 'Payment not found.' });
     }
 
-    if (payment.userId !== userId && !isAdminUser(req.dbUser!, req.twoFactorVerified)) {
+    if (
+      payment.userId !== userId &&
+      !isAdminUser(req.dbUser!, req.twoFactorVerified, req.adminGateVerified)
+    ) {
       return res.status(403).json({ error: 'Access denied.' });
     }
 

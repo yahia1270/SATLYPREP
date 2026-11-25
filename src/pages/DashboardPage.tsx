@@ -5,11 +5,16 @@ import {
   Bookmark,
   BookOpen,
   Calendar,
+  Check,
   Clock,
+  Copy,
   Crown,
   FileCheck2,
   Flame,
   LogIn,
+  Megaphone,
+  Sparkles,
+  Tag,
   Target,
   TrendingUp,
   Zap,
@@ -17,6 +22,8 @@ import {
 import { useAuth } from '../context/AuthContext.tsx';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 import { DailyQuestionsSection } from '../components/DailyQuestions.tsx';
+import { PENDING_PROMO_STORAGE_KEY } from '../components/NewsPopupModal.tsx';
+import type { NewsAnnouncementDTO } from '../lib/newsTypes.ts';
 import { formatExamDateDisplay } from '../lib/satDates.ts';
 
 interface DashboardAnalytics {
@@ -77,6 +84,27 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
   const [dashboardData, setDashboardData] = useState<DashboardAnalytics | null>(null);
   const [publicOverview, setPublicOverview] = useState<PublicOverview | null>(null);
   const [loading, setLoading] = useState(true);
+  const [newsItems, setNewsItems] = useState<NewsAnnouncementDTO[]>([]);
+  const [copiedNewsId, setCopiedNewsId] = useState<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadNews = () => {
+      apiFetch<{ items: NewsAnnouncementDTO[] }>('/api/account/news')
+        .then((res) => {
+          if (active) setNewsItems(res.items || []);
+        })
+        .catch(() => {
+          if (active) setNewsItems([]);
+        });
+    };
+    loadNews();
+    window.addEventListener('satly:news-updated', loadNews);
+    return () => {
+      active = false;
+      window.removeEventListener('satly:news-updated', loadNews);
+    };
+  }, [apiFetch, profile]);
 
   useEffect(() => {
     let active = true;
@@ -193,6 +221,106 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
           )}
         </div>
       </section>
+
+      {newsItems.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <Megaphone className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              <span>Announcements &amp; Offers</span>
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {newsItems.slice(0, 4).map((item) => {
+              const isPromo = item.category === 'promo';
+              return (
+                <div
+                  key={item.id}
+                  className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between gap-3 ${
+                    isPromo
+                      ? 'border-amber-200 dark:border-amber-900/70 bg-amber-50/50 dark:bg-amber-950/20'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                  }`}
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                          isPromo
+                            ? 'bg-amber-500 text-white'
+                            : item.category === 'alert'
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-blue-600 text-white'
+                        }`}
+                      >
+                        {isPromo && <Sparkles className="h-3 w-3" />}
+                        <span>{item.badgeLabel}</span>
+                      </span>
+                      {item.promoCode && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(item.promoCode || '').catch(() => {});
+                            setCopiedNewsId(item.id);
+                            window.setTimeout(() => setCopiedNewsId(null), 1800);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-900 text-[11px] font-mono font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-50"
+                        >
+                          <Tag className="h-3 w-3" />
+                          <span>{item.promoCode}</span>
+                          {copiedNewsId === item.id ? (
+                            <Check className="h-3 w-3 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3 w-3 opacity-70" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                    <h3 className="text-sm font-display font-bold text-slate-900 dark:text-white">
+                      {item.title}
+                    </h3>
+                    {item.body && (
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3">
+                        {item.body}
+                      </p>
+                    )}
+                  </div>
+
+                  {item.ctaRoute !== 'none' && (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            item.promoCode &&
+                            (item.ctaRoute === 'subscribe' || item.ctaRoute === 'settings')
+                          ) {
+                            try {
+                              window.localStorage.setItem(
+                                PENDING_PROMO_STORAGE_KEY,
+                                item.promoCode
+                              );
+                            } catch {
+                              // Ignore storage errors
+                            }
+                          }
+                          if (item.ctaRoute !== 'none') {
+                            onNavigate(item.ctaRoute);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                      >
+                        <span>{item.ctaLabel || 'View Details'}</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {profile && inGracePeriod && subscription?.gracePeriodEndsAt && (
         <section className="rounded-2xl border border-amber-200 dark:border-amber-900/70 bg-amber-50 dark:bg-amber-950/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

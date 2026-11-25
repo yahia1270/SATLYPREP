@@ -11,6 +11,10 @@ import {
   Crown,
   Download,
   FileSpreadsheet,
+  Gift,
+  KeyRound,
+  Lock,
+  MessageSquare,
   Pencil,
   Plus,
   RotateCcw,
@@ -32,6 +36,7 @@ import { MathText } from '../components/MathText.tsx';
 import { getUsernameCooldownStatus } from '../lib/usernameValidation.ts';
 import { AdminSurveysTab } from '../components/AdminSurveysTab.tsx';
 import { AdminStudentGradesPanel } from '../components/AdminStudentGradesPanel.tsx';
+import { AdminNewsTab } from '../components/AdminNewsTab.tsx';
 import {
   AdminQuestionEditModal,
   type CurriculumData,
@@ -60,6 +65,7 @@ type AdminTab =
   | 'exams'
   | 'users'
   | 'pricing'
+  | 'news'
   | 'surveys'
   | 'grades';
 
@@ -238,7 +244,14 @@ function getDiscountCodeStatusLabel(dc: AdminDiscountCode): {
 export function AdminDashboardPage({
   onNavigate,
 }: { onNavigate?: (route: NavRoute) => void } = {}) {
-  const { profile, securityStatus, apiFetch, refreshAccount, refreshPricing } = useAuth();
+  const {
+    profile,
+    securityStatus,
+    apiFetch,
+    refreshAccount,
+    refreshPricing,
+    lockAdminSession,
+  } = useAuth();
   const [tab, setTab] = useState<AdminTab>('overview');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -290,11 +303,24 @@ export function AdminDashboardPage({
     description: string;
   } | null>(null);
   const [selectedQIds, setSelectedQIds] = useState<number[]>([]);
+  const [selectedAllMatching, setSelectedAllMatching] = useState(false);
+  const [selectingAllMatching, setSelectingAllMatching] = useState(false);
   const [lastClickedQId, setLastClickedQId] = useState<number | null>(null);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [exportingQuestionsCsv, setExportingQuestionsCsv] = useState(false);
   const selectAllQRef = useRef<HTMLInputElement | null>(null);
+
+  // Admin session access code state
+  const [gateStatus, setGateStatus] = useState<{
+    updatedAt: string | null;
+    updatedByEmail: string | null;
+  } | null>(null);
+  const [gateCurrentCode, setGateCurrentCode] = useState('');
+  const [gateNewCode, setGateNewCode] = useState('');
+  const [gateStatusMsg, setGateStatusMsg] = useState<string | null>(null);
+  const [gateChanging, setGateChanging] = useState(false);
+  const [lockingSession, setLockingSession] = useState(false);
   const [exams, setExams] = useState<AdminExam[]>([]);
   const [rushCfg, setRushCfg] = useState<{
     enabled: boolean;
@@ -304,11 +330,23 @@ export function AdminDashboardPage({
     freeDailyQuestionLimit: number;
     freeBookmarkLimit: number;
     monthlyPriceEgp?: number;
+    studentIdleTimeoutMinutes?: number;
+    adminIdleTimeoutMinutes?: number;
+    idleWarningSeconds?: number;
+    referralRewardDays?: number;
+    referralRequiredQuestions?: number;
   } | null>(null);
   const [monthlyPriceInput, setMonthlyPriceInput] = useState<string>(
     String(DEFAULT_MONTHLY_PRICE_EGP)
   );
   const [pricingSaving, setPricingSaving] = useState(false);
+  const [studentTimeoutInput, setStudentTimeoutInput] = useState<string>('30');
+  const [adminTimeoutInput, setAdminTimeoutInput] = useState<string>('15');
+  const [warningSecondsInput, setWarningSecondsInput] = useState<string>('60');
+  const [timeoutSaving, setTimeoutSaving] = useState(false);
+  const [referralDaysInput, setReferralDaysInput] = useState<string>('3');
+  const [referralQuestionsInput, setReferralQuestionsInput] = useState<string>('25');
+  const [referralSaving, setReferralSaving] = useState(false);
 
   // Discount Codes state
   const [discountCodesList, setDiscountCodesList] = useState<AdminDiscountCode[]>([]);
@@ -426,7 +464,13 @@ export function AdminDashboardPage({
 
   const loadQuestionsPage = useCallback(
     async (targetPage: number, searchText: string) => {
-      if (profile?.role !== 'admin') return;
+      if (
+        profile?.role !== 'admin' ||
+        securityStatus.requiresTwoFactor ||
+        securityStatus.requiresAdminGate
+      ) {
+        return;
+      }
       try {
         const params = new URLSearchParams({
           page: String(targetPage),
@@ -451,7 +495,12 @@ export function AdminDashboardPage({
         setError(err instanceof Error ? err.message : 'Failed to load questions.');
       }
     },
-    [apiFetch, profile?.role]
+    [
+      apiFetch,
+      profile?.role,
+      securityStatus.requiresAdminGate,
+      securityStatus.requiresTwoFactor,
+    ]
   );
 
   const qPageRef = useRef(qPage);
@@ -460,7 +509,13 @@ export function AdminDashboardPage({
   qSearchRef.current = qSearch;
 
   const loadAllAdmin = useCallback(async () => {
-    if (profile?.role !== 'admin') return;
+    if (
+      profile?.role !== 'admin' ||
+      securityStatus.requiresTwoFactor ||
+      securityStatus.requiresAdminGate
+    ) {
+      return;
+    }
     setError(null);
     try {
       const qParams = new URLSearchParams({
@@ -469,7 +524,7 @@ export function AdminDashboardPage({
       });
       if (qSearchRef.current.trim()) qParams.set('search', qSearchRef.current.trim());
 
-      const [ov, cur, qs, ex, rs, us, rp, dc, sec, pay] = await Promise.all([
+      const [ov, cur, qs, ex, rs, us, rp, dc, sec, pay, ags] = await Promise.all([
         apiFetch<OverviewStats>('/api/admin/overview'),
         apiFetch<CurriculumData>('/api/admin/curriculum'),
         apiFetch<{
@@ -510,6 +565,10 @@ export function AdminDashboardPage({
             createdAt: string;
           }>;
         }>('/api/admin/payments?limit=25').catch(() => ({ payments: [] })),
+        apiFetch<{
+          updatedAt: string | null;
+          updatedByEmail: string | null;
+        }>('/api/auth/admin-gate/status').catch(() => null),
       ]);
       setOverview(ov);
       setCurriculum(cur);
@@ -525,19 +584,33 @@ export function AdminDashboardPage({
       setMonthlyPriceInput(
         String(normalizeMonthlyPriceEgp(rs.settings?.monthlyPriceEgp))
       );
+      setStudentTimeoutInput(String(rs.settings?.studentIdleTimeoutMinutes ?? 30));
+      setAdminTimeoutInput(String(rs.settings?.adminIdleTimeoutMinutes ?? 15));
+      setWarningSecondsInput(String(rs.settings?.idleWarningSeconds ?? 60));
+      setReferralDaysInput(String(rs.settings?.referralRewardDays ?? 3));
+      setReferralQuestionsInput(String(rs.settings?.referralRequiredQuestions ?? 25));
       setUsersList(us.users);
       setBannedList(us.bannedAccounts || []);
       setReports(rp.reports);
       setDiscountCodesList(dc.discountCodes || []);
       setSecurityLogs(sec.logs || []);
       setAdminPayments(pay.payments || []);
+      if (ags) {
+        setGateStatus(ags);
+      }
       if (cur.domains.length > 0 && newTopicDomainId === 0) {
         setNewTopicDomainId(cur.domains[0].id);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load admin console.');
     }
-  }, [apiFetch, newTopicDomainId, profile?.role]);
+  }, [
+    apiFetch,
+    newTopicDomainId,
+    profile?.role,
+    securityStatus.requiresAdminGate,
+    securityStatus.requiresTwoFactor,
+  ]);
 
   useEffect(() => {
     loadAllAdmin();
@@ -570,12 +643,13 @@ export function AdminDashboardPage({
   }, [someFilteredSelected]);
 
   useEffect(() => {
+    if (selectedAllMatching) return;
     const validIds = new Set(questions.map((q) => q.id));
     setSelectedQIds((prev) => {
       const next = prev.filter((id) => validIds.has(id));
       return next.length === prev.length ? prev : next;
     });
-  }, [questions]);
+  }, [questions, selectedAllMatching]);
 
   if (!profile || profile.role !== 'admin') {
     return (
@@ -586,6 +660,20 @@ export function AdminDashboardPage({
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
           Your account does not have admin privileges.
+        </p>
+      </div>
+    );
+  }
+
+  if (securityStatus.requiresTwoFactor || securityStatus.requiresAdminGate) {
+    return (
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center max-w-xl mx-auto mt-8">
+        <Lock className="h-10 w-10 text-amber-500 mx-auto mb-3" />
+        <h1 className="text-xl font-display font-bold text-slate-900 dark:text-white">
+          Administrator Session Locked
+        </h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
+          Complete the administrator security verification prompt to begin your admin session.
         </p>
       </div>
     );
@@ -608,7 +696,6 @@ export function AdminDashboardPage({
         diagramUrl: '',
         correctChoice: 'A',
         explanation: '',
-        sourceInfo: 'SATLY Original',
         isPublished: true,
         isPremium: false,
       },
@@ -713,6 +800,7 @@ export function AdminDashboardPage({
       const removedSet = new Set(res.deletedIds || selectedQIds);
       setQuestions((prev) => prev.filter((q) => !removedSet.has(q.id)));
       setSelectedQIds([]);
+      setSelectedAllMatching(false);
       setConfirmBulkDelete(false);
       setLastClickedQId(null);
       showNotice(
@@ -723,6 +811,132 @@ export function AdminDashboardPage({
       setError(err instanceof Error ? err.message : 'Failed to delete selected questions.');
     } finally {
       setBulkDeleting(false);
+    }
+  };
+
+  const handleLockAdminSession = async () => {
+    setLockingSession(true);
+    setError(null);
+    try {
+      await lockAdminSession();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to lock admin session.');
+    } finally {
+      setLockingSession(false);
+    }
+  };
+
+  const handleChangeAdminGateCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGateChanging(true);
+    setGateStatusMsg(null);
+    setError(null);
+    try {
+      await apiFetch<{
+        changed: boolean;
+        updatedAt: string;
+      }>('/api/auth/admin-gate/change-code', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentCode: gateCurrentCode.trim(),
+          newCode: gateNewCode.trim(),
+        }),
+      });
+      setGateCurrentCode('');
+      setGateNewCode('');
+      setGateStatusMsg(
+        'Access code updated. Other active administrator sessions now require re-verification.'
+      );
+      showNotice('Administrator access code updated.');
+      await loadAllAdmin();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to update administrator access code.'
+      );
+    } finally {
+      setGateChanging(false);
+    }
+  };
+
+  const handleSaveReferralSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const days = Math.round(Number(referralDaysInput));
+    const minQuestions = Math.round(Number(referralQuestionsInput));
+
+    if (!Number.isFinite(days) || days < 1 || days > 90) {
+      setError('Referral reward days must be between 1 and 90.');
+      return;
+    }
+    if (!Number.isFinite(minQuestions) || minQuestions < 0 || minQuestions > 500) {
+      setError('Minimum solved questions must be between 0 and 500.');
+      return;
+    }
+
+    setReferralSaving(true);
+    try {
+      const res = await apiFetch<{ settings: typeof rushCfg }>('/api/admin/rush-settings', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          referralRewardDays: days,
+          referralRequiredQuestions: minQuestions,
+        }),
+      });
+      if (res.settings) {
+        setRushCfg(res.settings);
+        setReferralDaysInput(String(res.settings.referralRewardDays ?? days));
+        setReferralQuestionsInput(String(res.settings.referralRequiredQuestions ?? minQuestions));
+      }
+      showNotice('Referral reward settings updated.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save referral settings.');
+    } finally {
+      setReferralSaving(false);
+    }
+  };
+
+  const handleSaveSessionTimeouts = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const studentMins = Math.round(Number(studentTimeoutInput));
+    const adminMins = Math.round(Number(adminTimeoutInput));
+    const warnSecs = Math.round(Number(warningSecondsInput));
+
+    if (!Number.isFinite(studentMins) || studentMins < 2 || studentMins > 240) {
+      setError('Student inactivity timeout must be between 2 and 240 minutes.');
+      return;
+    }
+    if (!Number.isFinite(adminMins) || adminMins < 2 || adminMins > 240) {
+      setError('Administrator inactivity timeout must be between 2 and 240 minutes.');
+      return;
+    }
+    if (!Number.isFinite(warnSecs) || warnSecs < 15 || warnSecs > 180) {
+      setError('Warning countdown must be between 15 and 180 seconds.');
+      return;
+    }
+
+    setTimeoutSaving(true);
+    try {
+      const res = await apiFetch<{ settings: typeof rushCfg }>('/api/admin/rush-settings', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          studentIdleTimeoutMinutes: studentMins,
+          adminIdleTimeoutMinutes: adminMins,
+          idleWarningSeconds: warnSecs,
+        }),
+      });
+      if (res.settings) {
+        setRushCfg(res.settings);
+        setStudentTimeoutInput(String(res.settings.studentIdleTimeoutMinutes ?? studentMins));
+        setAdminTimeoutInput(String(res.settings.adminIdleTimeoutMinutes ?? adminMins));
+        setWarningSecondsInput(String(res.settings.idleWarningSeconds ?? warnSecs));
+      }
+      await refreshAccount();
+      showNotice('Session timeout settings updated.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save session timeout settings.');
+    } finally {
+      setTimeoutSaving(false);
     }
   };
 
@@ -1510,6 +1724,7 @@ export function AdminDashboardPage({
 
   const toggleQuestionSelection = (id: number, shiftKey = false) => {
     setConfirmBulkDelete(false);
+    setSelectedAllMatching(false);
     if (shiftKey && lastClickedQId !== null) {
       const startIdx = filteredQuestions.findIndex((q) => q.id === lastClickedQId);
       const endIdx = filteredQuestions.findIndex((q) => q.id === id);
@@ -1529,6 +1744,7 @@ export function AdminDashboardPage({
 
   const toggleSelectAllFiltered = () => {
     setConfirmBulkDelete(false);
+    setSelectedAllMatching(false);
     const filteredIds = filteredQuestions.map((q) => q.id);
     if (filteredIds.length === 0) return;
     if (allFilteredSelected) {
@@ -1536,6 +1752,27 @@ export function AdminDashboardPage({
       setSelectedQIds((prev) => prev.filter((id) => !filteredSet.has(id)));
     } else {
       setSelectedQIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+    }
+  };
+
+  const selectAllMatchingQuestions = async () => {
+    setSelectingAllMatching(true);
+    setConfirmBulkDelete(false);
+    setError(null);
+    try {
+      const params = new URLSearchParams();
+      if (qSearch.trim()) params.set('search', qSearch.trim());
+      const query = params.toString();
+      const res = await apiFetch<{ ids: number[]; total: number }>(
+        `/api/admin/questions/ids${query ? `?${query}` : ''}`
+      );
+      setSelectedQIds(res.ids);
+      setSelectedAllMatching(true);
+      showNotice(`Selected all ${res.ids.length} matching questions.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to select all matching questions.');
+    } finally {
+      setSelectingAllMatching(false);
     }
   };
 
@@ -1561,12 +1798,23 @@ export function AdminDashboardPage({
             Admin Dashboard
           </h1>
         </div>
-        {notice && (
-          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-            <CheckCircle2 className="h-4 w-4" />
-            <span>{notice}</span>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          {notice && (
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+              <CheckCircle2 className="h-4 w-4" />
+              <span>{notice}</span>
+            </div>
+          )}
+          <button
+            type="button"
+            disabled={lockingSession}
+            onClick={handleLockAdminSession}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50"
+          >
+            <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+            <span>{lockingSession ? 'Locking...' : 'Lock Admin Session'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Sub-navigation */}
@@ -1580,6 +1828,7 @@ export function AdminDashboardPage({
             { id: 'exams', label: 'Exams & FLASH' },
             { id: 'users', label: `Users & Reports (${reports.filter((r) => r.report.status === 'open').length})` },
             { id: 'pricing', label: `Pricing & Codes (${discountCodesList.length})` },
+            { id: 'news', label: 'News & Promos' },
             { id: 'surveys', label: 'Surveys & PDF Briefs' },
             { id: 'grades', label: 'Student Grades' },
           ] as const
@@ -1663,6 +1912,252 @@ export function AdminDashboardPage({
                 {normalizeMonthlyPriceEgp(rushCfg?.monthlyPriceEgp)} EGP
               </div>
             </button>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div>
+              <h2 className="text-sm font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <KeyRound className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                <span>Admin Session Access Code</span>
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Every administrator session requires this access code before unlocking admin tools. Updating the code locks all other active administrator sessions so they must re-enter the new code.
+              </p>
+            </div>
+
+            {gateStatus?.updatedAt && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Last code update: {new Date(gateStatus.updatedAt).toLocaleString()}
+                {gateStatus.updatedByEmail ? ` by ${gateStatus.updatedByEmail}` : ''}
+              </p>
+            )}
+
+            {gateStatusMsg && (
+              <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>{gateStatusMsg}</span>
+              </div>
+            )}
+
+            <form
+              onSubmit={handleChangeAdminGateCode}
+              className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1"
+            >
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Current Access Code
+                </label>
+                <input
+                  type="password"
+                  autoComplete="off"
+                  required
+                  value={gateCurrentCode}
+                  onChange={(e) => setGateCurrentCode(e.target.value)}
+                  placeholder="Current code"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  New 6-Digit Code
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  autoComplete="off"
+                  required
+                  value={gateNewCode}
+                  onChange={(e) => setGateNewCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="6 digits"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono"
+                />
+              </div>
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  disabled={
+                    gateChanging ||
+                    !gateCurrentCode.trim() ||
+                    gateNewCode.length !== 6
+                  }
+                  className="w-full py-2 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+                >
+                  {gateChanging ? 'Updating...' : 'Update Access Code'}
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Clock className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  <span>Session Inactivity Timeout Settings</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Configure how long inactive accounts wait before showing the countdown popout: students automatically refresh the page, while administrators are signed out.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { label: 'Strict (15m / 10m)', student: '15', admin: '10', warn: '60' },
+                  { label: 'Standard (30m / 15m)', student: '30', admin: '15', warn: '60' },
+                  { label: 'Extended (60m / 30m)', student: '60', admin: '30', warn: '60' },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      setStudentTimeoutInput(preset.student);
+                      setAdminTimeoutInput(preset.admin);
+                      setWarningSecondsInput(preset.warn);
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleSaveSessionTimeouts}
+              className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-1"
+            >
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Student Timeout (Minutes)
+                </label>
+                <input
+                  type="number"
+                  min={2}
+                  max={240}
+                  required
+                  value={studentTimeoutInput}
+                  onChange={(e) => setStudentTimeoutInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Admin Timeout (Minutes)
+                </label>
+                <input
+                  type="number"
+                  min={2}
+                  max={240}
+                  required
+                  value={adminTimeoutInput}
+                  onChange={(e) => setAdminTimeoutInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Warning Popout (Seconds)
+                </label>
+                <input
+                  type="number"
+                  min={15}
+                  max={180}
+                  required
+                  value={warningSecondsInput}
+                  onChange={(e) => setWarningSecondsInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono tabular-nums"
+                />
+              </div>
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  disabled={timeoutSaving}
+                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{timeoutSaving ? 'Saving...' : 'Save Timeouts'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Gift className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Referral Program Rules</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Set how many SatlyPrep Pro days a referrer earns and how many unique questions the invited student must solve before the reward unlocks (0 = credit immediately on signup).
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { label: 'Default (3d / 25 Qs)', days: '3', qs: '25' },
+                  { label: 'Quick (3d / 10 Qs)', days: '3', qs: '10' },
+                  { label: 'Generous (7d / 25 Qs)', days: '7', qs: '25' },
+                  { label: 'Instant (3d / 0 Qs)', days: '3', qs: '0' },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      setReferralDaysInput(preset.days);
+                      setReferralQuestionsInput(preset.qs);
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleSaveReferralSettings}
+              className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1"
+            >
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Pro Reward Days (1–90)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={90}
+                  required
+                  value={referralDaysInput}
+                  onChange={(e) => setReferralDaysInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Min Solved Questions Required (0–500)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={500}
+                  required
+                  value={referralQuestionsInput}
+                  onChange={(e) => setReferralQuestionsInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono tabular-nums"
+                />
+              </div>
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  disabled={referralSaving}
+                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{referralSaving ? 'Saving...' : 'Save Referral Rules'}</span>
+                </button>
+              </div>
+            </form>
           </div>
 
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
@@ -2339,6 +2834,16 @@ export function AdminDashboardPage({
         );
       })()}
 
+      {/* TAB: NEWS & PROMOS */}
+      {tab === 'news' && (
+        <AdminNewsTab
+          apiFetch={apiFetch}
+          discountCodes={discountCodesList}
+          onNotice={showNotice}
+          onError={setError}
+        />
+      )}
+
       {/* TAB: SURVEYS & PDF BRIEFS */}
       {tab === 'surveys' && (
         <AdminSurveysTab onNotice={showNotice} onError={setError} />
@@ -2363,6 +2868,9 @@ export function AdminDashboardPage({
                   onChange={(e) => {
                     setQSearch(e.target.value);
                     setQPage(1);
+                    setSelectedAllMatching(false);
+                    setSelectedQIds([]);
+                    setConfirmBulkDelete(false);
                   }}
                   className="pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm w-full"
                 />
@@ -2374,8 +2882,20 @@ export function AdminDashboardPage({
                   className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
                 >
                   {allFilteredSelected
-                    ? `Deselect All (${filteredQuestions.length})`
+                    ? `Deselect Page (${filteredQuestions.length})`
                     : `Select Page (${filteredQuestions.length})`}
+                </button>
+              )}
+              {qMeta.total > filteredQuestions.length && !selectedAllMatching && (
+                <button
+                  type="button"
+                  disabled={selectingAllMatching}
+                  onClick={selectAllMatchingQuestions}
+                  className="px-3 py-2 rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/70 dark:bg-blue-950/30 hover:bg-blue-100 dark:hover:bg-blue-950/50 text-xs font-semibold text-blue-700 dark:text-blue-300 transition-colors disabled:opacity-50"
+                >
+                  {selectingAllMatching
+                    ? 'Selecting...'
+                    : `Select All Matching (${qMeta.total})`}
                 </button>
               )}
             </div>
@@ -2409,19 +2929,23 @@ export function AdminDashboardPage({
                 <span className="font-semibold text-slate-900 dark:text-white">
                   {selectedQIds.length} question{selectedQIds.length === 1 ? '' : 's'} selected
                 </span>
-                {filteredQuestions.length > 0 && !allFilteredSelected && (
+                {qMeta.total > selectedQIds.length && !selectedAllMatching && (
                   <button
                     type="button"
-                    onClick={toggleSelectAllFiltered}
-                    className="text-blue-600 dark:text-blue-400 hover:underline font-semibold"
+                    disabled={selectingAllMatching}
+                    onClick={selectAllMatchingQuestions}
+                    className="text-blue-600 dark:text-blue-400 hover:underline font-semibold disabled:opacity-50"
                   >
-                    Select all {filteredQuestions.length} matching
+                    {selectingAllMatching
+                      ? 'Selecting...'
+                      : `Select all ${qMeta.total} matching across all pages`}
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => {
                     setSelectedQIds([]);
+                    setSelectedAllMatching(false);
                     setConfirmBulkDelete(false);
                   }}
                   className="text-slate-600 dark:text-slate-300 hover:underline font-medium"

@@ -96,6 +96,7 @@ export async function createDbSession(params: {
   userAgent?: string;
   ipAddress?: string;
   twoFactorVerified?: boolean;
+  adminGateVerified?: boolean;
 }) {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashSessionToken(rawToken);
@@ -110,6 +111,8 @@ export async function createDbSession(params: {
       userAgent: summarizeUserAgent(params.userAgent),
       ipAddress: (params.ipAddress || '').slice(0, 64),
       twoFactorVerified: Boolean(params.twoFactorVerified),
+      adminGateVerified: Boolean(params.adminGateVerified),
+      adminGateVerifiedAt: params.adminGateVerified ? now : null,
       createdAt: now,
       lastSeenAt: now,
       expiresAt,
@@ -136,6 +139,17 @@ export async function findActiveDbSessionByRawToken(rawToken: string) {
     )
     .limit(1);
   return session ?? null;
+}
+
+export async function isRawTokenRevoked(rawToken: string): Promise<boolean> {
+  if (!rawToken || rawToken.length < 32) return false;
+  const tokenHash = hashSessionToken(rawToken);
+  const [row] = await db
+    .select({ revokedAt: userSessions.revokedAt })
+    .from(userSessions)
+    .where(eq(userSessions.tokenHash, tokenHash))
+    .limit(1);
+  return Boolean(row?.revokedAt);
 }
 
 export async function touchDbSession(session: typeof userSessions.$inferSelect) {

@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../context/AuthContext.tsx';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 import {
+  REFERRAL_REQUIRED_QUESTIONS,
   REFERRAL_REWARD_DAYS,
   buildReferralInviteUrl,
   normalizeReferralCode,
@@ -26,7 +27,10 @@ interface ReferralSignupRow {
   maskedEmail: string;
   codeUsed: string;
   rewardDaysGranted: number;
-  status: string;
+  questionsSolved: number;
+  requiredQuestions: number;
+  status: 'pending' | 'credited' | string;
+  creditedAt: string | null;
   createdAt: string;
 }
 
@@ -34,13 +38,21 @@ interface ReferralDashboardData {
   activeCode: string | null;
   codeCreatedAt: string | null;
   rewardDaysPerSignup: number;
+  requiredQuestions: number;
   totalSignups: number;
+  qualifiedSignups: number;
+  pendingSignups: number;
   totalDaysEarned: number;
   alreadyReferred: boolean;
   canClaimReferral: boolean;
   referredBy: {
     codeUsed: string;
+    status: 'pending' | 'credited' | string;
+    rewardDaysGranted: number;
+    questionsSolved: number;
+    requiredQuestions: number;
     joinedAt: string;
+    creditedAt: string | null;
   } | null;
   subscription: {
     plan: 'free' | 'premium';
@@ -88,6 +100,8 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
   const [pendingInviteInfo, setPendingInviteInfo] = useState<{
     code: string;
     referrerDisplayName: string;
+    rewardDaysPerSignup: number;
+    requiredQuestions: number;
   } | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -126,6 +140,8 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
           setPendingInviteInfo({
             code: payload.code,
             referrerDisplayName: payload.referrerDisplayName || 'a SatlyPrep student',
+            rewardDaysPerSignup: Number(payload.rewardDaysPerSignup) || REFERRAL_REWARD_DAYS,
+            requiredQuestions: Number(payload.requiredQuestions ?? REFERRAL_REQUIRED_QUESTIONS),
           });
         }
       })
@@ -199,7 +215,11 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
     try {
       const res = await apiFetch<{
         claimed: boolean;
+        status: 'pending' | 'credited';
         rewardDaysGranted: number;
+        rewardDaysPerSignup: number;
+        requiredQuestions: number;
+        questionsSolved: number;
         referrerDisplayName: string;
       }>('/api/account/referrals/claim', {
         method: 'POST',
@@ -207,9 +227,16 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
       });
       setClaimCodeInput('');
       await Promise.all([loadReferrals(), refreshAccount()]);
-      setFeedback(
-        `Invite code applied! ${res.referrerDisplayName} earned +${res.rewardDaysGranted} days of SatlyPrep Pro.`
-      );
+      if (res.status === 'credited') {
+        setFeedback(
+          `Invite code applied! ${res.referrerDisplayName} earned +${res.rewardDaysGranted} days of SatlyPrep Pro.`
+        );
+      } else {
+        const remaining = Math.max(0, res.requiredQuestions - res.questionsSolved);
+        setFeedback(
+          `Invite code linked to ${res.referrerDisplayName}! Solve ${remaining} more question${remaining === 1 ? '' : 's'} (${res.questionsSolved}/${res.requiredQuestions}) to unlock their +${res.rewardDaysPerSignup} Pro days.`
+        );
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not apply invite code.');
     } finally {
@@ -218,6 +245,8 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
   };
 
   if (!profile) {
+    const guestRewardDays = pendingInviteInfo?.rewardDaysPerSignup ?? REFERRAL_REWARD_DAYS;
+    const guestReqQuestions = pendingInviteInfo?.requiredQuestions ?? REFERRAL_REQUIRED_QUESTIONS;
     return (
       <div className="max-w-2xl mx-auto mt-6 space-y-5">
         {pendingInviteInfo && (
@@ -227,7 +256,10 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
             </p>
             <p className="text-sm text-slate-800 dark:text-slate-100">
               You were invited by{' '}
-              <span className="font-semibold">{pendingInviteInfo.referrerDisplayName}</span>. Sign in with Google to create your SatlyPrep account and credit them +{REFERRAL_REWARD_DAYS} days of Premium access.
+              <span className="font-semibold">{pendingInviteInfo.referrerDisplayName}</span>. Sign in to create your SatlyPrep account
+              {guestReqQuestions > 0
+                ? ` and solve at least ${guestReqQuestions} questions to credit them +${guestRewardDays} days of Premium access.`
+                : ` and credit them +${guestRewardDays} days of Premium access.`}
             </p>
           </div>
         )}
@@ -241,7 +273,8 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
               Invite Friends &amp; Earn Extra Premium Days
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
-              Sign in with Google to generate your unique invite link, track successful signups, and earn +{REFERRAL_REWARD_DAYS} days of SatlyPrep Pro for every friend who joins.
+              Sign in with Google to generate your unique invite link and earn +{guestRewardDays} days of SatlyPrep Pro for every friend who joins
+              {guestReqQuestions > 0 ? ` and solves at least ${guestReqQuestions} questions.` : '.'}
             </p>
           </div>
           <button
@@ -261,6 +294,7 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
   const periodEnd = activeSub?.currentPeriodEnd || null;
   const remainingLabel = formatRemainingTime(periodEnd);
   const rewardDaysPerSignup = data?.rewardDaysPerSignup ?? REFERRAL_REWARD_DAYS;
+  const requiredQuestions = data?.requiredQuestions ?? REFERRAL_REQUIRED_QUESTIONS;
   const inviteUrl = data?.activeCode ? buildReferralInviteUrl(data.activeCode) : '';
 
   const membershipSummary = isPremium
@@ -285,7 +319,10 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
             <span className="font-semibold text-slate-900 dark:text-white">
               +{rewardDaysPerSignup} extra days of Premium access
             </span>{' '}
-            for each new student who signs up.
+            for each new student who signs up
+            {requiredQuestions > 0
+              ? ` and solves at least ${requiredQuestions} questions.`
+              : '.'}
           </p>
         </div>
 
@@ -317,14 +354,16 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Successful Signups</span>
+            <span>Invited Signups</span>
             <Users className="h-4 w-4 text-blue-600 dark:text-blue-400" />
           </div>
           <div className="text-2xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-2">
             {loading && !data ? '—' : data?.totalSignups ?? 0}
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Verified new accounts via your link
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+            {data
+              ? `${data.qualifiedSignups} qualified · ${data.pendingSignups} pending`
+              : 'Accounts joined via your link'}
           </p>
         </div>
 
@@ -337,7 +376,7 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
             {loading && !data ? '—' : `+${data?.totalDaysEarned ?? 0} days`}
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-            +{rewardDaysPerSignup} days per qualifying signup
+            +{rewardDaysPerSignup} days after {requiredQuestions} solved Qs
           </p>
         </div>
 
@@ -354,7 +393,7 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
               ? `Valid through ${new Date(periodEnd).toLocaleDateString()}`
               : isPremium
               ? 'Unlimited Pro access active'
-              : 'Earn days automatically on first signup'}
+              : `Earn +${rewardDaysPerSignup}d per qualified friend`}
           </p>
         </div>
       </div>
@@ -368,7 +407,7 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
               <span>Your Unique Invite Link</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Share this link with friends preparing for the Digital SAT. Rewards stack directly onto any active Premium time.
+              Share this link with friends preparing for the Digital SAT. Rewards stack directly onto any active Premium time once they qualify.
             </p>
           </div>
 
@@ -476,10 +515,12 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
           </div>
           <div>
             <p className="font-semibold text-slate-900 dark:text-white">
-              02. Friend signs up
+              02. Friend signs up &amp; practices
             </p>
             <p className="text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-              Your friend opens your link and signs in with Google to create a new SatlyPrep account.
+              {requiredQuestions > 0
+                ? `Your friend joins using your link and solves at least ${requiredQuestions} questions in Question Bank, FLASH, or Exams.`
+                : 'Your friend opens your link and signs in to create a new SatlyPrep account.'}
             </p>
           </div>
           <div>
@@ -502,7 +543,10 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
               <span>Were You Invited by a Friend?</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Since your account was created within the last 24 hours, you can apply a friend&apos;s invite code below if you didn&apos;t sign up directly from their link.
+              Since your account was created within the last 24 hours, you can apply a friend&apos;s invite code below.
+              {requiredQuestions > 0
+                ? ` Once you solve ${requiredQuestions} questions, they receive +${rewardDaysPerSignup} Pro days.`
+                : ''}
             </p>
           </div>
 
@@ -527,24 +571,50 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
       )}
 
       {data?.alreadyReferred && data.referredBy && (
-        <div className="text-xs text-slate-500 dark:text-slate-400 px-1">
-          Account attributed via invite code{' '}
-          <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-            {data.referredBy.codeUsed}
-          </span>{' '}
-          on {new Date(data.referredBy.joinedAt).toLocaleDateString()}.
-        </div>
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="space-y-1">
+            <p className="text-slate-700 dark:text-slate-200">
+              Account linked to invite code{' '}
+              <span className="font-mono font-bold text-slate-900 dark:text-white">
+                {data.referredBy.codeUsed}
+              </span>{' '}
+              on {new Date(data.referredBy.joinedAt).toLocaleDateString()}.
+            </p>
+            {data.referredBy.status === 'pending' ? (
+              <p className="text-amber-700 dark:text-amber-300 font-medium">
+                Solve{' '}
+                {Math.max(0, data.referredBy.requiredQuestions - data.referredBy.questionsSolved)}{' '}
+                more question
+                {data.referredBy.requiredQuestions - data.referredBy.questionsSolved === 1 ? '' : 's'}{' '}
+                ({data.referredBy.questionsSolved}/{data.referredBy.requiredQuestions}) to unlock +{rewardDaysPerSignup} Pro days for your friend!
+              </p>
+            ) : (
+              <p className="text-emerald-700 dark:text-emerald-300 font-medium">
+                Qualification complete ({data.referredBy.questionsSolved} solved) — +{data.referredBy.rewardDaysGranted} Pro days credited to your referrer.
+              </p>
+            )}
+          </div>
+          {onNavigate && data.referredBy.status === 'pending' && (
+            <button
+              type="button"
+              onClick={() => onNavigate('question-bank')}
+              className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shrink-0"
+            >
+              Practice Questions
+            </button>
+          )}
+        </section>
       )}
 
-      {/* Tracked Successful Signups Table */}
+      {/* Tracked Signups Table */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
-              Successful Signups ({data?.totalSignups ?? 0})
+              Invited Friends ({data?.totalSignups ?? 0})
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Track every friend who joined through your invite link and the Premium days credited.
+              Track signup qualification progress ({requiredQuestions}+ solved questions) and Premium days credited.
             </p>
           </div>
           <button
@@ -573,7 +643,8 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
               No referral signups tracked yet
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-              Once a friend signs up using your unique link, their signup and your +{rewardDaysPerSignup}-day Premium reward will appear here immediately.
+              Once a friend signs up using your link
+              {requiredQuestions > 0 ? ` and solves at least ${requiredQuestions} questions` : ''}, your +{rewardDaysPerSignup}-day Premium reward will be credited here.
             </p>
             {data?.activeCode ? (
               <button
@@ -603,41 +674,73 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/40">
                   <th className="py-2.5 px-6 text-left font-medium">Invited Friend</th>
                   <th className="py-2.5 px-4 text-left font-medium">Invite Code</th>
+                  <th className="py-2.5 px-4 text-left font-medium">Questions Solved</th>
                   <th className="py-2.5 px-4 text-left font-medium">Signed Up</th>
                   <th className="py-2.5 px-4 text-left font-medium">Status</th>
                   <th className="py-2.5 px-6 text-right font-medium">Premium Reward</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {data.signups.map((row) => (
-                  <tr
-                    key={row.id}
-                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
-                  >
-                    <td className="py-3 px-6">
-                      <div className="font-semibold text-slate-900 dark:text-white">
-                        {row.displayName}
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-                        {row.maskedEmail}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 font-mono text-slate-600 dark:text-slate-300">
-                      {row.codeUsed}
-                    </td>
-                    <td className="py-3 px-4 tabular-nums text-slate-600 dark:text-slate-300">
-                      {new Date(row.createdAt).toLocaleDateString()}
-                    </td>
-                    <td className="py-3 px-4">
-                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                        Credited
-                      </span>
-                    </td>
-                    <td className="py-3 px-6 text-right font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                      +{row.rewardDaysGranted} days
-                    </td>
-                  </tr>
-                ))}
+                {data.signups.map((row) => {
+                  const isCredited = row.status === 'credited';
+                  return (
+                    <tr
+                      key={row.id}
+                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                    >
+                      <td className="py-3 px-6">
+                        <div className="font-semibold text-slate-900 dark:text-white">
+                          {row.displayName}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                          {row.maskedEmail}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 font-mono text-slate-600 dark:text-slate-300">
+                        {row.codeUsed}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono tabular-nums text-slate-700 dark:text-slate-200">
+                            {row.questionsSolved}/{row.requiredQuestions}
+                          </span>
+                          <progress
+                            value={Math.min(row.questionsSolved, Math.max(1, row.requiredQuestions))}
+                            max={Math.max(1, row.requiredQuestions)}
+                            className={`w-16 h-1.5 rounded-full overflow-hidden ${
+                              isCredited ? 'accent-emerald-500' : 'accent-amber-500'
+                            }`}
+                          />
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 tabular-nums text-slate-600 dark:text-slate-300">
+                        {new Date(row.createdAt).toLocaleDateString()}
+                      </td>
+                      <td className="py-3 px-4">
+                        {isCredited ? (
+                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                            Credited
+                          </span>
+                        ) : (
+                          <span className="font-semibold text-amber-600 dark:text-amber-400">
+                            Pending
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-6 text-right font-mono font-bold tabular-nums">
+                        {isCredited ? (
+                          <span className="text-emerald-600 dark:text-emerald-400">
+                            +{row.rewardDaysGranted} days
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 dark:text-slate-500 font-medium">
+                            0 / +{rewardDaysPerSignup}d
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

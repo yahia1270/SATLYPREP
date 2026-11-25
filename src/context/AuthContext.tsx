@@ -22,6 +22,7 @@ import {
   isValidReferralCodeFormat,
   normalizeReferralCode,
 } from '../lib/referrals.ts';
+import type { SessionPolicyDTO } from '../lib/newsTypes.ts';
 
 export type AuthModalMode = 'signin' | 'signup' | 'reset';
 
@@ -54,6 +55,8 @@ export interface SecurityStatus {
   twoFactorEnabled: boolean;
   twoFactorVerified: boolean;
   requiresTwoFactor: boolean;
+  adminGateVerified: boolean;
+  requiresAdminGate: boolean;
   backupCodesRemaining: number;
 }
 
@@ -152,6 +155,13 @@ interface AuthContextValue {
     usedBackupCode: boolean;
     remainingBackupCodesCount: number;
   }>;
+  verifyAdminGate: (code: string) => Promise<void>;
+  lockAdminSession: () => Promise<void>;
+  sessionPolicy: SessionPolicyDTO;
+  sessionTimeoutWarningSeconds: number | null;
+  sessionTimedOutNotice: string | null;
+  extendActiveSession: () => Promise<void>;
+  dismissSessionTimedOutNotice: () => void;
   signOut: () => Promise<void>;
   logoutAllDevices: () => Promise<void>;
   deleteAccount: () => Promise<void>;
@@ -160,11 +170,19 @@ interface AuthContextValue {
   apiFetch: <T = unknown>(url: string, options?: RequestInit) => Promise<T>;
 }
 
+const DEFAULT_SESSION_POLICY: SessionPolicyDTO = {
+  studentIdleTimeoutMinutes: 30,
+  adminIdleTimeoutMinutes: 15,
+  idleWarningSeconds: 60,
+};
+
 const DEFAULT_SECURITY_STATUS: SecurityStatus = {
   emailVerified: true,
   twoFactorEnabled: false,
   twoFactorVerified: true,
   requiresTwoFactor: false,
+  adminGateVerified: true,
+  requiresAdminGate: false,
   backupCodesRemaining: 0,
 };
 
@@ -207,9 +225,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [upgradePrompt, setUpgradePrompt] = useState<UpgradePromptState | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('signin');
+  const [sessionPolicy, setSessionPolicy] = useState<SessionPolicyDTO>(DEFAULT_SESSION_POLICY);
+  const [sessionTimeoutWarningSeconds, setSessionTimeoutWarningSeconds] = useState<number | null>(
+    null
+  );
+  const [sessionTimedOutNotice, setSessionTimedOutNotice] = useState<string | null>(null);
+  const lastActivityRef = useRef<number>(Date.now());
   const sessionMintedUidRef = useRef<string | null>(null);
+  const sessionTokenRef = useRef<string | null>(
+    typeof window !== 'undefined'
+      ? (() => {
+          try {
+            return window.localStorage.getItem('satly_session_token');
+          } catch {
+            return null;
+          }
+        })()
+      : null
+  );
 
   const openAuthModal = useCallback((mode: AuthModalMode = 'signin') => {
+    setSessionTimedOutNotice(null);
     setAuthModalMode(mode);
     setAuthModalOpen(true);
   }, []);
@@ -218,10 +254,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthModalOpen(false);
   }, []);
 
+  const dismissSessionTimedOutNotice = useCallback(() => {
+    setSessionTimedOutNotice(null);
+  }, []);
+
   const clearSignedInState = useCallback(() => {
     sessionMintedUidRef.current = null;
+    sessionTokenRef.current = null;
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem('satly_session_token');
+      } catch {
+        // Ignore storage errors
+      }
+    }
     setProfile(null);
     setSecurityStatus(DEFAULT_SECURITY_STATUS);
+    setSessionPolicy(DEFAULT_SESSION_POLICY);
     setSubscription(null);
     setIsPremium(false);
     setInGracePeriod(false);
@@ -283,6 +332,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         headers.set('Content-Type', 'application/json');
       }
       headers.set('X-Requested-With', 'XMLHttpRequest');
+      if (sessionTokenRef.current) {
+        headers.set('X-Satly-Session-Token', sessionTokenRef.current);
+      }
       if (currentUser) {
         const token = await currentUser.getIdToken();
         headers.set('Authorization', `Bearer ${token}`);
@@ -302,6 +354,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           fbSignOut(auth).catch(() => {});
           setFirebaseUser(null);
           clearSignedInState();
+          setSessionTimeoutWarningSeconds(null);
+          setSessionTimedOutNotice(
+            message || 'Your session has been signed out or expired. Please sign in again.'
+          );
           setAuthError(message);
         }
         const err = new Error(message) as Error & {
@@ -320,17 +376,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const mintServerSession = useCallback(
     async (user: User, opts: { forceNew?: boolean; forceRefreshToken?: boolean } = {}) => {
       const token = await user.getIdToken(Boolean(opts.forceRefreshToken));
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        Authorization: `Bearer ${token}`,
+      };
+      if (!opts.forceNew && sessionTokenRef.current) {
+        headers['X-Satly-Session-Token'] = sessionTokenRef.current;
+      }
       const res = await fetch('/api/auth/session', {
         method: 'POST',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-          Authorization: `Bearer ${token}`,
-        },
+        headers,
         body: JSON.stringify({ forceNew: Boolean(opts.forceNew) }),
       });
       const data = await res.json().catch(() => ({}));
+      if (data.sessionToken) {
+        sessionTokenRef.current = data.sessionToken;
+        if (typeof window !== 'undefined') {
+          try {
+            window.localStorage.setItem('satly_session_token', data.sessionToken);
+          } catch {
+            // Ignore storage errors
+          }
+        }
+      }
       if (!res.ok) {
         const err = new Error(data.error || 'Failed to establish secure session.') as Error & {
           code?: string;
@@ -359,6 +429,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const data = await apiFetch<{
         user: AccountProfile;
         security?: SecurityStatus;
+        sessionPolicy?: Partial<SessionPolicyDTO>;
         subscription: AccountSubscription;
         isPremium: boolean;
         inGracePeriod?: boolean;
@@ -376,9 +447,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           twoFactorEnabled: false,
           twoFactorVerified: true,
           requiresTwoFactor: false,
+          adminGateVerified: data.user.role !== 'admin',
+          requiresAdminGate: data.user.role === 'admin',
           backupCodesRemaining: 0,
         }
       );
+      if (data.sessionPolicy) {
+        const studentMins = Number(data.sessionPolicy.studentIdleTimeoutMinutes);
+        const adminMins = Number(data.sessionPolicy.adminIdleTimeoutMinutes);
+        const warnSecs = Number(data.sessionPolicy.idleWarningSeconds);
+        setSessionPolicy({
+          studentIdleTimeoutMinutes:
+            Number.isFinite(studentMins) && studentMins >= 2 && studentMins <= 240
+              ? Math.round(studentMins)
+              : DEFAULT_SESSION_POLICY.studentIdleTimeoutMinutes,
+          adminIdleTimeoutMinutes:
+            Number.isFinite(adminMins) && adminMins >= 2 && adminMins <= 240
+              ? Math.round(adminMins)
+              : DEFAULT_SESSION_POLICY.adminIdleTimeoutMinutes,
+          idleWarningSeconds:
+            Number.isFinite(warnSecs) && warnSecs >= 15 && warnSecs <= 180
+              ? Math.round(warnSecs)
+              : DEFAULT_SESSION_POLICY.idleWarningSeconds,
+        });
+      }
       setSubscription(data.subscription);
       setIsPremium(data.isPremium);
       setInGracePeriod(Boolean(data.inGracePeriod ?? data.subscription?.inGracePeriod));
@@ -431,6 +523,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         setFirebaseUser(null);
         clearSignedInState();
+        setSessionTimeoutWarningSeconds(null);
+        if (code === 'SESSION_REVOKED') {
+          setSessionTimedOutNotice(
+            message || 'Your session has been signed out or expired. Please sign in again.'
+          );
+        }
       }
     }
   }, [apiFetch, clearPendingReferralCode, clearSignedInState, mintServerSession]);
@@ -651,20 +749,203 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   };
 
-  const signOut = async () => {
-    try {
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'X-Requested-With': 'XMLHttpRequest' },
-      });
-    } catch {
-      // Ignore network errors during logout cleanup
+  const verifyAdminGate = async (code: string) => {
+    const data = await apiFetch<{
+      verified: boolean;
+      sessionToken?: string;
+      security?: SecurityStatus;
+    }>('/api/auth/admin-gate/verify', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    });
+    if (data.sessionToken) {
+      sessionTokenRef.current = data.sessionToken;
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem('satly_session_token', data.sessionToken);
+        } catch {
+          // Ignore storage errors
+        }
+      }
     }
-    await fbSignOut(auth);
-    clearSignedInState();
-    setAuthError(null);
+    setSecurityStatus((prev) => ({
+      ...prev,
+      adminGateVerified: true,
+      requiresAdminGate: false,
+      ...(data.security || {}),
+    }));
+    await refreshAccount();
   };
+
+  const lockAdminSession = async () => {
+    await apiFetch<{ locked: boolean }>('/api/auth/admin-gate/lock', {
+      method: 'POST',
+    });
+    setSecurityStatus((prev) => ({
+      ...prev,
+      adminGateVerified: false,
+      requiresAdminGate: true,
+    }));
+    await refreshAccount();
+  };
+
+  const performSignOut = useCallback(
+    async (preserveTimeoutNotice = false) => {
+      try {
+        const headers: Record<string, string> = {
+          'X-Requested-With': 'XMLHttpRequest',
+        };
+        if (sessionTokenRef.current) {
+          headers['X-Satly-Session-Token'] = sessionTokenRef.current;
+        }
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          credentials: 'include',
+          headers,
+        });
+      } catch {
+        // Ignore network errors during logout cleanup
+      }
+      await fbSignOut(auth).catch(() => {});
+      setFirebaseUser(null);
+      clearSignedInState();
+      setSessionTimeoutWarningSeconds(null);
+      if (!preserveTimeoutNotice) {
+        setSessionTimedOutNotice(null);
+      }
+      setAuthError(null);
+    },
+    [clearSignedInState]
+  );
+
+  const signOut = useCallback(async () => {
+    await performSignOut(false);
+  }, [performSignOut]);
+
+  const extendActiveSession = useCallback(async () => {
+    const now = Date.now();
+    lastActivityRef.current = now;
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem('satly_last_activity_at', String(now));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    setSessionTimeoutWarningSeconds(null);
+    await refreshAccount();
+  }, [refreshAccount]);
+
+  useEffect(() => {
+    if (!firebaseUser || !profile) {
+      setSessionTimeoutWarningSeconds(null);
+      return;
+    }
+
+    const isAdmin = profile.role === 'admin';
+    const ACTIVITY_KEY = 'satly_last_activity_at';
+    const timeoutMinutes = isAdmin
+      ? sessionPolicy.adminIdleTimeoutMinutes
+      : sessionPolicy.studentIdleTimeoutMinutes;
+    const IDLE_TIMEOUT_MS = Math.max(2, timeoutMinutes) * 60 * 1000;
+    const WARNING_WINDOW_MS = Math.min(
+      Math.max(15, sessionPolicy.idleWarningSeconds) * 1000,
+      Math.floor(IDLE_TIMEOUT_MS / 2)
+    );
+
+    const now = Date.now();
+    lastActivityRef.current = now;
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(ACTIVITY_KEY, String(now));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+
+    let lastStorageWrite = now;
+    const recordActivity = () => {
+      // Once the final countdown popout is visible, require clicking the action button
+      if (Date.now() - lastActivityRef.current >= IDLE_TIMEOUT_MS - WARNING_WINDOW_MS) {
+        return;
+      }
+      const ts = Date.now();
+      lastActivityRef.current = ts;
+      if (typeof window !== 'undefined' && ts - lastStorageWrite >= 3000) {
+        lastStorageWrite = ts;
+        try {
+          window.localStorage.setItem(ACTIVITY_KEY, String(ts));
+        } catch {
+          // Ignore storage errors
+        }
+      }
+    };
+
+    const events: Array<keyof WindowEventMap> = [
+      'mousemove',
+      'mousedown',
+      'keydown',
+      'scroll',
+      'touchstart',
+    ];
+    for (const ev of events) {
+      window.addEventListener(ev, recordActivity, { passive: true });
+    }
+
+    let timedOutTriggered = false;
+    const interval = window.setInterval(() => {
+      if (timedOutTriggered) return;
+      try {
+        const storedRaw = window.localStorage.getItem(ACTIVITY_KEY);
+        const storedTs = storedRaw ? Number(storedRaw) : 0;
+        if (storedTs > lastActivityRef.current) {
+          lastActivityRef.current = storedTs;
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
+      const elapsed = Date.now() - lastActivityRef.current;
+      if (elapsed >= IDLE_TIMEOUT_MS) {
+        timedOutTriggered = true;
+        setSessionTimeoutWarningSeconds(null);
+        if (isAdmin) {
+          setSessionTimedOutNotice(
+            `Your administrator session timed out after ${timeoutMinutes} minutes of inactivity. Please sign in again.`
+          );
+          void performSignOut(true);
+        } else {
+          const resetTs = Date.now();
+          lastActivityRef.current = resetTs;
+          try {
+            window.localStorage.setItem(ACTIVITY_KEY, String(resetTs));
+          } catch {
+            // Ignore storage errors
+          }
+          window.location.reload();
+        }
+      } else if (elapsed >= IDLE_TIMEOUT_MS - WARNING_WINDOW_MS) {
+        const secsLeft = Math.max(1, Math.ceil((IDLE_TIMEOUT_MS - elapsed) / 1000));
+        setSessionTimeoutWarningSeconds(secsLeft);
+      } else {
+        setSessionTimeoutWarningSeconds((prev) => (prev !== null ? null : prev));
+      }
+    }, 1000);
+
+    return () => {
+      window.clearInterval(interval);
+      for (const ev of events) {
+        window.removeEventListener(ev, recordActivity);
+      }
+    };
+  }, [
+    firebaseUser,
+    performSignOut,
+    profile,
+    sessionPolicy.adminIdleTimeoutMinutes,
+    sessionPolicy.idleWarningSeconds,
+    sessionPolicy.studentIdleTimeoutMinutes,
+  ]);
 
   const logoutAllDevices = async () => {
     await apiFetch('/api/auth/logout-all', { method: 'POST' });
@@ -728,6 +1009,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         resendVerificationEmail,
         refreshEmailVerification,
         verifyAdminTwoFactor,
+        verifyAdminGate,
+        lockAdminSession,
+        sessionPolicy,
+        sessionTimeoutWarningSeconds,
+        sessionTimedOutNotice,
+        extendActiveSession,
+        dismissSessionTimedOutNotice,
         signOut,
         logoutAllDevices,
         deleteAccount,

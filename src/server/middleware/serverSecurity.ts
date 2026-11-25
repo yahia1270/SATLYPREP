@@ -153,7 +153,7 @@ export function corsPolicyMiddleware(req: Request, res: Response, next: NextFunc
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type, Authorization, X-Requested-With'
+      'Content-Type, Authorization, X-Requested-With, X-Satly-Session-Token, X-Session-Token'
     );
   }
 

@@ -26,7 +26,10 @@ export function StepByStepExplanation({
   const { isPremium, profile, securityStatus, apiFetch, openUpgradePrompt } = useAuth();
 
   const hasFullAccess = Boolean(
-    isPremium || (profile?.role === 'admin' && securityStatus.twoFactorVerified)
+    isPremium ||
+      (profile?.role === 'admin' &&
+        securityStatus.twoFactorVerified &&
+        securityStatus.adminGateVerified)
   );
 
   const [fetchedSteps, setFetchedSteps] = useState<string[] | null>(null);

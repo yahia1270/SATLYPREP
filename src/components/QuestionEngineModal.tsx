@@ -51,7 +51,6 @@ export interface EngineQuestion {
   passageText: string | null;
   promptText: string;
   diagramUrl: string | null;
-  sourceInfo: string;
   isBookmarked: boolean;
   previousStatus?: 'correct' | 'solved_hint' | 'missed' | null;
   communityStats?: {
@@ -154,7 +153,6 @@ export function QuestionEngineModal({
               passageText: updated.passageText,
               promptText: updated.promptText,
               diagramUrl: updated.diagramUrl,
-              sourceInfo: updated.sourceInfo,
               choices: updated.choices.map((c) => ({
                 label: c.label,
                 choiceText: c.choiceText,
@@ -1082,9 +1080,7 @@ export function QuestionEngineModal({
                     resetKey={`${sessionId}-${currentQ.id}`}
                   />
                   <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-slate-400 dark:text-slate-500">
-                    <span>
-                      Code: {currentQ.code} · Source: {currentQ.sourceInfo}
-                    </span>
+                    <span>Code: {currentQ.code}</span>
                     {profile?.role === 'admin' && (
                       <button
                         type="button"

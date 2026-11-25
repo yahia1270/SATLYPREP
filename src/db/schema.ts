@@ -66,12 +66,47 @@ export const userSessions = pgTable(
     userAgent: text('user_agent').notNull().default('Unknown device'),
     ipAddress: text('ip_address').notNull().default(''),
     twoFactorVerified: boolean('two_factor_verified').notNull().default(false),
+    adminGateVerified: boolean('admin_gate_verified').notNull().default(false),
+    adminGateVerifiedAt: timestamp('admin_gate_verified_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     lastSeenAt: timestamp('last_seen_at').defaultNow().notNull(),
     expiresAt: timestamp('expires_at').notNull(),
     revokedAt: timestamp('revoked_at'),
   },
   (table) => [uniqueIndex('user_sessions_token_hash_idx').on(table.tokenHash)]
+);
+
+export const adminGateSettings = pgTable('admin_gate_settings', {
+  id: serial('id').primaryKey(),
+  codeHash: text('code_hash').notNull(),
+  supportEmail: text('support_email').notNull().default('satlysupport@gmail.com'),
+  alertPhone: text('alert_phone').notNull().default('0114105591'),
+  updatedByUserId: integer('updated_by_user_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  updatedByEmail: text('updated_by_email'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const adminGateSmsChallenges = pgTable(
+  'admin_gate_sms_challenges',
+  {
+    id: serial('id').primaryKey(),
+    requestedByUserId: integer('requested_by_user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    otpHash: text('otp_hash').notNull(),
+    targetEmail: text('target_email').notNull().default('satlysupport@gmail.com'),
+    targetPhone: text('target_phone').notNull().default('0114105591'),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: timestamp('expires_at').notNull(),
+    consumedAt: timestamp('consumed_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('admin_gate_sms_user_created_idx').on(table.requestedByUserId, table.createdAt),
+  ]
 );
 
 export const bannedAccounts = pgTable('banned_accounts', {
@@ -496,6 +531,11 @@ export const rushSettings = pgTable('rush_settings', {
   freeDailyQuestionLimit: integer('free_daily_question_limit').notNull().default(25),
   freeBookmarkLimit: integer('free_bookmark_limit').notNull().default(15),
   monthlyPriceEgp: integer('monthly_price_egp').notNull().default(250),
+  studentIdleTimeoutMinutes: integer('student_idle_timeout_minutes').notNull().default(30),
+  adminIdleTimeoutMinutes: integer('admin_idle_timeout_minutes').notNull().default(15),
+  idleWarningSeconds: integer('idle_warning_seconds').notNull().default(60),
+  referralRewardDays: integer('referral_reward_days').notNull().default(3),
+  referralRequiredQuestions: integer('referral_required_questions').notNull().default(25),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
@@ -585,8 +625,10 @@ export const referrals = pgTable(
     referredEmail: text('referred_email').notNull(),
     referredDisplayName: text('referred_display_name').notNull().default('Student'),
     referralCodeUsed: text('referral_code_used').notNull(),
-    rewardDaysGranted: integer('reward_days_granted').notNull().default(7),
+    rewardDaysGranted: integer('reward_days_granted').notNull().default(3),
+    requiredQuestionsSnapshot: integer('required_questions_snapshot').notNull().default(25),
     status: text('status').notNull().default('credited'),
+    creditedAt: timestamp('credited_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [
@@ -710,6 +752,48 @@ export const studentGradeImages = pgTable(
       table.createdAt
     ),
   ]
+);
+
+export const newsAnnouncements = pgTable(
+  'news_announcements',
+  {
+    id: serial('id').primaryKey(),
+    title: text('title').notNull(),
+    body: text('body').notNull().default(''),
+    badgeLabel: text('badge_label').notNull().default('News'),
+    category: text('category').notNull().default('promo'), // 'promo' | 'news' | 'update' | 'alert'
+    promoCode: text('promo_code'),
+    ctaLabel: text('cta_label'),
+    ctaRoute: text('cta_route').notNull().default('none'), // 'none' | 'subscribe' | 'settings' | 'question-bank' | 'rush' | 'tests' | 'referral' | 'planner'
+    targetAudience: text('target_audience').notNull().default('all'), // 'all' | 'new_users' | 'free_users' | 'premium_users'
+    showToGuests: boolean('show_to_guests').notNull().default(true),
+    showAsPopup: boolean('show_as_popup').notNull().default(true),
+    showOnce: boolean('show_once').notNull().default(true),
+    isActive: boolean('is_active').notNull().default(true),
+    startsAt: timestamp('starts_at'),
+    expiresAt: timestamp('expires_at'),
+    createdByUserId: integer('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('news_announcements_active_created_idx').on(table.isActive, table.createdAt)]
+);
+
+export const newsDismissals = pgTable(
+  'news_dismissals',
+  {
+    id: serial('id').primaryKey(),
+    newsId: integer('news_id')
+      .references(() => newsAnnouncements.id, { onDelete: 'cascade' })
+      .notNull(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    dismissedAt: timestamp('dismissed_at').defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('news_dismissals_news_user_idx').on(table.newsId, table.userId)]
 );
 
 // Relations

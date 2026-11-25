@@ -17,6 +17,7 @@ import { ensureSeeded } from '../../db/seed.ts';
 import { formatExplanationPayload } from '../../lib/explanationSteps.ts';
 import { AuthRequest, optionalAuth, requireAuth } from '../../middleware/auth.ts';
 import { getUserDailyUsage } from '../helpers/analytics.ts';
+import { evaluateReferralQualificationForUser } from '../helpers/referralRewards.ts';
 import {
   canAccessQuestion,
   hasPremiumEntitlement,
@@ -177,9 +178,9 @@ router.get('/overview', optionalAuth, rushOverviewLimiter, async (req: AuthReque
     await ensureSeeded();
     const [settings] = await db.select().from(rushSettings).limit(1);
     const userId = req.dbUser?.id ?? null;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const hasPremium = req.dbUser
-      ? await hasPremiumEntitlement(req.dbUser.id, req.dbUser, req.twoFactorVerified)
+      ? await hasPremiumEntitlement(req.dbUser.id, req.dbUser, req.twoFactorVerified, req.adminGateVerified)
       : false;
 
     const allSubjects = await db.select().from(subjects);
@@ -346,8 +347,8 @@ router.post('/start', requireAuth, rushSessionStartLimiter, async (req: AuthRequ
       return res.status(423).json({ error: 'FLASH mode is temporarily disabled by an administrator.' });
     }
 
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
-    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
+    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const usage = await getUserDailyUsage(userId);
     if (!hasPremium && usage.dailyRushSessions >= usage.dailyRushLimit) {
       return res.status(402).json({
@@ -516,8 +517,8 @@ router.get('/:sessionId/resume', requireAuth, rushSessionStartLimiter, async (re
       qIds.length > 0
         ? await db.select().from(questions).where(inArray(questions.id, qIds))
         : [];
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
-    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
+    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     if (qRows.some((q) => !canAccessQuestion(q, { isAdmin, hasPremium }))) {
       return res.status(402).json({
         error: 'Your SatlyPrep Premium subscription is no longer active. Please renew to resume this Premium FLASH session.',
@@ -606,7 +607,7 @@ router.get('/:sessionId/resume', requireAuth, rushSessionStartLimiter, async (re
 router.post('/:sessionId/answer', requireAuth, rushActionLimiter, async (req: AuthRequest, res) => {
   try {
     const userId = req.dbUser!.id;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const sessionId = parsePositiveIntId(req.params.sessionId);
     if (!sessionId) {
       return res.status(400).json({ error: 'Invalid FLASH session ID.' });
@@ -679,7 +680,7 @@ router.post('/:sessionId/answer', requireAuth, rushActionLimiter, async (req: Au
       return res.status(404).json({ error: 'Question not found.' });
     }
 
-    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified);
+    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     if (!canAccessQuestion(question, { isAdmin, hasPremium })) {
       return res.status(question.isPremium && !hasPremium ? 402 : 403).json({
         error: 'This question is not accessible on your current plan.',
@@ -717,6 +718,10 @@ router.post('/:sessionId/answer', requireAuth, rushActionLimiter, async (req: Au
         .update(rushSessions)
         .set({ totalAttempted: sql`${rushSessions.totalAttempted} + 1` })
         .where(eq(rushSessions.id, sessionId));
+
+      await evaluateReferralQualificationForUser(userId).catch((err) => {
+        console.error('Error evaluating referral qualification after FLASH attempt:', err);
+      });
     }
 
     if (withholdFeedbackUntilEnd) {
@@ -826,7 +831,7 @@ router.post('/:sessionId/finish', requireAuth, rushActionLimiter, async (req: Au
 router.get('/:sessionId', requireAuth, rushActionLimiter, async (req: AuthRequest, res) => {
   try {
     const userId = req.dbUser!.id;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified);
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const sessionId = parsePositiveIntId(req.params.sessionId);
     if (!sessionId) {
       return res.status(400).json({ error: 'Invalid FLASH session ID.' });
@@ -853,7 +858,7 @@ router.get('/:sessionId', requireAuth, rushActionLimiter, async (req: AuthReques
       });
     }
 
-    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified);
+    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const qIds = (session.questionIdsJson as number[]) || [];
     const qRows =
       qIds.length > 0
