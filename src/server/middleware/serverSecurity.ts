@@ -95,7 +95,7 @@ export function securityHeadersMiddleware(req: Request, res: Response, next: Nex
   }
 
   // Baseline CSP that blocks dangerous <object>/<base> vectors while preserving iframe previews,
-  // Vite dev HMR/inline scripts, Google/Firebase auth popups, Desmos, and Paymob Checkout.
+  // Vite dev HMR/inline scripts, Google/Firebase auth popups and Paymob Checkout.
   res.setHeader(
     'Content-Security-Policy',
     [

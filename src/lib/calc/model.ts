@@ -1,0 +1,259 @@
+import {
+  freeVariables,
+  parseLine,
+  ParseError,
+  type Node,
+  type ParsedLine,
+  type RelOp,
+} from './parser.ts';
+import { compile, type EvalEnv, type NumFn, type Scope, type UserFunction } from './evaluate.ts';
+
+export interface ExpressionInput {
+  id: string;
+  text: string;
+  color: string;
+  hidden?: boolean;
+  /** Slider range for variable definitions like "a = 2". */
+  slider?: { min: number; max: number; step: number };
+}
+
+export type ItemKind =
+  | 'empty'
+  | 'error'
+  | 'value' // 2+3, f(4), mean(1,2,3)
+  | 'vardef' // a = 3 (slider when the right side is a plain number)
+  | 'funcdef' // f(x) = ...  (graphed when it has the single parameter x)
+  | 'explicit-y' // y = f(x)
+  | 'explicit-x' // x = g(y)
+  | 'ineq-y' // y < f(x), y >= f(x)
+  | 'relation' // implicit: (x-1)^2 + y^2 = 4, x + y < 3, 3x + 5 = 20
+  | 'points'; // (2, 3) or [(1,2), (3,4)]
+
+export interface ModelItem {
+  id: string;
+  kind: ItemKind;
+  color: string;
+  hidden: boolean;
+  error?: string;
+  /** Undefined variables the user could create sliders for. */
+  missing: string[];
+  value?: number;
+  varName?: string;
+  isSlider?: boolean;
+  /** y as a function of x (explicit-y, ineq-y, funcdef of x). */
+  fx?: (x: number) => number;
+  /** x as a function of y (explicit-x). */
+  fy?: (y: number) => number;
+  /** Implicit relation H(x, y) compared with 0. */
+  hxy?: (x: number, y: number) => number;
+  op?: RelOp | null;
+  /** For ineq-y: shade above (y > f) or below (y < f). */
+  shade?: 'above' | 'below';
+  strict?: boolean;
+  /** Equations in x only (3x + 5 = 20): solved numerically. */
+  solveFor?: 'x';
+  points?: Array<[number, number]>;
+}
+
+export interface Model {
+  items: ModelItem[];
+  scope: Scope;
+  env: EvalEnv;
+}
+
+const GRAPH_VARS = new Set(['x', 'y']);
+const FUNC_DEF_RE = /^\s*([A-Za-wz])\s*\(\s*([A-Za-z](?:\s*,\s*[A-Za-z])*)\s*\)\s*=(?![=<>])/;
+
+const isVar = (n: Node, name?: string): n is { type: 'var'; name: string } =>
+  n.type === 'var' && (name === undefined || n.name === name);
+
+function flipOp(op: RelOp): RelOp {
+  return op === '<' ? '>' : op === '>' ? '<' : op === '<=' ? '>=' : op === '>=' ? '<=' : op;
+}
+
+export function buildModel(inputs: ExpressionInput[], angleMode: 'rad' | 'deg'): Model {
+  // 1. Which single letters are user functions (f(x) = …)?
+  const userFunctionNames = new Set<string>();
+  for (const inp of inputs) {
+    const m = FUNC_DEF_RE.exec(inp.text);
+    if (m) userFunctionNames.add(m[1]);
+  }
+
+  // 2. Parse every line.
+  const parsed: Array<{ input: ExpressionInput; line?: ParsedLine; error?: string }> = inputs.map(
+    (input) => {
+      if (!input.text.trim()) return { input };
+      try {
+        return { input, line: parseLine(input.text, userFunctionNames) };
+      } catch (err) {
+        return { input, error: err instanceof ParseError ? err.message : 'Can’t read this expression' };
+      }
+    }
+  );
+
+  // 3. Function definitions.
+  const functions: Record<string, UserFunction> = {};
+  for (const p of parsed) {
+    const l = p.line;
+    if (l && l.op === '=' && l.lhs.type === 'call' && userFunctionNames.has(l.lhs.name) && l.rhs) {
+      const params = l.lhs.args.filter((a) => isVar(a)).map((a) => (a as { name: string }).name);
+      if (params.length === l.lhs.args.length) functions[l.lhs.name] = { params, body: l.rhs };
+    }
+  }
+  const env: EvalEnv = { angleMode, functions };
+
+  // 4. Variable definitions (a = 3, b = 2a), resolved in dependency order.
+  const varDefs = new Map<string, Node>();
+  for (const p of parsed) {
+    const l = p.line;
+    if (l && l.op === '=' && l.rhs && isVar(l.lhs) && !GRAPH_VARS.has(l.lhs.name)) {
+      if (!freeVariables(l.rhs).has(l.lhs.name)) varDefs.set(l.lhs.name, l.rhs);
+    }
+  }
+  const scope: Scope = {};
+  for (let pass = 0; pass < varDefs.size + 1; pass++) {
+    let progressed = false;
+    for (const [name, rhs] of varDefs) {
+      if (name in scope) continue;
+      const deps = [...freeVariables(rhs)].filter((v) => !GRAPH_VARS.has(v));
+      if (deps.every((d) => d in scope)) {
+        scope[name] = compile(rhs, env)(scope);
+        progressed = true;
+      }
+    }
+    if (!progressed) break;
+  }
+
+  // Variables a graph may use without being "missing": x, y, defined vars, function params.
+  const missingIn = (nodes: Node[], extra: string[] = []) => {
+    const vars = new Set<string>();
+    nodes.forEach((n) => freeVariables(n, vars));
+    const known = new Set([...GRAPH_VARS, ...Object.keys(scope), ...extra]);
+    // variables used inside called user functions are bound by their params
+    return [...vars].filter((v) => !known.has(v) && !(v in functions)).sort();
+  };
+
+  const items: ModelItem[] = parsed.map(({ input, line, error }) => {
+    const base: ModelItem = {
+      id: input.id,
+      kind: 'empty',
+      color: input.color,
+      hidden: Boolean(input.hidden),
+      missing: [],
+    };
+    if (error) return { ...base, kind: 'error', error };
+    if (!line) return base;
+
+    const { lhs, op, rhs } = line;
+    const all = rhs ? [lhs, rhs] : [lhs];
+    const vars = new Set<string>();
+    all.forEach((n) => freeVariables(n, vars));
+
+    // Function definition
+    if (op === '=' && lhs.type === 'call' && lhs.name in functions && rhs) {
+      const fn = functions[lhs.name];
+      const missing = missingIn([rhs], fn.params);
+      if (fn.params.length === 1 && fn.params[0] === 'x' && missing.length === 0) {
+        const f = compile(rhs, env);
+        return { ...base, kind: 'funcdef', varName: lhs.name, fx: (x) => f(Object.assign(Object.create(scope), { x })) };
+      }
+      return { ...base, kind: 'funcdef', varName: lhs.name, missing };
+    }
+
+    // Variable definition
+    if (op === '=' && rhs && isVar(lhs) && !GRAPH_VARS.has(lhs.name) && varDefs.get(lhs.name) === rhs) {
+      const missing = missingIn([rhs]);
+      return {
+        ...base,
+        kind: 'vardef',
+        varName: lhs.name,
+        value: scope[lhs.name],
+        isSlider: rhs.type === 'num' || (rhs.type === 'neg' && rhs.arg.type === 'num'),
+        missing,
+      };
+    }
+
+    // Points: (a, b) or [(a,b), (c,d)]
+    if (!op && (lhs.type === 'tuple' || (lhs.type === 'list' && lhs.items.every((i) => i.type === 'tuple')))) {
+      const tuples = lhs.type === 'tuple' ? [lhs] : (lhs.items as Array<Extract<Node, { type: 'tuple' }>>);
+      if (tuples.some((t) => t.items.length !== 2)) return { ...base, kind: 'error', error: 'Points need two coordinates, like (2, 3)' };
+      const missing = missingIn(all).filter((v) => !GRAPH_VARS.has(v));
+      if (vars.has('x') || vars.has('y')) return { ...base, kind: 'error', error: 'Point coordinates can’t use x or y' };
+      const pts = tuples.map((t) => {
+        const fx = compile(t.items[0], env);
+        const fy = compile(t.items[1], env);
+        return [fx(scope), fy(scope)] as [number, number];
+      });
+      return { ...base, kind: 'points', points: pts, missing };
+    }
+
+    const missing = missingIn(all);
+    if (missing.length > 0) return { ...base, kind: 'error', missing, error: `Define ${missing.join(', ')} or add a slider` };
+
+    const withXY = (f: NumFn) => (x: number, y: number) => f(Object.assign(Object.create(scope), { x, y }));
+    const withX = (f: NumFn) => (x: number) => f(Object.assign(Object.create(scope), { x }));
+    const withY = (f: NumFn) => (y: number) => f(Object.assign(Object.create(scope), { y }));
+
+    // Plain expression
+    if (!op) {
+      if (vars.has('y') && !vars.has('x')) {
+        return { ...base, kind: 'error', error: 'To graph this, write it as an equation, e.g. x = …' };
+      }
+      if (vars.has('x') || vars.has('y')) {
+        if (vars.has('y')) return { ...base, kind: 'error', error: 'Add “= …” or “< …” to graph an expression in x and y' };
+        return { ...base, kind: 'explicit-y', fx: withX(compile(lhs, env)) };
+      }
+      return { ...base, kind: 'value', value: compile(lhs, env)(scope) };
+    }
+
+    if (!rhs) return { ...base, kind: 'error', error: 'Incomplete equation' };
+    const lhsVars = freeVariables(lhs);
+    const rhsVars = freeVariables(rhs);
+
+    // y = f(x)  /  f(x) = y  /  y < f(x)
+    const yAlone = (side: Node, other: Set<string>) => isVar(side, 'y') && !other.has('y');
+    if (yAlone(lhs, rhsVars) || yAlone(rhs, lhsVars)) {
+      const flipped = !yAlone(lhs, rhsVars);
+      const expr = flipped ? lhs : rhs;
+      const effOp = flipped ? flipOp(op) : op;
+      const fx = withX(compile(expr, env));
+      if (effOp === '=') return { ...base, kind: 'explicit-y', fx };
+      return {
+        ...base,
+        kind: 'ineq-y',
+        fx,
+        op: effOp,
+        shade: effOp === '>' || effOp === '>=' ? 'above' : 'below',
+        strict: effOp === '<' || effOp === '>',
+      };
+    }
+
+    // x = g(y)
+    const xAlone = (side: Node, other: Set<string>) => isVar(side, 'x') && !other.has('x');
+    if (op === '=' && (xAlone(lhs, rhsVars) || xAlone(rhs, lhsVars))) {
+      const expr = xAlone(lhs, rhsVars) ? rhs : lhs;
+      return { ...base, kind: 'explicit-x', fy: withY(compile(expr, env)) };
+    }
+
+    // Anything else: implicit relation H(x, y) = lhs - rhs compared with 0.
+    const l = compile(lhs, env);
+    const r = compile(rhs, env);
+    const h = withXY((s) => l(s) - r(s));
+    const onlyX = !vars.has('y') && vars.has('x');
+    if (!vars.has('x') && !vars.has('y')) {
+      // e.g. "2 + 2 = 4": just check it
+      const diff = h(0, 0);
+      return { ...base, kind: 'value', value: diff, op };
+    }
+    return {
+      ...base,
+      kind: 'relation',
+      hxy: h,
+      op,
+      strict: op === '<' || op === '>',
+      solveFor: onlyX && op === '=' ? 'x' : undefined,
+    };
+  });
+
+  return { items, scope, env };
+}

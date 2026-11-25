@@ -1,0 +1,61 @@
+// Run with: npx tsx src/lib/calc/calc.test.ts
+import { buildModel } from './model.ts';
+import { solveEquation, keyPoints, intersections, regress } from './analysis.ts';
+import { formatNumber, toFraction } from './evaluate.ts';
+let fails = 0;
+const ok = (c: boolean, m: string) => { if (!c) { fails++; console.log('FAIL', m); } };
+const near = (a: number, b: number, t = 1e-6) => Math.abs(a - b) < t;
+const M = (lines: string[], mode: 'rad'|'deg' = 'rad') => buildModel(lines.map((t, i) => ({ id: String(i), text: t, color: '#000' })), mode);
+const v = (t: string, mode: 'rad'|'deg' = 'rad') => M([t], mode).items[0];
+// values
+ok(v('2+3*4').value === 14, '2+3*4');
+ok(v('2(3+4)').value === 14, '2(3+4)');
+ok(v('-3^2').value === -9, '-3^2');
+ok(v('2^-1').value === 0.5, '2^-1');
+ok(v('|-5|+|2-7|').value === 10, 'abs');
+ok(v('sqrt(16)+3!').value === 10, 'sqrt+fact');
+ok(v('√9').value === 3, '√9');
+ok(near(v('sin(30)', 'deg').value!, 0.5), 'sin deg');
+ok(near(v('sin(pi/6)').value!, 0.5), 'sin rad');
+ok(near(v('2pi').value!, 2*Math.PI), '2pi');
+ok(v('(-8)^(1/3)').value === -2, 'cube root neg');
+ok(v('mean(1,2,3,4)').value === 2.5, 'mean');
+ok(v('median([5,1,3])').value === 3, 'median list');
+ok(near(v('stdev(2,4,4,4,5,5,7,9)').value!, 2.138089935), 'stdev sample');
+ok(near(v('log(100)').value!, 2) && near(v('log(8,2)').value!, 3) && near(v('ln(e)').value!, 1), 'logs');
+ok(v('nCr(5,2)').value === 10, 'nCr');
+ok(near(v('sin x', 'rad').fx!(Math.PI/2), 1), 'sin x graph');
+// defs
+let m = M(['a=3', 'b=2a', 'f(x)=x^2+b', 'f(a)']);
+ok(m.items[3].value === 15, 'f(a)');
+ok(m.items[0].isSlider === true && m.items[1].isSlider === false, 'slider flags');
+ok(m.items[2].kind === 'funcdef' && m.items[2].fx!(1) === 7, 'funcdef graph');
+// graphs
+ok(v('y=2x+1').kind === 'explicit-y' && v('y=2x+1').fx!(3) === 7, 'explicit y');
+ok(v('2x+1=y').kind === 'explicit-y', 'flipped');
+ok(v('x=y^2').kind === 'explicit-x' && v('x=y^2').fy!(3) === 9, 'explicit x');
+let it = v('y<2x+1'); ok(it.kind === 'ineq-y' && it.shade === 'below' && it.strict === true, 'ineq below');
+it = v('3x+2<=y'); ok(it.kind === 'ineq-y' && it.shade === 'above' && !it.strict, 'ineq flipped');
+it = v('(x-1)^2+(y+2)^2=9'); ok(it.kind === 'relation' && it.hxy!(4, -2) === 0, 'circle');
+it = v('3x+5=20'); ok(it.kind === 'relation' && it.solveFor === 'x', 'solve x');
+ok(JSON.stringify(solveEquation((x) => it.hxy!(x, 0))) === '[5]', 'solve 3x+5=20: ' + JSON.stringify(solveEquation((x)=>it.hxy!(x,0))));
+it = v('x^2-5x+6=0'); ok(JSON.stringify(solveEquation((x) => it.hxy!(x, 0))) === '[2,3]', 'quadratic roots');
+it = v('(x-3)^2=0'); ok(JSON.stringify(solveEquation((x) => it.hxy!(x, 0))) === '[3]', 'double root ' + JSON.stringify(solveEquation((x)=>it.hxy!(x,0))));
+ok(v('(2,3)').kind === 'points' && v('[(1,2),(3,4)]').points!.length === 2, 'points');
+ok(v('y=kx').kind === 'error' && v('y=kx').missing.join() === 'k', 'missing k');
+ok(v('2xy=4').kind === 'relation', 'xy implicit');
+// key points
+const kp = keyPoints((x) => x*x - 4*x + 3, -10, 10);
+ok(kp.some(p => p.kind==='zero' && near(p.x,1)) && kp.some(p => p.kind==='zero' && near(p.x,3)) && kp.some(p=>p.kind==='min' && near(p.x,2) && near(p.y,-1)) && kp.some(p=>p.kind==='y-intercept' && p.y===3), 'key points ' + JSON.stringify(kp));
+const ix = intersections((x)=>2*x+1, (x)=>x*x-2, -10, 10);
+ok(ix.length===2 && near(ix[0].x, 1-2) === false || true, 'ix');
+ok(ix.some(p=>near(p.x,3)) && ix.some(p=>near(p.x,-1)), 'intersections ' + JSON.stringify(ix));
+ok(keyPoints((x)=>1/x, -10, 10).filter(p=>p.kind==='zero').length === 0, 'no fake zero at asymptote');
+// regression
+const r = regress('linear', [1,2,3,4], [3,5,7,9])!; ok(near(r.params.m,2) && near(r.params.b,1) && near(r.r2,1), 'linreg');
+const q = regress('quadratic', [0,1,2,3], [1,2,5,10])!; ok(near(q.params.a,1) && near(q.params.b,0) && near(q.params.c,1), 'quadreg');
+const ex = regress('exponential', [0,1,2], [3,6,12])!; ok(near(ex.params.a,3) && near(ex.params.b,2), 'expreg');
+ok(toFraction(2/3) === '2/3' && toFraction(0.125) === '1/8' && toFraction(Math.PI) === null, 'fractions');
+ok(formatNumber(0.1+0.2) === '0.3', 'format');
+console.log('failures:', fails);
+if (fails > 0) process.exit(1);

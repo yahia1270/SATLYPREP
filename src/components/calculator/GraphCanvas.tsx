@@ -1,0 +1,561 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { ModelItem } from '../../lib/calc/model.ts';
+import type { KeyPoint } from '../../lib/calc/analysis.ts';
+import { formatNumber } from '../../lib/calc/evaluate.ts';
+
+export interface View {
+  xmin: number;
+  xmax: number;
+  ymin: number;
+  ymax: number;
+}
+
+export interface ExtraCurve {
+  id: string;
+  color: string;
+  fx?: (x: number) => number;
+  points?: Array<[number, number]>;
+}
+
+interface Props {
+  items: ModelItem[];
+  extras: ExtraCurve[];
+  view: View;
+  onViewChange: (v: View) => void;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  keyPoints: Array<KeyPoint & { color: string }>;
+  /** Keep 1 unit the same length on both axes (circles look round) as the panel resizes. */
+  squareUnits?: boolean;
+}
+
+const fmt4 = (v: number) => formatNumber(Math.round(v * 10000) / 10000, 8);
+
+/** "Nice" grid step (1, 2 or 5 × 10^n) so roughly `target` lines fit across `range`. */
+function niceStep(range: number, target: number): number {
+  const raw = range / target;
+  const p = 10 ** Math.floor(Math.log10(raw));
+  const n = raw / p;
+  return (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * p;
+}
+
+function withAlpha(hex: string, alpha: number): [number, number, number, number] {
+  const h = hex.replace('#', '');
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), Math.round(alpha * 255)];
+}
+
+export function GraphCanvas({ items, extras, view, onViewChange, selectedId, onSelect, keyPoints, squareUnits = true }: Props) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [size, setSize] = useState({ w: 400, h: 300 });
+  const [trace, setTrace] = useState<{ x: number; y: number; color: string } | null>(null);
+  const [hoverKey, setHoverKey] = useState<(KeyPoint & { color: string }) | null>(null);
+  const [pinnedKeys, setPinnedKeys] = useState<string[]>([]);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const r = el.getBoundingClientRect();
+      setSize({ w: Math.max(50, Math.floor(r.width)), h: Math.max(50, Math.floor(r.height)) });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    setTrace(null);
+    setPinnedKeys([]);
+  }, [selectedId]);
+
+  // Equal scale on both axes: adjust the y-range around its center to match the x scale.
+  useEffect(() => {
+    if (!squareUnits || size.w < 60 || size.h < 60) return;
+    const unitsPerPx = (view.xmax - view.xmin) / size.w;
+    const wantYr = unitsPerPx * size.h;
+    const yr = view.ymax - view.ymin;
+    if (Math.abs(yr - wantYr) / wantYr > 0.01) {
+      const cy = (view.ymax + view.ymin) / 2;
+      onViewChange({ ...view, ymin: cy - wantYr / 2, ymax: cy + wantYr / 2 });
+    }
+  }, [size, view, squareUnits, onViewChange]);
+
+  // Wheel zoom needs a non-passive native listener so the page doesn't scroll.
+  const wheelState = useRef({ view, size, onViewChange });
+  wheelState.current = { view, size, onViewChange };
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const { view: v, size: sz, onViewChange: change } = wheelState.current;
+      const r = canvas.getBoundingClientRect();
+      const px = e.clientX - r.left;
+      const py = e.clientY - r.top;
+      const factor = Math.exp(Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 120) * 0.0018);
+      const wx = v.xmin + (px / sz.w) * (v.xmax - v.xmin);
+      const wy = v.ymax - (py / sz.h) * (v.ymax - v.ymin);
+      change({
+        xmin: wx - (wx - v.xmin) * factor,
+        xmax: wx + (v.xmax - wx) * factor,
+        ymin: wy - (wy - v.ymin) * factor,
+        ymax: wy + (v.ymax - wy) * factor,
+      });
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const toPx = useCallback(
+    (x: number, y: number): [number, number] => [
+      ((x - view.xmin) / (view.xmax - view.xmin)) * size.w,
+      ((view.ymax - y) / (view.ymax - view.ymin)) * size.h,
+    ],
+    [size, view]
+  );
+  const toWorld = useCallback(
+    (px: number, py: number): [number, number] => [
+      view.xmin + (px / size.w) * (view.xmax - view.xmin),
+      view.ymax - (py / size.h) * (view.ymax - view.ymin),
+    ],
+    [size, view]
+  );
+
+  // ---- drawing ---------------------------------------------------------------------------
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = size.w * dpr;
+    canvas.height = size.h * dpr;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const { w, h } = size;
+    const xr = view.xmax - view.xmin;
+    const yr = view.ymax - view.ymin;
+    const X = (x: number) => ((x - view.xmin) / xr) * w;
+    const Y = (y: number) => ((view.ymax - y) / yr) * h;
+    const clampPx = (v: number) => Math.max(-1e5, Math.min(1e5, v));
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+
+    // grid
+    const xs = niceStep(xr, Math.max(4, w / 90));
+    const ys = niceStep(yr, Math.max(4, h / 90));
+    const drawGrid = (step: number, ystep: number, color: string) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let gx = Math.ceil(view.xmin / step) * step; gx <= view.xmax; gx += step) {
+        const px = Math.round(X(gx)) + 0.5;
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px, h);
+      }
+      for (let gy = Math.ceil(view.ymin / ystep) * ystep; gy <= view.ymax; gy += ystep) {
+        const py = Math.round(Y(gy)) + 0.5;
+        ctx.moveTo(0, py);
+        ctx.lineTo(w, py);
+      }
+      ctx.stroke();
+    };
+    drawGrid(xs / 5, ys / 5, '#f1f5f9');
+    drawGrid(xs, ys, '#e2e8f0');
+
+    // axes
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    const ax = X(0);
+    const ay = Y(0);
+    if (ax >= 0 && ax <= w) {
+      ctx.moveTo(ax, 0);
+      ctx.lineTo(ax, h);
+    }
+    if (ay >= 0 && ay <= h) {
+      ctx.moveTo(0, ay);
+      ctx.lineTo(w, ay);
+    }
+    ctx.stroke();
+
+    // axis numbers
+    ctx.fillStyle = '#475569';
+    ctx.font = '11px ui-sans-serif, system-ui, sans-serif';
+    const labelY = Math.min(h - 4, Math.max(12, ay + 13));
+    ctx.textAlign = 'center';
+    for (let gx = Math.ceil(view.xmin / xs) * xs; gx <= view.xmax; gx += xs) {
+      if (Math.abs(gx) < xs / 2) continue;
+      const t = formatNumber(Number(gx.toPrecision(10)), 6);
+      const tx = X(gx);
+      const tw = ctx.measureText(t).width;
+      if (tx - tw / 2 < 2 || tx + tw / 2 > w - 2) continue; // would be cut off at the edge
+      ctx.fillStyle = '#ffffffcc';
+      ctx.fillRect(tx - tw / 2 - 1, labelY - 10, tw + 2, 12);
+      ctx.fillStyle = '#475569';
+      ctx.fillText(t, tx, labelY);
+    }
+    ctx.textAlign = 'right';
+    const labelX = Math.min(w - 4, Math.max(28, ax - 4));
+    for (let gy = Math.ceil(view.ymin / ys) * ys; gy <= view.ymax; gy += ys) {
+      if (Math.abs(gy) < ys / 2) continue;
+      const t = formatNumber(Number(gy.toPrecision(10)), 6);
+      const ty = Y(gy) + 4;
+      if (ty - 10 < 2 || ty > h - 2) continue;
+      const tw = ctx.measureText(t).width;
+      ctx.fillStyle = '#ffffffcc';
+      ctx.fillRect(labelX - tw - 1, ty - 10, tw + 2, 12);
+      ctx.fillStyle = '#475569';
+      ctx.fillText(t, labelX, ty);
+    }
+    if (ax >= 0 && ax <= w && ay >= 0 && ay <= h) {
+      ctx.textAlign = 'right';
+      ctx.fillText('0', ax - 4, ay + 13);
+    }
+
+    const visible = items.filter((it) => !it.hidden);
+
+    // implicit relations and inequality shading (sampled on a coarse grid, scaled up)
+    const CELL = 4;
+    const cols = Math.ceil(w / CELL) + 1;
+    const rows = Math.ceil(h / CELL) + 1;
+    for (const it of visible) {
+      if (it.kind !== 'relation' || !it.hxy) continue;
+      const H = new Float64Array(cols * rows);
+      for (let j = 0; j < rows; j++) {
+        const wy = view.ymax - ((j * CELL) / h) * yr;
+        for (let i = 0; i < cols; i++) {
+          H[j * cols + i] = it.hxy(view.xmin + ((i * CELL) / w) * xr, wy);
+        }
+      }
+      if (it.op && it.op !== '=') {
+        const want = it.op === '<' || it.op === '<=' ? -1 : 1;
+        const off = document.createElement('canvas');
+        off.width = cols;
+        off.height = rows;
+        const octx = off.getContext('2d')!;
+        const img = octx.createImageData(cols, rows);
+        const [r, g, b, a] = withAlpha(it.color, 0.22);
+        for (let k = 0; k < cols * rows; k++) {
+          const v = H[k];
+          if (Number.isFinite(v) && Math.sign(v) === want) {
+            img.data[k * 4] = r;
+            img.data[k * 4 + 1] = g;
+            img.data[k * 4 + 2] = b;
+            img.data[k * 4 + 3] = a;
+          }
+        }
+        octx.putImageData(img, 0, 0);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(off, 0, 0, cols * CELL, rows * CELL);
+      }
+      // contour H = 0 (marching squares)
+      ctx.strokeStyle = it.color;
+      ctx.lineWidth = selectedId === it.id ? 3 : 2.25;
+      ctx.setLineDash(it.strict ? [7, 5] : []);
+      ctx.beginPath();
+      for (let j = 0; j < rows - 1; j++) {
+        for (let i = 0; i < cols - 1; i++) {
+          const a0 = H[j * cols + i];
+          const b0 = H[j * cols + i + 1];
+          const c0 = H[(j + 1) * cols + i + 1];
+          const d0 = H[(j + 1) * cols + i];
+          if (![a0, b0, c0, d0].every(Number.isFinite)) continue;
+          const idx = (a0 > 0 ? 8 : 0) | (b0 > 0 ? 4 : 0) | (c0 > 0 ? 2 : 0) | (d0 > 0 ? 1 : 0);
+          if (idx === 0 || idx === 15) continue;
+          // skip discontinuities (e.g. tan): a real zero crossing has small values nearby
+          const mx = Math.max(Math.abs(a0), Math.abs(b0), Math.abs(c0), Math.abs(d0));
+          const cx = view.xmin + (((i + 0.5) * CELL) / w) * xr;
+          const cy = view.ymax - (((j + 0.5) * CELL) / h) * yr;
+          const center = it.hxy(cx, cy);
+          if (Math.abs(center) > mx * 1.5) continue;
+          const x0 = i * CELL;
+          const y0 = j * CELL;
+          const lerp = (p: number, q: number) => (p === q ? 0.5 : p / (p - q));
+          const top: [number, number] = [x0 + lerp(a0, b0) * CELL, y0];
+          const right: [number, number] = [x0 + CELL, y0 + lerp(b0, c0) * CELL];
+          const bottom: [number, number] = [x0 + lerp(d0, c0) * CELL, y0 + CELL];
+          const left: [number, number] = [x0, y0 + lerp(a0, d0) * CELL];
+          const seg = (p: [number, number], q: [number, number]) => {
+            ctx.moveTo(p[0], p[1]);
+            ctx.lineTo(q[0], q[1]);
+          };
+          switch (idx) {
+            case 1: case 14: seg(left, bottom); break;
+            case 2: case 13: seg(bottom, right); break;
+            case 3: case 12: seg(left, right); break;
+            case 4: case 11: seg(top, right); break;
+            case 6: case 9: seg(top, bottom); break;
+            case 7: case 8: seg(left, top); break;
+            case 5:
+              if (center > 0) { seg(left, top); seg(bottom, right); } else { seg(top, right); seg(left, bottom); }
+              break;
+            case 10:
+              if (center > 0) { seg(top, right); seg(left, bottom); } else { seg(left, top); seg(bottom, right); }
+              break;
+          }
+        }
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // explicit y = f(x), shaded inequalities, extras (regression curves)
+    const plotFx = (f: (x: number) => number, color: string, width: number, dashed = false, shade?: 'above' | 'below') => {
+      const pts: Array<[number, number] | null> = [];
+      let prev: number | null = null;
+      for (let px = 0; px <= w; px += 1) {
+        const wx = view.xmin + (px / w) * xr;
+        const v = f(wx);
+        if (!Number.isFinite(v)) {
+          pts.push(null);
+          prev = null;
+          continue;
+        }
+        const py = Y(v);
+        if (prev !== null && Math.abs(py - prev) > h / 3) {
+          // possible asymptote: is the midpoint between the two values?
+          const mid = f(view.xmin + ((px - 0.5) / w) * xr);
+          const my = Y(mid);
+          if (!Number.isFinite(mid) || my < Math.min(py, prev) - 2 || my > Math.max(py, prev) + 2) pts.push(null);
+        }
+        pts.push([px, clampPx(py)]);
+        prev = py;
+      }
+      if (shade) {
+        ctx.fillStyle = `${color}38`;
+        let run: Array<[number, number]> = [];
+        const flush = () => {
+          if (run.length > 1) {
+            ctx.beginPath();
+            ctx.moveTo(run[0][0], shade === 'above' ? 0 : h);
+            for (const [qx, qy] of run) ctx.lineTo(qx, qy);
+            ctx.lineTo(run[run.length - 1][0], shade === 'above' ? 0 : h);
+            ctx.closePath();
+            ctx.fill();
+          }
+          run = [];
+        };
+        for (const p of pts) (p ? run.push(p) : flush());
+        flush();
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.setLineDash(dashed ? [7, 5] : []);
+      ctx.beginPath();
+      let pen = false;
+      for (const p of pts) {
+        if (!p) {
+          pen = false;
+          continue;
+        }
+        if (pen) ctx.lineTo(p[0], p[1]);
+        else ctx.moveTo(p[0], p[1]);
+        pen = true;
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    };
+
+    const plotFy = (f: (y: number) => number, color: string, width: number) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      let pen = false;
+      let prev: number | null = null;
+      for (let py = 0; py <= h; py += 1) {
+        const v = f(view.ymax - (py / h) * yr);
+        if (!Number.isFinite(v)) {
+          pen = false;
+          prev = null;
+          continue;
+        }
+        const px = clampPx(X(v));
+        if (prev !== null && Math.abs(px - prev) > w / 3) pen = false;
+        if (pen) ctx.lineTo(px, py);
+        else ctx.moveTo(px, py);
+        pen = true;
+        prev = px;
+      }
+      ctx.stroke();
+    };
+
+    for (const it of visible) {
+      const width = selectedId === it.id ? 3 : 2.25;
+      if ((it.kind === 'explicit-y' || it.kind === 'funcdef') && it.fx) plotFx(it.fx, it.color, width);
+      if (it.kind === 'ineq-y' && it.fx) plotFx(it.fx, it.color, width, it.strict, it.shade);
+      if (it.kind === 'explicit-x' && it.fy) plotFy(it.fy, it.color, width);
+    }
+    for (const e of extras) if (e.fx) plotFx(e.fx, e.color, 2.25);
+
+    // points
+    const drawPoint = (x: number, y: number, color: string, label?: string) => {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      const [px, py] = [X(x), Y(y)];
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      if (label) {
+        ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        const tw = ctx.measureText(label).width;
+        ctx.fillStyle = '#ffffffe6';
+        ctx.fillRect(px + 7, py - 19, tw + 6, 16);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(label, px + 10, py - 7);
+      }
+    };
+    for (const it of visible) {
+      if (it.kind === 'points' && it.points) {
+        for (const [x, y] of it.points) drawPoint(x, y, it.color, `(${fmt4(x)}, ${fmt4(y)})`);
+      }
+    }
+    for (const e of extras) for (const [x, y] of e.points ?? []) drawPoint(x, y, e.color);
+
+    // key points of the selected graph
+    for (const k of keyPoints) {
+      const [px, py] = [X(k.x), Y(k.y)];
+      if (px < -10 || px > w + 10 || py < -10 || py > h + 10) continue;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(px, py, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      const keyId = `${k.kind}:${k.x}:${k.y}`;
+      if (pinnedKeys.includes(keyId) || (hoverKey && hoverKey.x === k.x && hoverKey.y === k.y)) {
+        drawPoint(k.x, k.y, '#64748b', `(${fmt4(k.x)}, ${fmt4(k.y)})`);
+      }
+    }
+    if (trace) drawPoint(trace.x, trace.y, trace.color, `(${fmt4(trace.x)}, ${fmt4(trace.y)})`);
+  }, [items, extras, view, size, selectedId, keyPoints, trace, hoverKey, pinnedKeys]);
+
+  // ---- interaction ------------------------------------------------------------------------
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const dragStart = useRef<{ x: number; y: number; view: View; moved: boolean } | null>(null);
+  const pinchStart = useRef<{ dist: number; view: View; cx: number; cy: number } | null>(null);
+
+  const localXY = (e: React.PointerEvent) => {
+    const r = canvasRef.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+
+  const zoomAt = (px: number, py: number, factor: number, base: View = view) => {
+    const [wx, wy] = [
+      base.xmin + (px / size.w) * (base.xmax - base.xmin),
+      base.ymax - (py / size.h) * (base.ymax - base.ymin),
+    ];
+    onViewChange({
+      xmin: wx - (wx - base.xmin) * factor,
+      xmax: wx + (base.xmax - wx) * factor,
+      ymin: wy - (wy - base.ymin) * factor,
+      ymax: wy + (base.ymax - wy) * factor,
+    });
+  };
+
+  const nearestKeyPoint = (px: number, py: number) => {
+    let best: (KeyPoint & { color: string }) | null = null;
+    let bestD = 10;
+    for (const k of keyPoints) {
+      const [kx, ky] = toPx(k.x, k.y);
+      const d = Math.hypot(kx - px, ky - py);
+      if (d < bestD) {
+        best = k;
+        bestD = d;
+      }
+    }
+    return best;
+  };
+
+  const handleClick = (px: number, py: number) => {
+    const key = nearestKeyPoint(px, py);
+    if (key) {
+      const id = `${key.kind}:${key.x}:${key.y}`;
+      setPinnedKeys((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]));
+      return;
+    }
+    // trace the nearest y = f(x) curve under the pointer
+    const [wx] = toWorld(px, py);
+    let best: { id: string; y: number; color: string; d: number } | null = null;
+    for (const it of items) {
+      if (it.hidden || !it.fx || !['explicit-y', 'funcdef', 'ineq-y'].includes(it.kind)) continue;
+      const y = it.fx(wx);
+      if (!Number.isFinite(y)) continue;
+      const d = Math.abs(toPx(wx, y)[1] - py);
+      if (d < 12 && (!best || d < best.d)) best = { id: it.id, y, color: it.color, d };
+    }
+    if (best) {
+      onSelect(best.id);
+      setTrace({ x: wx, y: best.y, color: best.color });
+    } else {
+      setTrace(null);
+    }
+  };
+
+  return (
+    <div ref={wrapRef} className="relative w-full h-full overflow-hidden touch-none select-none">
+      <canvas
+        ref={canvasRef}
+        style={{ width: size.w, height: size.h }}
+        className="block cursor-grab active:cursor-grabbing"
+        role="img"
+        aria-label="Graph"
+        onPointerDown={(e) => {
+          (e.target as HTMLElement).setPointerCapture(e.pointerId);
+          const p = localXY(e);
+          pointers.current.set(e.pointerId, p);
+          if (pointers.current.size === 1) {
+            dragStart.current = { ...p, view, moved: false };
+          } else if (pointers.current.size === 2) {
+            const [a, b] = [...pointers.current.values()];
+            pinchStart.current = { dist: Math.hypot(a.x - b.x, a.y - b.y), view, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
+            dragStart.current = null;
+          }
+        }}
+        onPointerMove={(e) => {
+          const p = localXY(e);
+          if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, p);
+          if (pinchStart.current && pointers.current.size === 2) {
+            const [a, b] = [...pointers.current.values()];
+            const dist = Math.hypot(a.x - b.x, a.y - b.y);
+            if (dist > 0) zoomAt(pinchStart.current.cx, pinchStart.current.cy, pinchStart.current.dist / dist, pinchStart.current.view);
+            return;
+          }
+          const d = dragStart.current;
+          if (d) {
+            const dx = p.x - d.x;
+            const dy = p.y - d.y;
+            if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true;
+            if (d.moved) {
+              const ux = ((d.view.xmax - d.view.xmin) / size.w) * dx;
+              const uy = ((d.view.ymax - d.view.ymin) / size.h) * dy;
+              onViewChange({ xmin: d.view.xmin - ux, xmax: d.view.xmax - ux, ymin: d.view.ymin + uy, ymax: d.view.ymax + uy });
+            }
+            return;
+          }
+          setHoverKey(nearestKeyPoint(p.x, p.y));
+        }}
+        onPointerUp={(e) => {
+          const p = localXY(e);
+          pointers.current.delete(e.pointerId);
+          if (pointers.current.size < 2) pinchStart.current = null;
+          const d = dragStart.current;
+          dragStart.current = null;
+          if (d && !d.moved) handleClick(p.x, p.y);
+        }}
+        onPointerCancel={(e) => {
+          pointers.current.delete(e.pointerId);
+          dragStart.current = null;
+          pinchStart.current = null;
+        }}
+      />
+      {(trace || hoverKey) && (
+        <div className="sr-only" aria-live="polite">
+          {trace ? `Point (${fmt4(trace.x)}, ${fmt4(trace.y)})` : ''}
+        </div>
+      )}
+    </div>
+  );
+}
