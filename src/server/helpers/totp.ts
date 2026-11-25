@@ -5,16 +5,92 @@ const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const BCRYPT_COST = 12;
 
 let ephemeralFallbackKey: Buffer | null = null;
+let persistedKey: Buffer | null = null;
+let warnedAboutFallbackKey = false;
 
-function getEncryptionKey(): Buffer {
+const PERSISTED_KEY_SETTING = 'security.twoFactorEncryptionKey';
+
+function envEncryptionKey(): Buffer | null {
   const configured = process.env.TWO_FACTOR_ENCRYPTION_KEY?.trim();
   if (configured && configured.length >= 16) {
     return crypto.createHash('sha256').update(configured).digest();
+  }
+  return null;
+}
+
+/**
+ * Loads (or creates) the fallback 2FA encryption key stored in the database.
+ *
+ * The key has to be identical on every process start and on every server instance. A random
+ * per-process key (the old behaviour when TWO_FACTOR_ENCRYPTION_KEY is unset) meant that an
+ * administrator who enabled 2FA could never sign in again after the next restart or deploy,
+ * because their secret could no longer be decrypted.
+ *
+ * Call once at startup. TWO_FACTOR_ENCRYPTION_KEY, when set, still takes priority for new
+ * secrets; the stored key is kept as a decryption fallback so switching never locks anyone out.
+ */
+export async function initTwoFactorKey(): Promise<void> {
+  try {
+    // Imported lazily so this module stays usable in scripts/tests without a database.
+    const { db } = await import('../../db/index.ts');
+    const { appSettings } = await import('../../db/schema.ts');
+    const { eq } = await import('drizzle-orm');
+
+    const read = async () => {
+      const [row] = await db
+        .select()
+        .from(appSettings)
+        .where(eq(appSettings.key, PERSISTED_KEY_SETTING))
+        .limit(1);
+      const hex = (row?.valueJson as { key?: unknown } | undefined)?.key;
+      return typeof hex === 'string' && /^[0-9a-f]{64}$/i.test(hex) ? hex : null;
+    };
+
+    let hex = await read();
+    if (!hex) {
+      // onConflictDoNothing + re-read: safe when several instances start at the same time.
+      await db
+        .insert(appSettings)
+        .values({
+          key: PERSISTED_KEY_SETTING,
+          valueJson: { key: crypto.randomBytes(32).toString('hex') },
+          updatedByEmail: 'system',
+        })
+        .onConflictDoNothing({ target: appSettings.key });
+      hex = await read();
+    }
+    if (hex) persistedKey = Buffer.from(hex, 'hex');
+  } catch (err) {
+    console.error('[2FA] Could not load the persisted encryption key:', err);
+  }
+}
+
+/** Key used to encrypt new secrets. */
+function getEncryptionKey(): Buffer {
+  const fromEnv = envEncryptionKey();
+  if (fromEnv) return fromEnv;
+  if (persistedKey) return persistedKey;
+
+  if (!warnedAboutFallbackKey) {
+    warnedAboutFallbackKey = true;
+    console.warn(
+      '[2FA] No stable encryption key available (TWO_FACTOR_ENCRYPTION_KEY unset and database key not loaded): 2FA secrets will not survive a restart.'
+    );
   }
   if (!ephemeralFallbackKey) {
     ephemeralFallbackKey = crypto.randomBytes(32);
   }
   return ephemeralFallbackKey;
+}
+
+/** Every key a stored secret might have been encrypted with, most likely first. */
+function getDecryptionKeys(): Buffer[] {
+  const keys: Buffer[] = [];
+  const fromEnv = envEncryptionKey();
+  if (fromEnv) keys.push(fromEnv);
+  if (persistedKey) keys.push(persistedKey);
+  if (ephemeralFallbackKey) keys.push(ephemeralFallbackKey);
+  return keys;
 }
 
 export function encryptTotpSecret(secret: string): string {
@@ -28,33 +104,26 @@ export function encryptTotpSecret(secret: string): string {
 
 export function decryptTotpSecret(payload: string): string | null {
   if (!payload) return null;
-  try {
-    const parts = payload.split('.');
-    if (parts.length !== 3) {
-      // If it wasn't encrypted with AES-GCM (e.g. legacy plain text secret), return as-is if valid base32
-      return payload.trim();
-    }
-    const [ivHex, tagHex, dataHex] = parts;
-    const key = getEncryptionKey();
-    const decipher = crypto.createDecipheriv(
-      'aes-256-gcm',
-      key,
-      Buffer.from(ivHex, 'hex')
-    );
-    decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
-    const plain = Buffer.concat([
-      decipher.update(Buffer.from(dataHex, 'hex')),
-      decipher.final(),
-    ]);
-    return plain.toString('utf8');
-  } catch {
-    // Fallback: if decryption fails (e.g. server restarted without persistent TWO_FACTOR_ENCRYPTION_KEY),
-    // check if the raw payload itself is a valid plaintext secret
-    if (payload.length >= 8 && /^[A-Z2-7]+=*$/i.test(payload)) {
-      return payload.trim();
-    }
-    return null;
+  const parts = payload.split('.');
+  if (parts.length !== 3) {
+    // If it wasn't encrypted with AES-GCM (e.g. legacy plain text secret), return as-is if valid base32
+    return payload.trim();
   }
+  const [ivHex, tagHex, dataHex] = parts;
+  for (const key of getDecryptionKeys()) {
+    try {
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
+      decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+      const plain = Buffer.concat([
+        decipher.update(Buffer.from(dataHex, 'hex')),
+        decipher.final(),
+      ]);
+      return plain.toString('utf8');
+    } catch {
+      // Wrong key for this secret: try the next candidate.
+    }
+  }
+  return null;
 }
 
 export function base32Encode(buf: Buffer): string {
