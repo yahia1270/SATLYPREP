@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { and, asc, count, desc, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
@@ -247,7 +247,7 @@ const adminQuestionsQuerySchema = z.object({
     .default(100),
   search: z.string().max(120).optional(),
   quality: z
-    .enum(['all', 'missing_diagram', 'short_explanation', 'grid_in', 'multiple_choice'])
+    .enum(['all', 'missing_diagram', 'has_diagram', 'short_explanation', 'grid_in', 'multiple_choice'])
     .optional(),
 });
 
@@ -275,6 +275,8 @@ function adminQualityWhere(quality: string | undefined) {
           sql`coalesce(${questions.passageText}, '') ~* ${FIGURE_MENTION_REGEX}`
         )
       );
+    case 'has_diagram':
+      return and(isNotNull(questions.diagramUrl), ne(questions.diagramUrl, ''));
     case 'short_explanation':
       return or(
         sql`char_length(btrim(${questions.explanation})) < ${SHORT_EXPLANATION_CHARS}`,
@@ -913,7 +915,9 @@ router.patch('/questions/:id', async (req: AuthRequest, res) => {
     await db.transaction(async (tx) => {
       await tx.update(questions).set(updateSet).where(eq(questions.id, id));
 
-      if (choices && !isSprQuestionType(nextType)) {
+      if (isSprQuestionType(nextType)) {
+        await tx.delete(answerChoices).where(eq(answerChoices.questionId, id));
+      } else if (choices) {
         for (const c of choices) {
           await tx
             .insert(answerChoices)
@@ -1012,30 +1016,47 @@ const bulkImportRowSchema = z.object({
   domainSlug: z.string().trim().min(2),
   topicSlug: z.string().trim().min(2),
   difficulty: z.enum(['easy', 'medium', 'hard', 'boss']),
-  passageText: z.string().optional(),
+  passageText: z.string().nullable().optional(),
   promptText: z.string().min(3),
   // questionType: "multiple_choice" (default) or "student_produced_response" (grid-in).
-  questionType: z.enum(['multiple_choice', SPR_QUESTION_TYPE]).optional(),
-  choiceA: z.string().optional(),
-  choiceB: z.string().optional(),
-  choiceC: z.string().optional(),
-  choiceD: z.string().optional(),
-  correctChoice: z.string().trim().max(200).optional(),
+  questionType: z
+    .preprocess((val) => {
+      const s = String(val ?? '').trim().toLowerCase();
+      if (!s) return undefined;
+      if (
+        s === 'spr' ||
+        s === 'grid-in' ||
+        s === 'grid_in' ||
+        s === 'student-produced-response' ||
+        s === 'student_produced_response'
+      ) {
+        return SPR_QUESTION_TYPE;
+      }
+      if (s === 'mc' || s === 'multiple_choice' || s === 'multiple-choice') {
+        return 'multiple_choice';
+      }
+      return val;
+    }, z.enum(['multiple_choice', SPR_QUESTION_TYPE]).optional()),
+  choiceA: z.string().nullable().optional(),
+  choiceB: z.string().nullable().optional(),
+  choiceC: z.string().nullable().optional(),
+  choiceD: z.string().nullable().optional(),
+  correctChoice: z.string().trim().max(200).nullable().optional(),
   // Grid-in only: accepted answers separated by "|" or ";" (e.g. "1/2|0.5").
-  acceptedAnswers: z.string().trim().max(200).optional(),
+  acceptedAnswers: z.string().trim().max(200).nullable().optional(),
   explanation: z.string().min(3),
-  hintA: z.string().optional(),
-  hintB: z.string().optional(),
-  hintC: z.string().optional(),
-  hintD: z.string().optional(),
-  wrongExplanationA: z.string().optional(),
-  wrongExplanationB: z.string().optional(),
-  wrongExplanationC: z.string().optional(),
-  wrongExplanationD: z.string().optional(),
+  hintA: z.string().nullable().optional(),
+  hintB: z.string().nullable().optional(),
+  hintC: z.string().nullable().optional(),
+  hintD: z.string().nullable().optional(),
+  wrongExplanationA: z.string().nullable().optional(),
+  wrongExplanationB: z.string().nullable().optional(),
+  wrongExplanationC: z.string().nullable().optional(),
+  wrongExplanationD: z.string().nullable().optional(),
   isPublished: z.boolean().default(true),
-  isPremium: z.boolean().optional(),
-  diagramUrl: z.string().optional(),
-  subtopic: z.string().optional(),
+  isPremium: z.boolean().nullable().optional(),
+  diagramUrl: z.string().nullable().optional(),
+  subtopic: z.string().nullable().optional(),
 });
 
 type BulkImportRowInput = z.infer<typeof bulkImportRowSchema>;
@@ -1271,6 +1292,7 @@ async function analyzeBulkImportRows(rawRows: unknown[]) {
     pushIfChanged('domainSlug', 'Domain', oldDom, r.domainSlug);
     pushIfChanged('topicSlug', 'Topic', oldTop, r.topicSlug);
     pushIfChanged('difficulty', 'Difficulty', existing.difficulty, r.difficulty);
+    pushIfChanged('questionType', 'Question Type', existing.questionType, r.questionType);
     pushIfChanged('passageText', 'Passage', existing.passageText, r.passageText);
     pushIfChanged('promptText', 'Question', existing.promptText, r.promptText);
 
@@ -1422,34 +1444,38 @@ router.post('/questions/import', async (req: AuthRequest, res) => {
             isPublished: r.isPublished,
             updatedAt: new Date(),
           };
-          if (r.isPremium !== undefined) {
-            updateValues.isPremium = r.isPremium;
+          if (r.isPremium !== undefined && r.isPremium !== null) {
+            updateValues.isPremium = Boolean(r.isPremium);
           }
           if (r.diagramUrl !== undefined) {
-            updateValues.diagramUrl = r.diagramUrl.trim() || null;
+            updateValues.diagramUrl = r.diagramUrl ? r.diagramUrl.trim() || null : null;
           }
           if (r.subtopic !== undefined) {
-            updateValues.subtopic = r.subtopic.trim() || null;
+            updateValues.subtopic = r.subtopic ? r.subtopic.trim() || null : null;
           }
 
           await tx.update(questions).set(updateValues).where(eq(questions.id, existing.id));
 
-          for (const c of item.choiceMap) {
-            await tx
-              .insert(answerChoices)
-              .values({
-                questionId: existing.id,
-                label: c.label,
-                choiceText: c.text,
-                wrongExplanation: c.hint,
-              })
-              .onConflictDoUpdate({
-                target: [answerChoices.questionId, answerChoices.label],
-                set: {
+          if (isSprQuestionType(r.questionType)) {
+            await tx.delete(answerChoices).where(eq(answerChoices.questionId, existing.id));
+          } else {
+            for (const c of item.choiceMap) {
+              await tx
+                .insert(answerChoices)
+                .values({
+                  questionId: existing.id,
+                  label: c.label,
                   choiceText: c.text,
                   wrongExplanation: c.hint,
-                },
-              });
+                })
+                .onConflictDoUpdate({
+                  target: [answerChoices.questionId, answerChoices.label],
+                  set: {
+                    choiceText: c.text,
+                    wrongExplanation: c.hint,
+                  },
+                });
+            }
           }
         });
 
@@ -1472,15 +1498,15 @@ router.post('/questions/import', async (req: AuthRequest, res) => {
             domainId: item.domainId,
             topicId: item.topicId,
             difficulty: r.difficulty,
-            passageText: r.passageText?.trim() || null,
+            passageText: r.passageText ? r.passageText.trim() || null : null,
             promptText: r.promptText,
             questionType: r.questionType ?? 'multiple_choice',
             correctChoice: r.correctChoice!,
             explanation: r.explanation,
             isPublished: r.isPublished,
-            ...(r.isPremium !== undefined ? { isPremium: r.isPremium } : {}),
-            ...(r.diagramUrl !== undefined ? { diagramUrl: r.diagramUrl.trim() || null } : {}),
-            ...(r.subtopic !== undefined ? { subtopic: r.subtopic.trim() || null } : {}),
+            ...(r.isPremium !== undefined && r.isPremium !== null ? { isPremium: Boolean(r.isPremium) } : {}),
+            ...(r.diagramUrl !== undefined ? { diagramUrl: r.diagramUrl ? r.diagramUrl.trim() || null : null } : {}),
+            ...(r.subtopic !== undefined ? { subtopic: r.subtopic ? r.subtopic.trim() || null : null } : {}),
           })
           .returning();
 

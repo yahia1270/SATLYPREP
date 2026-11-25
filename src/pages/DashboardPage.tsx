@@ -82,8 +82,16 @@ interface PublicOverview {
 }
 
 export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) => void }) {
-  const { profile, apiFetch, signInWithGoogle, usage, isPremium, subscription, inGracePeriod } =
-    useAuth();
+  const {
+    loading: authLoading,
+    profile,
+    apiFetch,
+    signInWithGoogle,
+    usage,
+    isPremium,
+    subscription,
+    inGracePeriod,
+  } = useAuth();
   const [dashboardData, setDashboardData] = useState<DashboardAnalytics | null>(null);
   const [publicOverview, setPublicOverview] = useState<PublicOverview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -92,6 +100,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
   const publishedExamCount = usePublishedExamCount();
 
   useEffect(() => {
+    if (authLoading) return;
     let active = true;
     const loadNews = () => {
       apiFetch<{ items: NewsAnnouncementDTO[] }>('/api/account/news')
@@ -108,7 +117,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
       active = false;
       window.removeEventListener('satly:news-updated', loadNews);
     };
-  }, [apiFetch, profile]);
+  }, [apiFetch, authLoading, profile?.id]);
 
   useEffect(() => {
     let active = true;

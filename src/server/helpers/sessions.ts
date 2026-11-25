@@ -1,14 +1,22 @@
 import crypto from 'crypto';
+import net from 'node:net';
 import type { Request, Response } from 'express';
 import { and, desc, eq, gt, isNull } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { userSessions, users } from '../../db/schema.ts';
+import { getClientIp, normalizeIp } from '../middleware/rateLimit.ts';
 
 export const SATLY_SESSION_COOKIE = 'satly_session';
+export const SATLY_CSRF_COOKIE = 'satly_csrf';
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+export const ADMIN_GATE_TTL_MS = 30 * 60 * 1000; // 30 minutes max before re-entering admin code
 
 export function hashSessionToken(rawToken: string): string {
   return crypto.createHash('sha256').update(rawToken).digest('hex');
+}
+
+export function generateCsrfToken(): string {
+  return crypto.randomBytes(24).toString('hex');
 }
 
 export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
@@ -31,8 +39,11 @@ export function parseCookies(cookieHeader: string | undefined): Record<string, s
 }
 
 export function isHttpsRequest(req: Request): boolean {
+  if (req.secure) return true;
   const xfProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
-  return req.secure || xfProto === 'https';
+  if (xfProto === 'https') return true;
+  const xfSsl = String(req.headers['x-forwarded-ssl'] || '').trim().toLowerCase();
+  return xfSsl === 'on';
 }
 
 export function setSessionCookie(
@@ -69,6 +80,92 @@ export function clearSessionCookie(res: Response, req: Request): void {
     parts.push('Secure', 'Partitioned');
   }
   res.append('Set-Cookie', parts.join('; '));
+}
+
+export function setCsrfCookie(
+  res: Response,
+  req: Request,
+  csrfToken: string,
+  maxAgeMs = SESSION_TTL_MS
+): void {
+  const maxAgeSec = Math.max(0, Math.floor(maxAgeMs / 1000));
+  const https = isHttpsRequest(req);
+  const parts = [
+    `${SATLY_CSRF_COOKIE}=${encodeURIComponent(csrfToken)}`,
+    'Path=/',
+    `Max-Age=${maxAgeSec}`,
+    https ? 'SameSite=None' : 'SameSite=Lax',
+  ];
+  if (https) {
+    parts.push('Secure', 'Partitioned');
+  }
+  res.append('Set-Cookie', parts.join('; '));
+}
+
+export function clearCsrfCookie(res: Response, req: Request): void {
+  const https = isHttpsRequest(req);
+  const parts = [
+    `${SATLY_CSRF_COOKIE}=`,
+    'Path=/',
+    'Max-Age=0',
+    https ? 'SameSite=None' : 'SameSite=Lax',
+  ];
+  if (https) {
+    parts.push('Secure', 'Partitioned');
+  }
+  res.append('Set-Cookie', parts.join('; '));
+}
+
+export function getClientIpRangeKey(rawIp: string | undefined | null): string {
+  const ip = normalizeIp(rawIp);
+  if (!ip || ip === 'unknown') return '';
+  if (ip === '::1' || ip.startsWith('127.')) return 'loopback';
+  const version = net.isIP(ip);
+  if (version === 4) {
+    const parts = ip.split('.');
+    return parts.length === 4 ? `v4:${parts[0]}.${parts[1]}.${parts[2]}` : `v4:${ip}`;
+  }
+  if (version === 6) {
+    const groups = ip.toLowerCase().split(':').slice(0, 3);
+    return `v6:${groups.join(':')}`;
+  }
+  return '';
+}
+
+export function timingSafeCsrfMatch(cookieVal: string | undefined, headerVal: string | undefined): boolean {
+  const a = String(cookieVal || '').trim();
+  const b = String(headerVal || '').trim();
+  if (!a || !b || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+}
+
+export function isAdminSessionBindingValid(
+  session: typeof userSessions.$inferSelect,
+  req: Request
+): boolean {
+  const reqUa = summarizeUserAgent(req.headers['user-agent']);
+  if (session.userAgent && reqUa !== session.userAgent) {
+    return false;
+  }
+  const sessionRange = getClientIpRangeKey(session.ipAddress);
+  const reqRange = getClientIpRangeKey(getClientIp(req));
+  if (
+    sessionRange &&
+    reqRange &&
+    sessionRange !== 'loopback' &&
+    reqRange !== 'loopback' &&
+    sessionRange !== reqRange
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function isAdminGateFresh(session: typeof userSessions.$inferSelect): boolean {
+  if (!session.adminGateVerified || !session.adminGateVerifiedAt) return false;
+  const verifiedMs = new Date(session.adminGateVerifiedAt).getTime();
+  if (Number.isNaN(verifiedMs)) return false;
+  return Date.now() - verifiedMs <= ADMIN_GATE_TTL_MS;
 }
 
 export function summarizeUserAgent(uaRaw: string | undefined): string {
@@ -119,6 +216,74 @@ export async function createDbSession(params: {
       revokedAt: null,
     })
     .returning();
+
+  return { rawToken, session };
+}
+
+export async function rotateDbSession(params: {
+  oldSessionId?: number | null;
+  userId: number;
+  userAgent?: string;
+  ipAddress?: string;
+  twoFactorVerified?: boolean;
+  adminGateVerified?: boolean;
+}) {
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const tokenHash = hashSessionToken(rawToken);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+
+  const session = await db.transaction(async (tx) => {
+    if (params.oldSessionId) {
+      await tx
+        .update(userSessions)
+        .set({
+          revokedAt: now,
+          adminGateVerified: false,
+          adminGateVerifiedAt: null,
+        })
+        .where(
+          and(
+            eq(userSessions.id, params.oldSessionId),
+            eq(userSessions.userId, params.userId),
+            isNull(userSessions.revokedAt)
+          )
+        );
+    } else {
+      await tx
+        .update(userSessions)
+        .set({
+          revokedAt: now,
+          adminGateVerified: false,
+          adminGateVerifiedAt: null,
+        })
+        .where(
+          and(
+            eq(userSessions.userId, params.userId),
+            isNull(userSessions.revokedAt)
+          )
+        );
+    }
+
+    const [created] = await tx
+      .insert(userSessions)
+      .values({
+        userId: params.userId,
+        tokenHash,
+        userAgent: summarizeUserAgent(params.userAgent),
+        ipAddress: (params.ipAddress || '').slice(0, 64),
+        twoFactorVerified: Boolean(params.twoFactorVerified),
+        adminGateVerified: Boolean(params.adminGateVerified),
+        adminGateVerifiedAt: params.adminGateVerified ? now : null,
+        createdAt: now,
+        lastSeenAt: now,
+        expiresAt,
+        revokedAt: null,
+      })
+      .returning();
+
+    return created;
+  });
 
   return { rawToken, session };
 }

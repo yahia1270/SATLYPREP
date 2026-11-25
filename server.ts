@@ -17,6 +17,7 @@ import { validatePaymobEnv } from './src/server/services/paymob.ts';
 import {
   apiErrorHandler,
   corsPolicyMiddleware,
+  csrfProtectionMiddleware,
   enforceHttpsInProduction,
   globalApiDdosLimiter,
   registerProcessErrorMonitoring,
@@ -41,6 +42,7 @@ async function startServer() {
   app.use(enforceHttpsInProduction);
   app.use(securityHeadersMiddleware);
   app.use('/api', corsPolicyMiddleware);
+  app.use('/api', csrfProtectionMiddleware);
   app.use(
     ['/api/admin/questions/import', '/api/admin/questions/import-preview'],
     express.json({ limit: '50mb' })

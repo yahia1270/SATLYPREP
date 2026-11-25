@@ -630,13 +630,22 @@ router.post('/:sessionId/answer', requireAuth, rushActionLimiter, async (req: Au
         questionOrder: z.number().int().min(1),
         selectedChoice: z.string().trim().min(1).max(8).refine(isPlausibleSubmittedResponse, 'Enter A–D or a valid numeric answer.').nullable(),
         isExpired: z.boolean().default(false),
-        timeSpentMs: z.number().int().min(0).max(3600000),
+        timeSpentMs: z
+          .number()
+          .int('timeSpentMs must be a whole number of milliseconds.')
+          .min(0, 'timeSpentMs out of allowed range (0–3600000 ms).')
+          .max(3600000, 'timeSpentMs out of allowed range (0–3600000 ms).'),
       })
       .strict();
 
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Invalid FLASH answer payload.' });
+      const firstIssue = parsed.error.issues[0];
+      const msg =
+        firstIssue?.path?.[0] === 'timeSpentMs'
+          ? firstIssue.message
+          : firstIssue?.message || 'Invalid FLASH answer payload.';
+      return res.status(400).json({ error: msg });
     }
 
     const [session] = await db

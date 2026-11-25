@@ -33,14 +33,21 @@ import {
   requireAdmin2faForSensitive,
 } from '../helpers/adminSecurity.ts';
 import {
+  SATLY_CSRF_COOKIE,
   SATLY_SESSION_COOKIE,
+  clearCsrfCookie,
   clearSessionCookie,
   createDbSession,
   findActiveDbSessionByRawToken,
+  generateCsrfToken,
+  isAdminGateFresh,
+  isAdminSessionBindingValid,
   listActiveUserSessions,
   parseCookies,
   revokeAllUserSessions,
   revokeSingleSession,
+  rotateDbSession,
+  setCsrfCookie,
   setSessionCookie,
 } from '../helpers/sessions.ts';
 import {
@@ -119,6 +126,17 @@ const adminGateVerifyLimiter = createRateLimiter({
     return authReq.dbUser?.id ? `user:${authReq.dbUser.id}` : `ip:${getClientIp(req)}`;
   },
   message: 'Too many administrator access code attempts. Please wait 15 minutes and try again.',
+});
+
+// 0. Issue or return double-submit CSRF token cookie
+router.get('/csrf', (req, res) => {
+  const cookies = parseCookies(req.headers.cookie);
+  let csrfToken = String(cookies[SATLY_CSRF_COOKIE] || '').trim();
+  if (!csrfToken) {
+    csrfToken = generateCsrfToken();
+    setCsrfCookie(res, req, csrfToken);
+  }
+  res.json({ csrfToken });
 });
 
 // 1. Password strength policy pre-validation (OWASP checks)
@@ -399,17 +417,12 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
       }
     }
 
-    // Check if an existing active header token or session cookie already exists for this user
+    // Check if an existing active HttpOnly session cookie already exists for this user
     const cookies = parseCookies(req.headers.cookie);
-    const headerSessionToken = String(
-      req.headers['x-satly-session-token'] || req.headers['x-session-token'] || ''
-    ).trim();
     const cookieSessionToken = String(cookies[SATLY_SESSION_COOKIE] || '').trim();
-    const tokenCandidates = Array.from(new Set([headerSessionToken, cookieSessionToken].filter(Boolean)));
-    let matchedRawToken: string | undefined;
     let session: Awaited<ReturnType<typeof findActiveDbSessionByRawToken>> = null;
-    for (const candidate of tokenCandidates) {
-      const candidateSession = await findActiveDbSessionByRawToken(candidate);
+    if (cookieSessionToken) {
+      const candidateSession = await findActiveDbSessionByRawToken(cookieSessionToken);
       if (
         candidateSession &&
         candidateSession.userId === dbUser.id &&
@@ -417,21 +430,40 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
           dbUser.sessionInvalidatedBefore &&
           new Date(candidateSession.createdAt).getTime() <
             new Date(dbUser.sessionInvalidatedBefore).getTime()
-        )
+        ) &&
+        (dbUser.role !== 'admin' || isAdminSessionBindingValid(candidateSession, req))
       ) {
         session = candidateSession;
-        matchedRawToken = candidate;
-        break;
       }
     }
 
     const forceNew = Boolean(req.body?.forceNew);
-    let sessionToken: string | undefined = session && !forceNew ? matchedRawToken : undefined;
-    if (!session || forceNew) {
+    const authTimeMs = (decoded.auth_time || 0) * 1000;
+    const isFreshSignInEvent =
+      session && authTimeMs > 0 && authTimeMs > new Date(session.createdAt).getTime() + 1000;
+    const shouldRotateExisting = Boolean(session && (forceNew || isFreshSignInEvent));
+
+    let csrfToken = String(cookies[SATLY_CSRF_COOKIE] || '').trim();
+    const userAgent = String(req.headers['user-agent'] || '');
+
+    if (shouldRotateExisting && session) {
+      const rotated = await rotateDbSession({
+        oldSessionId: session.id,
+        userId: dbUser.id,
+        userAgent,
+        ipAddress: getClientIp(req),
+        twoFactorVerified: !dbUser.twoFactorEnabled,
+        adminGateVerified: false,
+      });
+      session = rotated.session;
+      setSessionCookie(res, req, rotated.rawToken);
+      csrfToken = generateCsrfToken();
+      setCsrfCookie(res, req, csrfToken);
+      recentSessionMints.delete(`${dbUser.id}|${decoded.iat}|${userAgent}`);
+    } else if (!session) {
       // One sign-in = one session. If the same Firebase ID token (same iat) on the same device
       // already minted a session moments ago (e.g. onAuthStateChanged + explicit sign-in call
-      // racing), hand back that session instead of creating a duplicate.
-      const userAgent = String(req.headers['user-agent'] || '');
+      // racing), reuse that mint instead of creating a duplicate.
       const dedupeKey = `${dbUser.id}|${decoded.iat}|${userAgent}`;
       pruneRecentSessionMints();
       let mint = recentSessionMints.get(dedupeKey);
@@ -456,21 +488,25 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
         .where(eq(userSessions.id, created.session.id))
         .limit(1);
       session = fresh && !fresh.revokedAt ? fresh : created.session;
-      sessionToken = created.rawToken;
       setSessionCookie(res, req, created.rawToken);
+      csrfToken = generateCsrfToken();
+      setCsrfCookie(res, req, csrfToken);
+    } else if (!csrfToken) {
+      csrfToken = generateCsrfToken();
+      setCsrfCookie(res, req, csrfToken);
     }
 
     const twoFactorVerified = dbUser.twoFactorEnabled ? session.twoFactorVerified : true;
     const requiresTwoFactor =
       dbUser.role === 'admin' && dbUser.twoFactorEnabled && !twoFactorVerified;
     const adminGateVerified =
-      dbUser.role === 'admin' ? Boolean(session.adminGateVerified) : true;
+      dbUser.role === 'admin' ? isAdminGateFresh(session) : true;
     const requiresAdminGate = dbUser.role === 'admin' && !adminGateVerified;
 
     res.json({
       user: sanitizeAccountUser(dbUser),
       sessionId: session.id,
-      sessionToken,
+      csrfToken,
       emailVerified: dbUser.emailVerified,
       security: {
         emailVerified: dbUser.emailVerified,
@@ -498,22 +534,20 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
 router.post('/logout', async (req, res) => {
   try {
     const cookies = parseCookies(req.headers.cookie);
-    const headerSessionToken = String(
-      req.headers['x-satly-session-token'] || req.headers['x-session-token'] || ''
-    ).trim();
     const cookieSessionToken = String(cookies[SATLY_SESSION_COOKIE] || '').trim();
-    const candidates = Array.from(new Set([headerSessionToken, cookieSessionToken].filter(Boolean)));
-    for (const raw of candidates) {
-      const session = await findActiveDbSessionByRawToken(raw);
+    if (cookieSessionToken) {
+      const session = await findActiveDbSessionByRawToken(cookieSessionToken);
       if (session) {
         await revokeSingleSession(session.id, session.userId);
       }
     }
     clearSessionCookie(res, req);
+    clearCsrfCookie(res, req);
     res.json({ loggedOut: true });
   } catch (error) {
     console.error('Error in POST /api/auth/logout:', error);
     clearSessionCookie(res, req);
+    clearCsrfCookie(res, req);
     res.json({ loggedOut: true });
   }
 });
@@ -528,6 +562,7 @@ router.post(
       const user = req.dbUser!;
       await revokeAllUserSessions(user.id);
       clearSessionCookie(res, req);
+      clearCsrfCookie(res, req);
 
       // Best-effort Firebase refresh-token revocation (non-blocking if Starter-tier IAM restricts it)
       adminAuth.revokeRefreshTokens(user.uid).catch(() => {});
@@ -582,6 +617,7 @@ router.delete('/sessions/:id', requireAuthAllowUnverified, async (req: AuthReque
     const isCurrent = req.dbSession?.id === sessionId;
     if (isCurrent) {
       clearSessionCookie(res, req);
+      clearCsrfCookie(res, req);
     }
     res.json({ revoked: true, isCurrent });
   } catch (error) {
@@ -782,25 +818,23 @@ router.post(
 
       clearRateLimit('auth-2fa-verify', `${getClientIp(req)}:${user.id}`);
 
-      if (req.dbSession) {
-        await db
-          .update(userSessions)
-          .set({ twoFactorVerified: true, lastSeenAt: new Date() })
-          .where(and(eq(userSessions.id, req.dbSession.id), eq(userSessions.userId, user.id)));
-      } else {
-        const created = await createDbSession({
-          userId: user.id,
-          userAgent: String(req.headers['user-agent'] || ''),
-          ipAddress: getClientIp(req),
-          twoFactorVerified: true,
-        });
-        setSessionCookie(res, req, created.rawToken);
-      }
+      const rotated = await rotateDbSession({
+        oldSessionId: req.dbSession?.id ?? null,
+        userId: user.id,
+        userAgent: String(req.headers['user-agent'] || ''),
+        ipAddress: getClientIp(req),
+        twoFactorVerified: true,
+        adminGateVerified: false,
+      });
+      setSessionCookie(res, req, rotated.rawToken);
+      const csrfToken = generateCsrfToken();
+      setCsrfCookie(res, req, csrfToken);
 
       res.json({
         verified: true,
         usedBackupCode,
         remainingBackupCodesCount,
+        csrfToken,
       });
     } catch (error) {
       console.error('Error in POST /api/auth/2fa/verify:', error);
@@ -993,50 +1027,20 @@ router.post(
       }
 
       clearRateLimit('auth-admin-gate-verify', `user:${user.id}`);
-      const now = new Date();
 
-      // Ensure every active session for this administrator is marked verified
-      await db
-        .update(userSessions)
-        .set({ adminGateVerified: true, adminGateVerifiedAt: now, lastSeenAt: now })
-        .where(and(eq(userSessions.userId, user.id), isNull(userSessions.revokedAt)));
-
-      let sessionToken: string | undefined;
-      let activeSession = req.dbSession;
-      const cookies = parseCookies(req.headers.cookie);
-      const headerSessionToken = String(
-        req.headers['x-satly-session-token'] || req.headers['x-session-token'] || ''
-      ).trim();
-      const cookieSessionToken = String(cookies[SATLY_SESSION_COOKIE] || '').trim();
-      const tokenCandidates = Array.from(
-        new Set([headerSessionToken, cookieSessionToken].filter(Boolean))
-      );
-
-      let incomingRawToken: string | undefined;
-      let verifiedRawSession: Awaited<ReturnType<typeof findActiveDbSessionByRawToken>> = null;
-      for (const candidate of tokenCandidates) {
-        const candidateSession = await findActiveDbSessionByRawToken(candidate);
-        if (candidateSession && candidateSession.userId === user.id) {
-          verifiedRawSession = candidateSession;
-          incomingRawToken = candidate;
-          break;
-        }
-      }
-
-      if (!activeSession || !verifiedRawSession || !incomingRawToken) {
-        const created = await createDbSession({
-          userId: user.id,
-          userAgent: String(req.headers['user-agent'] || ''),
-          ipAddress: getClientIp(req),
-          twoFactorVerified: !user.twoFactorEnabled,
-          adminGateVerified: true,
-        });
-        activeSession = created.session;
-        sessionToken = created.rawToken;
-        setSessionCookie(res, req, created.rawToken);
-      } else {
-        sessionToken = incomingRawToken;
-      }
+      // Rotate the session token and bind the elevated admin-gate unlock strictly to THIS session.
+      // Any captured pre-unlock session token is immediately revoked.
+      const rotated = await rotateDbSession({
+        oldSessionId: req.dbSession?.id ?? null,
+        userId: user.id,
+        userAgent: String(req.headers['user-agent'] || ''),
+        ipAddress: getClientIp(req),
+        twoFactorVerified: user.twoFactorEnabled ? Boolean(req.dbSession?.twoFactorVerified) : true,
+        adminGateVerified: true,
+      });
+      setSessionCookie(res, req, rotated.rawToken);
+      const csrfToken = generateCsrfToken();
+      setCsrfCookie(res, req, csrfToken);
 
       await logSecurityEvent({
         eventType: 'ADMIN_GATE_UNLOCKED',
@@ -1047,11 +1051,11 @@ router.post(
 
       res.json({
         verified: true,
-        sessionToken,
+        csrfToken,
         security: {
           emailVerified: Boolean(user.emailVerified),
           twoFactorEnabled: user.twoFactorEnabled,
-          twoFactorVerified: user.twoFactorEnabled ? Boolean(activeSession?.twoFactorVerified) : true,
+          twoFactorVerified: user.twoFactorEnabled ? Boolean(rotated.session.twoFactorVerified) : true,
           requiresTwoFactor: false,
           adminGateVerified: true,
           requiresAdminGate: false,
@@ -1077,7 +1081,23 @@ router.post('/admin-gate/lock', requireAuth, async (req: AuthRequest, res) => {
       .update(userSessions)
       .set({ adminGateVerified: false, adminGateVerifiedAt: null })
       .where(and(eq(userSessions.userId, user.id), isNull(userSessions.revokedAt)));
-    res.json({ locked: true });
+
+    let csrfToken: string | undefined;
+    if (req.dbSession) {
+      const rotated = await rotateDbSession({
+        oldSessionId: req.dbSession.id,
+        userId: user.id,
+        userAgent: String(req.headers['user-agent'] || ''),
+        ipAddress: getClientIp(req),
+        twoFactorVerified: user.twoFactorEnabled ? Boolean(req.dbSession.twoFactorVerified) : true,
+        adminGateVerified: false,
+      });
+      setSessionCookie(res, req, rotated.rawToken);
+      csrfToken = generateCsrfToken();
+      setCsrfCookie(res, req, csrfToken);
+    }
+
+    res.json({ locked: true, ...(csrfToken ? { csrfToken } : {}) });
   } catch (error) {
     console.error('Error in POST /api/auth/admin-gate/lock:', error);
     res.status(500).json({ error: 'Failed to lock administrator session.' });

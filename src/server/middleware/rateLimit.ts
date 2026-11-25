@@ -120,6 +120,11 @@ export function normalizeIp(rawIp: string | undefined | null): string {
 }
 
 export function getClientIp(req: Request): string {
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const normalizedForwarded = normalizeIp(forwarded);
+  if (normalizedForwarded !== 'unknown') {
+    return normalizedForwarded;
+  }
   const fromExpress = normalizeIp(req.ip);
   if (fromExpress !== 'unknown') {
     return fromExpress;

@@ -594,10 +594,10 @@ export function AdminQuestionEditModal({
                       const file = e.target.files?.[0];
                       e.target.value = '';
                       if (!file) return;
-                      if (diagramAlt.trim().length < 3) {
-                        setError('Enter alt text describing the figure before uploading.');
-                        return;
-                      }
+                      const resolvedAlt =
+                        diagramAlt.trim().length >= 3
+                          ? diagramAlt.trim()
+                          : (file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ').trim() || 'Figure diagram');
                       if (file.size > 3 * 1024 * 1024) {
                         setError('Diagram images must be 3 MB or smaller.');
                         return;
@@ -613,9 +613,10 @@ export function AdminQuestionEditModal({
                         });
                         const r = await apiFetch<{ url: string }>('/api/admin/question-diagrams', {
                           method: 'POST',
-                          body: JSON.stringify({ dataUrl, altText: diagramAlt.trim() }),
+                          body: JSON.stringify({ dataUrl, altText: resolvedAlt }),
                         });
                         setDiagramUrl(r.url);
+                        if (!diagramAlt.trim()) setDiagramAlt(resolvedAlt);
                         setDiagramPreviewFailed(false);
                       } catch (err) {
                         setError(err instanceof Error ? err.message : 'Diagram upload failed.');

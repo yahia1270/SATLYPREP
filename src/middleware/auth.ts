@@ -10,12 +10,19 @@ import {
   getUserWithSubscription,
 } from '../db/users.ts';
 import { userSessions } from '../db/schema.ts';
+import { logSecurityEvent } from '../server/helpers/securityAudit.ts';
 import {
+  SATLY_CSRF_COOKIE,
   SATLY_SESSION_COOKIE,
+  clearCsrfCookie,
   clearSessionCookie,
   findActiveDbSessionByRawToken,
+  isAdminGateFresh,
+  isAdminSessionBindingValid,
   isRawTokenRevoked,
   parseCookies,
+  revokeSingleSession,
+  timingSafeCsrfMatch,
   touchDbSession,
 } from '../server/helpers/sessions.ts';
 
@@ -29,34 +36,47 @@ export interface AuthRequest extends Request {
 
 const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
-function passesCsrfCheck(req: Request): boolean {
+function passesCsrfCheck(req: Request, cookies: Record<string, string>): boolean {
   if (!MUTATION_METHODS.has(req.method.toUpperCase())) {
-    return true;
-  }
-  const xrw = String(req.headers['x-requested-with'] || '').trim();
-  if (xrw.toLowerCase() === 'xmlhttprequest') {
     return true;
   }
   const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
   const origin = String(req.headers.origin || '').trim();
-  if (origin && host) {
-    try {
-      const originHost = new URL(origin).host;
-      if (originHost === host) return true;
-    } catch {
-      return false;
-    }
-  }
   const referer = String(req.headers.referer || '').trim();
-  if (referer && host) {
+
+  let hasTrustedOrigin = false;
+  if (origin) {
+    if (!host) return false;
     try {
-      const refererHost = new URL(referer).host;
-      if (refererHost === host) return true;
+      if (new URL(origin).host !== host) return false;
+      hasTrustedOrigin = true;
+    } catch {
+      return false;
+    }
+  } else if (referer) {
+    if (!host) return false;
+    try {
+      if (new URL(referer).host !== host) return false;
+      hasTrustedOrigin = true;
     } catch {
       return false;
     }
   }
-  return false;
+
+  const xrw = String(req.headers['x-requested-with'] || '').trim().toLowerCase() === 'xmlhttprequest';
+  if (!hasTrustedOrigin && !xrw) {
+    return false;
+  }
+
+  const csrfCookie = cookies[SATLY_CSRF_COOKIE];
+  if (csrfCookie) {
+    const headerCsrf = String(req.headers['x-csrf-token'] || '');
+    if (!timingSafeCsrfMatch(csrfCookie, headerCsrf)) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 function isTokenInvalidatedByLogoutAll(
@@ -87,31 +107,23 @@ async function resolveAuth(
     }
 > {
   const cookies = parseCookies(req.headers.cookie);
-  const headerSessionToken = String(
-    req.headers['x-satly-session-token'] || req.headers['x-session-token'] || ''
-  ).trim();
   const cookieSessionToken = String(cookies[SATLY_SESSION_COOKIE] || '').trim();
-  const tokenCandidates = Array.from(new Set([headerSessionToken, cookieSessionToken].filter(Boolean)));
   const authHeader = req.headers.authorization;
   const bearerToken =
     authHeader && authHeader.startsWith('Bearer ')
       ? authHeader.slice('Bearer '.length).trim()
       : '';
 
-  // 1. Prefer server-backed X-Satly-Session-Token header or HttpOnly session cookie
-  if (tokenCandidates.length > 0) {
-    let dbSession: Awaited<ReturnType<typeof findActiveDbSessionByRawToken>> = null;
-    for (const candidate of tokenCandidates) {
-      dbSession = await findActiveDbSessionByRawToken(candidate);
-      if (dbSession) break;
-    }
+  // 1. Authenticate server-backed sessions strictly from the HttpOnly cookie (never request headers)
+  if (cookieSessionToken) {
+    const dbSession = await findActiveDbSessionByRawToken(cookieSessionToken);
 
     if (dbSession) {
-      if (!bearerToken && !passesCsrfCheck(req)) {
+      if (!bearerToken && !passesCsrfCheck(req, cookies)) {
         return {
           ok: false,
           status: 403,
-          error: 'Invalid request origin or missing CSRF header.',
+          error: 'Invalid request origin or missing CSRF token.',
           code: 'CSRF_FAILED',
         };
       }
@@ -120,6 +132,7 @@ async function resolveAuth(
       if (dbUser) {
         if (dbUser.isBanned) {
           clearSessionCookie(res, req);
+          clearCsrfCookie(res, req);
           const err = new BannedAccountError(dbUser.banReason);
           return {
             ok: false,
@@ -136,6 +149,7 @@ async function resolveAuth(
         const sessionCreatedMs = new Date(dbSession.createdAt).getTime();
         if (invalidatedBefore && sessionCreatedMs < invalidatedBefore) {
           clearSessionCookie(res, req);
+          clearCsrfCookie(res, req);
           return {
             ok: false,
             status: 401,
@@ -144,18 +158,56 @@ async function resolveAuth(
           };
         }
 
+        // Bind administrator sessions to the original User-Agent and IP subnet
+        if (dbUser.role === 'admin' && !isAdminSessionBindingValid(dbSession, req)) {
+          await revokeSingleSession(dbSession.id, dbUser.id);
+          clearSessionCookie(res, req);
+          clearCsrfCookie(res, req);
+          void logSecurityEvent({
+            eventType: 'ADMIN_SESSION_BINDING_MISMATCH',
+            severity: 'alert',
+            req,
+            userId: dbUser.id,
+            userEmail: dbUser.email,
+            endpoint: req.originalUrl || req.path,
+            details: { sessionId: dbSession.id },
+          });
+          return {
+            ok: false,
+            status: 401,
+            error: 'Your administrator session failed device or network verification. Please sign in again.',
+            code: 'SESSION_REVOKED',
+          };
+        }
+
+        let adminGateVerified = dbUser.role !== 'admin';
+        if (dbUser.role === 'admin') {
+          if (isAdminGateFresh(dbSession)) {
+            adminGateVerified = true;
+          } else {
+            adminGateVerified = false;
+            if (dbSession.adminGateVerified) {
+              await db
+                .update(userSessions)
+                .set({ adminGateVerified: false, adminGateVerifiedAt: null })
+                .where(eq(userSessions.id, dbSession.id))
+                .catch(() => {});
+            }
+          }
+        }
+
         void touchDbSession(dbSession).catch(() => {});
         req.dbUser = dbUser;
         req.dbSession = dbSession;
         req.twoFactorVerified = dbSession.twoFactorVerified;
-        req.adminGateVerified = dbSession.adminGateVerified;
+        req.adminGateVerified = adminGateVerified;
         return { ok: true };
       }
     } else {
-      // Cookie or header token was invalid, expired, or explicitly revoked
+      // Cookie was invalid, expired, or explicitly revoked
       clearSessionCookie(res, req);
-      const primaryToken = headerSessionToken || cookieSessionToken;
-      const explicitlyRevoked = primaryToken ? await isRawTokenRevoked(primaryToken) : false;
+      clearCsrfCookie(res, req);
+      const explicitlyRevoked = await isRawTokenRevoked(cookieSessionToken);
       if (!bearerToken || (explicitlyRevoked && !options.allowRevokedCookieFallbackToBearer)) {
         return {
           ok: false,
@@ -167,7 +219,8 @@ async function resolveAuth(
     }
   }
 
-  // 2. Authenticate via Firebase ID Token Bearer header
+  // 2. Fallback: Authenticate via Firebase ID Token Bearer header (no session cookie present).
+  // Never inherit adminGateVerified or 2FA state from another session row.
   if (!bearerToken) {
     return {
       ok: false,
@@ -213,30 +266,57 @@ async function resolveAuth(
       };
     }
 
-    // Link active user session so admin verification & 2FA state are preserved across iframe calls
-    const [latestDbSession] = await db
+    req.dbUser = dbUser;
+
+    // Resolve active unrevoked session for this authenticated user on this device
+    const now = new Date();
+    const candidateSessions = await db
       .select()
       .from(userSessions)
       .where(
         and(
           eq(userSessions.userId, dbUser.id),
           isNull(userSessions.revokedAt),
-          gt(userSessions.expiresAt, new Date())
+          gt(userSessions.expiresAt, now)
         )
       )
-      .orderBy(desc(userSessions.lastSeenAt), desc(userSessions.id))
-      .limit(1);
+      .orderBy(desc(userSessions.id))
+      .limit(5);
 
-    req.dbUser = dbUser;
-    if (latestDbSession) {
-      req.dbSession = latestDbSession;
-      req.twoFactorVerified = latestDbSession.twoFactorVerified;
-      req.adminGateVerified = latestDbSession.adminGateVerified;
-      void touchDbSession(latestDbSession).catch(() => {});
-    } else {
-      req.twoFactorVerified = !dbUser.twoFactorEnabled;
-      req.adminGateVerified = dbUser.role !== 'admin';
+    let matchingSession: typeof userSessions.$inferSelect | undefined;
+    if (candidateSessions.length > 0) {
+      if (dbUser.role === 'admin') {
+        matchingSession = candidateSessions.find((s) => isAdminSessionBindingValid(s, req));
+      } else {
+        matchingSession = candidateSessions[0];
+      }
     }
+
+    let adminGateVerified = dbUser.role !== 'admin';
+    let twoFactorVerified = !dbUser.twoFactorEnabled;
+
+    if (dbUser.role === 'admin' && matchingSession) {
+      if (isAdminGateFresh(matchingSession)) {
+        adminGateVerified = true;
+      } else if (matchingSession.adminGateVerified) {
+        await db
+          .update(userSessions)
+          .set({ adminGateVerified: false, adminGateVerifiedAt: null })
+          .where(eq(userSessions.id, matchingSession.id))
+          .catch(() => {});
+        matchingSession.adminGateVerified = false;
+        matchingSession.adminGateVerifiedAt = null;
+      }
+      twoFactorVerified = matchingSession.twoFactorVerified;
+    }
+
+    if (matchingSession) {
+      void touchDbSession(matchingSession).catch(() => {});
+    }
+
+    req.dbSession = matchingSession;
+    req.twoFactorVerified = twoFactorVerified;
+    req.adminGateVerified = adminGateVerified;
     return { ok: true };
   } catch (error) {
     if (error instanceof BannedAccountError) {

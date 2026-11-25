@@ -31,7 +31,14 @@ import {
   requireAuth,
   requireAuthAllowUnverified,
 } from '../../middleware/auth.ts';
-import { clearSessionCookie } from '../helpers/sessions.ts';
+import {
+  SATLY_CSRF_COOKIE,
+  clearCsrfCookie,
+  clearSessionCookie,
+  generateCsrfToken,
+  parseCookies,
+  setCsrfCookie,
+} from '../helpers/sessions.ts';
 import { sanitizeAccountUser } from './auth.ts';
 import {
   computeSubscriptionEntitlement,
@@ -124,7 +131,15 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
 
     const [platformSettings] = await db.select().from(rushSettings).limit(1);
 
+    const cookies = parseCookies(req.headers.cookie);
+    let csrfToken = String(cookies[SATLY_CSRF_COOKIE] || '').trim();
+    if (!csrfToken) {
+      csrfToken = generateCsrfToken();
+      setCsrfCookie(res, req, csrfToken);
+    }
+
     res.json({
+      csrfToken,
       user: {
         id: user.id,
         uid: user.uid,
@@ -388,6 +403,7 @@ router.delete('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) =
 
     await db.delete(users).where(eq(users.id, user.id));
     clearSessionCookie(res, req);
+    clearCsrfCookie(res, req);
 
     try {
       await adminAuth.deleteUser(user.uid);

@@ -984,6 +984,43 @@ export function AdminDashboardPage({
     }
   };
 
+  const normalizeImportRow = (rawRow: Record<string, unknown>): Record<string, unknown> => {
+    const row = { ...rawRow };
+    const pubRaw = String(row.isPublished ?? '').trim().toLowerCase();
+    const out: Record<string, unknown> = {
+      ...row,
+      isPublished:
+        pubRaw === ''
+          ? row.isPublished === undefined
+            ? true
+            : Boolean(row.isPublished)
+          : pubRaw !== 'false' && pubRaw !== '0',
+    };
+    if (typeof row.isPremium === 'string' && row.isPremium.trim() !== '') {
+      out.isPremium = row.isPremium.trim().toLowerCase() === 'true';
+    } else if (typeof row.isPremium === 'boolean') {
+      out.isPremium = row.isPremium;
+    } else {
+      delete out.isPremium;
+    }
+    const typeRaw = String(row.questionType ?? '').trim().toLowerCase();
+    if (!typeRaw) {
+      delete out.questionType;
+    } else if (
+      ['spr', 'grid-in', 'grid_in', 'student-produced-response', 'student_produced_response'].includes(typeRaw)
+    ) {
+      out.questionType = 'student_produced_response';
+    } else if (['multiple_choice', 'multiple-choice', 'mcq'].includes(typeRaw)) {
+      out.questionType = 'multiple_choice';
+    } else {
+      out.questionType = typeRaw;
+    }
+    if (!String(row.acceptedAnswers ?? '').trim()) {
+      delete out.acceptedAnswers;
+    }
+    return out;
+  };
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -996,7 +1033,19 @@ export function AdminDashboardPage({
       reader.onload = () => {
         try {
           const parsed = JSON.parse(String(reader.result));
-          setImportRows(Array.isArray(parsed) ? parsed : []);
+          const rawList: Record<string, unknown>[] = Array.isArray(parsed)
+            ? parsed
+            : Array.isArray(parsed?.questions)
+            ? parsed.questions
+            : Array.isArray(parsed?.data)
+            ? parsed.data
+            : [];
+          if (rawList.length === 0) {
+            setError('JSON file contains no valid question array (expected an array or { questions: [...] }).');
+            setImportRows([]);
+            return;
+          }
+          setImportRows(rawList.map((item) => normalizeImportRow(item)));
         } catch {
           setError('Invalid JSON file format.');
         }
@@ -1007,24 +1056,9 @@ export function AdminDashboardPage({
         header: true,
         skipEmptyLines: true,
         complete: (results) => {
-          const normalized = (results.data as Array<Record<string, string>>).map((row) => {
-            const pubRaw = String(row.isPublished ?? '').trim().toLowerCase();
-            const out: Record<string, unknown> = {
-              ...row,
-              isPublished: pubRaw !== 'false' && pubRaw !== '0',
-            };
-            if (typeof row.isPremium === 'string' && row.isPremium.trim() !== '') {
-              out.isPremium = row.isPremium.trim().toLowerCase() === 'true';
-            } else {
-              delete out.isPremium;
-            }
-            // Optional grid-in columns: drop blanks so multiple-choice rows validate as before.
-            const typeRaw = String(row.questionType ?? '').trim().toLowerCase();
-            if (!typeRaw) delete out.questionType;
-            else out.questionType = typeRaw === 'spr' || typeRaw === 'grid-in' ? 'student_produced_response' : typeRaw;
-            if (!String(row.acceptedAnswers ?? '').trim()) delete out.acceptedAnswers;
-            return out;
-          });
+          const normalized = (results.data as Array<Record<string, unknown>>).map((row) =>
+            normalizeImportRow(row)
+          );
           setImportRows(normalized);
         },
         error: (err) => setError(err.message),

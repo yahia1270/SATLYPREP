@@ -31,6 +31,7 @@ import {
 } from '../helpers/securityAudit.ts';
 
 import { MAX_PLAUSIBLE_SOLVE_MS, resolveServerTimedMs } from '../helpers/answerTiming.ts';
+import { filterCompleteExamIds } from '../helpers/examBuilder.ts';
 
 import {
   isPlausibleSubmittedResponse,
@@ -186,11 +187,13 @@ function resolveActiveModuleForAttempt(
 
 router.get('/availability', examsCatalogLimiter, async (_req, res) => {
   try {
+    await ensureSeeded();
     const rows = await db
       .select({ id: exams.id })
       .from(exams)
       .where(eq(exams.isPublished, true));
-    res.json({ publishedCount: rows.length });
+    const completeIds = await filterCompleteExamIds(rows.map((r) => r.id));
+    res.json({ publishedCount: completeIds.size });
   } catch (error) {
     console.error('Error in GET /api/exams/availability:', error);
     res.status(500).json({ error: 'Failed to load test availability.' });
@@ -200,11 +203,14 @@ router.get('/availability', examsCatalogLimiter, async (_req, res) => {
 router.get('/', optionalAuth, examsCatalogLimiter, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
-    const publishedExams = await db
+    const rawPublishedExams = await db
       .select()
       .from(exams)
       .where(eq(exams.isPublished, true))
       .orderBy(exams.id);
+
+    const completeIds = await filterCompleteExamIds(rawPublishedExams.map((e) => e.id));
+    const publishedExams = rawPublishedExams.filter((e) => completeIds.has(e.id));
 
     const examIds = publishedExams.map((e) => e.id);
     const allExamModules =
@@ -487,7 +493,12 @@ router.post('/attempts/:attemptId/answer', requireAuth, examActionLimiter, async
         questionId: z.number().int().positive(),
         selectedChoice: z.string().trim().min(1).max(8).refine(isPlausibleSubmittedResponse, 'Enter A–D or a valid numeric answer.').nullable().optional(),
         isMarkedForReview: z.boolean().optional(),
-        timeSpentMs: z.number().int().min(0).max(3600000).optional(),
+        timeSpentMs: z
+          .number()
+          .int('timeSpentMs must be a whole number of milliseconds.')
+          .min(0, 'timeSpentMs out of allowed range (0–3600000 ms).')
+          .max(3600000, 'timeSpentMs out of allowed range (0–3600000 ms).')
+          .optional(),
       })
       .strict();
 
@@ -502,7 +513,12 @@ router.post('/attempts/:attemptId/answer', requireAuth, examActionLimiter, async
           keys: req.body && typeof req.body === 'object' ? Object.keys(req.body).slice(0, 15) : [],
         },
       });
-      return res.status(400).json({ error: 'Invalid exam answer payload.' });
+      const firstIssue = parsed.error.issues[0];
+      const msg =
+        firstIssue?.path?.[0] === 'timeSpentMs'
+          ? firstIssue.message
+          : firstIssue?.message || 'Invalid exam answer payload.';
+      return res.status(400).json({ error: msg });
     }
 
     const [attempt] = await db

@@ -9,6 +9,15 @@ export const REQUIRED_MODULE_QUESTION_COUNT: Record<string, number> = {
   math: 22,
 };
 
+export const CANONICAL_EXAM_MODULES = [
+  { section: 'reading-writing', moduleNumber: 1, variant: 'base', title: 'Reading & Writing — Module 1', durationMinutes: 32 },
+  { section: 'reading-writing', moduleNumber: 2, variant: 'easier', title: 'Reading & Writing — Module 2 (Standard)', durationMinutes: 32 },
+  { section: 'reading-writing', moduleNumber: 2, variant: 'harder', title: 'Reading & Writing — Module 2 (Upper Adaptive)', durationMinutes: 32 },
+  { section: 'math', moduleNumber: 1, variant: 'base', title: 'Math — Module 1', durationMinutes: 35 },
+  { section: 'math', moduleNumber: 2, variant: 'easier', title: 'Math — Module 2 (Standard)', durationMinutes: 35 },
+  { section: 'math', moduleNumber: 2, variant: 'harder', title: 'Math — Module 2 (Upper Adaptive)', durationMinutes: 35 },
+] as const;
+
 export function requiredQuestionCountForModule(mod: { section: string; questionCount: number }) {
   return REQUIRED_MODULE_QUESTION_COUNT[mod.section] ?? mod.questionCount;
 }
@@ -107,15 +116,34 @@ function takeFrom(
 
 /**
  * Tops up every module of an exam to its required question count from the published question
- * bank. Existing assignments are kept (nothing is deleted). Upper Adaptive ("harder") modules get
- * hard questions first, Standard ("easier") modules get easy questions first, and Module 1 gets a
- * balanced easy/medium/hard mix.
+ * bank (creating any missing canonical modules first). Existing assignments are kept.
  */
 export async function autoFillExamModules(examId: number): Promise<ModuleFillReport[]> {
   const [exam] = await db.select().from(exams).where(eq(exams.id, examId)).limit(1);
   if (!exam) throw new Error('Exam not found.');
 
-  const mods = await db.select().from(examModules).where(eq(examModules.examId, examId));
+  let mods = await db.select().from(examModules).where(eq(examModules.examId, examId));
+  const defaultRoutingPct = mods[0]?.routingThresholdPct ?? 65;
+  const existingKeys = new Set(mods.map((m) => `${m.section}|${m.moduleNumber}|${m.variant}`));
+  const missingDefs = CANONICAL_EXAM_MODULES.filter(
+    (d) => !existingKeys.has(`${d.section}|${d.moduleNumber}|${d.variant}`)
+  );
+  if (missingDefs.length > 0) {
+    await db.insert(examModules).values(
+      missingDefs.map((d) => ({
+        examId,
+        section: d.section,
+        moduleNumber: d.moduleNumber,
+        variant: d.variant,
+        title: d.title,
+        durationMinutes: d.durationMinutes,
+        questionCount: REQUIRED_MODULE_QUESTION_COUNT[d.section],
+        routingThresholdPct: defaultRoutingPct,
+      }))
+    );
+    mods = await db.select().from(examModules).where(eq(examModules.examId, examId));
+  }
+
   const allSubjects = await db.select().from(subjects);
   const subjectIdBySlug = new Map(allSubjects.map((s) => [s.slug, s.id]));
 
@@ -249,10 +277,20 @@ export async function autoFillExamModules(examId: number): Promise<ModuleFillRep
     });
   }
 
+  // Keep exams.totalQuestions in sync with the 4-module test-taker total (27+27+22+22 = 98 when full)
+  const testRunTotal = reports
+    .filter((r) => r.variant === 'base' || r.variant === 'harder')
+    .reduce((sum, r) => sum + Math.min(r.after, r.required), 0);
+  if (testRunTotal > 0 && exam.totalQuestions !== testRunTotal) {
+    await db.update(exams).set({ totalQuestions: testRunTotal }).where(eq(exams.id, examId));
+  }
+
   return reports;
 }
 
-/** Returns the modules of an exam that have fewer questions than their questionCount. */
+/**
+ * Returns modules of an exam that are missing or have fewer questions than required (27 RW / 22 Math).
+ */
 export async function getShortExamModules(examId: number) {
   const mods = await db.select().from(examModules).where(eq(examModules.examId, examId));
   if (mods.length === 0) return [{ moduleId: 0, title: 'Exam has no modules', required: 1, actual: 0 }];
@@ -262,12 +300,25 @@ export async function getShortExamModules(examId: number) {
     .where(inArray(examQuestions.moduleId, mods.map((m) => m.id)))
     .groupBy(examQuestions.moduleId);
   const countMap = new Map(counts.map((c) => [c.moduleId, Number(c.n)]));
-  return mods
+
+  const existingKeys = new Set(mods.map((m) => `${m.section}|${m.moduleNumber}|${m.variant}`));
+  const missingModules = CANONICAL_EXAM_MODULES.filter(
+    (d) => !existingKeys.has(`${d.section}|${d.moduleNumber}|${d.variant}`)
+  ).map((d) => ({
+    moduleId: 0,
+    title: d.title,
+    required: REQUIRED_MODULE_QUESTION_COUNT[d.section],
+    actual: 0,
+  }));
+
+  const shortExisting = mods
     .map((m) => {
       const required = Math.max(m.questionCount, requiredQuestionCountForModule(m));
       return { moduleId: m.id, title: m.title, required, actual: countMap.get(m.id) ?? 0 };
     })
     .filter((m) => m.actual < m.required);
+
+  return [...missingModules, ...shortExisting];
 }
 
 /** Exam ids (from the given list) whose every module is fully stocked. */
@@ -278,4 +329,54 @@ export async function filterCompleteExamIds(examIds: number[]): Promise<Set<numb
     if (short.length === 0) complete.add(id);
   }
   return complete;
+}
+
+/**
+ * Idempotently populates any existing exams that currently have 0 assigned questions when the
+ * published Question Bank already has enough questions for a full 6-module SAT (81 RW, 66 Math).
+ */
+export async function backfillEmptyExamsIfReady(): Promise<void> {
+  const allExams = await db.select({ id: exams.id }).from(exams).orderBy(exams.id);
+  if (allExams.length === 0) return;
+
+  const [rwSubject, mathSubject] = await Promise.all([
+    db.select({ id: subjects.id }).from(subjects).where(eq(subjects.slug, 'reading-writing')).limit(1),
+    db.select({ id: subjects.id }).from(subjects).where(eq(subjects.slug, 'math')).limit(1),
+  ]);
+  const rwSubjectId = rwSubject[0]?.id;
+  const mathSubjectId = mathSubject[0]?.id;
+  if (!rwSubjectId || !mathSubjectId) return;
+
+  const [[rwCountRow], [mathCountRow]] = await Promise.all([
+    db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(questions)
+      .where(and(eq(questions.subjectId, rwSubjectId), eq(questions.isPublished, true))),
+    db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(questions)
+      .where(and(eq(questions.subjectId, mathSubjectId), eq(questions.isPublished, true))),
+  ]);
+
+  if (Number(rwCountRow?.n ?? 0) < 81 || Number(mathCountRow?.n ?? 0) < 66) {
+    return;
+  }
+
+  for (const ex of allExams) {
+    const mods = await db
+      .select({ id: examModules.id })
+      .from(examModules)
+      .where(eq(examModules.examId, ex.id));
+    if (mods.length === 0) {
+      await autoFillExamModules(ex.id);
+      continue;
+    }
+    const [assigned] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(examQuestions)
+      .where(inArray(examQuestions.moduleId, mods.map((m) => m.id)));
+    if (Number(assigned?.n ?? 0) === 0) {
+      await autoFillExamModules(ex.id);
+    }
+  }
 }

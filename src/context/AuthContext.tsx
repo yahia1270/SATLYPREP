@@ -193,8 +193,25 @@ const AuthContext = createContext<AuthContextValue | null>(null);
  * re-runs) share one network request. Responses are reused for a short window only, and any
  * non-GET request clears the cache so mutations are never followed by stale reads.
  */
-const GET_DEDUPE_WINDOW_MS = 2000;
+const GET_DEDUPE_WINDOW_MS = 4000;
 const recentGetCache = new Map<string, { promise: Promise<unknown>; at: number; pending: boolean }>();
+
+function readCookieValue(name: string): string | null {
+  if (typeof document === 'undefined') return null;
+  const prefix = `${name}=`;
+  for (const part of document.cookie.split(';')) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      const raw = trimmed.slice(prefix.length);
+      try {
+        return decodeURIComponent(raw);
+      } catch {
+        return raw;
+      }
+    }
+  }
+  return null;
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -240,17 +257,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [sessionTimedOutNotice, setSessionTimedOutNotice] = useState<string | null>(null);
   const lastActivityRef = useRef<number>(Date.now());
   const sessionMintedUidRef = useRef<string | null>(null);
-  const sessionTokenRef = useRef<string | null>(
-    typeof window !== 'undefined'
-      ? (() => {
-          try {
-            return window.localStorage.getItem('satly_session_token');
-          } catch {
-            return null;
-          }
-        })()
-      : null
-  );
+  const csrfTokenRef = useRef<string | null>(null);
+  const suppressAutoMintRef = useRef<boolean>(false);
+
+  const getActiveCsrfToken = useCallback((): string | null => {
+    return readCookieValue('satly_csrf') || csrfTokenRef.current;
+  }, []);
 
   const openAuthModal = useCallback((mode: AuthModalMode = 'signin') => {
     setSessionTimedOutNotice(null);
@@ -268,7 +280,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const clearSignedInState = useCallback(() => {
     sessionMintedUidRef.current = null;
-    sessionTokenRef.current = null;
+    csrfTokenRef.current = null;
     if (typeof window !== 'undefined') {
       try {
         window.localStorage.removeItem('satly_session_token');
@@ -335,13 +347,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const apiFetchRaw = useCallback(
     async <T = unknown>(url: string, options: RequestInit = {}): Promise<T> => {
       const currentUser = auth.currentUser;
+      const method = (options.method || 'GET').toUpperCase();
       const headers = new Headers(options.headers || {});
       if (!headers.has('Content-Type') && options.body) {
         headers.set('Content-Type', 'application/json');
       }
       headers.set('X-Requested-With', 'XMLHttpRequest');
-      if (sessionTokenRef.current) {
-        headers.set('X-Satly-Session-Token', sessionTokenRef.current);
+      if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+        const csrfToken = getActiveCsrfToken();
+        if (csrfToken && !headers.has('X-CSRF-Token')) {
+          headers.set('X-CSRF-Token', csrfToken);
+        }
       }
       if (currentUser) {
         const token = await currentUser.getIdToken();
@@ -353,6 +369,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         credentials: 'include',
       });
       const data = await res.json().catch(() => ({}));
+      if (typeof data?.csrfToken === 'string' && data.csrfToken) {
+        csrfTokenRef.current = data.csrfToken;
+      }
       if (!res.ok) {
         const message = data.error || `Request failed (${res.status})`;
         if (data.code === 'FREE_LIMIT_REACHED' || data.code === 'PREMIUM_REQUIRED') {
@@ -378,7 +397,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return data as T;
     },
-    [clearSignedInState]
+    [clearSignedInState, getActiveCsrfToken]
   );
 
   const apiFetch = useCallback(
@@ -426,8 +445,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         'X-Requested-With': 'XMLHttpRequest',
         Authorization: `Bearer ${token}`,
       };
-      if (!opts.forceNew && sessionTokenRef.current) {
-        headers['X-Satly-Session-Token'] = sessionTokenRef.current;
+      const csrfToken = getActiveCsrfToken();
+      if (csrfToken) {
+        headers['X-CSRF-Token'] = csrfToken;
       }
       const res = await fetch('/api/auth/session', {
         method: 'POST',
@@ -436,15 +456,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({ forceNew: Boolean(opts.forceNew) }),
       });
       const data = await res.json().catch(() => ({}));
-      if (data.sessionToken) {
-        sessionTokenRef.current = data.sessionToken;
-        if (typeof window !== 'undefined') {
-          try {
-            window.localStorage.setItem('satly_session_token', data.sessionToken);
-          } catch {
-            // Ignore storage errors
-          }
-        }
+      if (typeof data?.csrfToken === 'string' && data.csrfToken) {
+        csrfTokenRef.current = data.csrfToken;
       }
       if (!res.ok) {
         const err = new Error(data.error || 'Failed to establish secure session.') as Error & {
@@ -457,7 +470,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       sessionMintedUidRef.current = user.uid;
     },
-    []
+    [getActiveCsrfToken]
   );
 
   const mintInFlightRef = useRef<{ uid: string; promise: Promise<void> } | null>(null);
@@ -557,14 +570,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (storedCode && isValidReferralCodeFormat(storedCode)) {
           try {
             const token = await currentUser.getIdToken();
+            const headers: Record<string, string> = {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
+              Authorization: `Bearer ${token}`,
+            };
+            const csrfToken = getActiveCsrfToken();
+            if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
             await fetch('/api/account/referrals/claim', {
               method: 'POST',
               credentials: 'include',
-              headers: {
-                'Content-Type': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                Authorization: `Bearer ${token}`,
-              },
+              headers,
               body: JSON.stringify({ code: storedCode }),
             });
           } catch {
@@ -595,12 +611,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
     }
-  }, [apiFetch, clearPendingReferralCode, clearSignedInState, mintServerSession]);
+  }, [apiFetch, clearPendingReferralCode, clearSignedInState, getActiveCsrfToken, mintServerSession]);
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem('satly_session_token');
+      } catch {
+        // Ignore storage errors
+      }
+    }
     refreshPricing();
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
+      if (suppressAutoMintRef.current && user) {
+        return;
+      }
       if (user) {
         await refreshAccount();
       } else {
@@ -613,21 +639,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signInWithGoogle = async () => {
     setAuthError(null);
+    suppressAutoMintRef.current = true;
     try {
       const cred = await signInWithPopup(auth, googleAuthProvider);
-      if (mintInFlightRef.current?.uid === cred.user.uid) {
-        // onAuthStateChanged already started minting the session for this sign-in.
-        await mintInFlightRef.current.promise;
-      } else {
-        sessionMintedUidRef.current = null;
-        await mintServerSession(cred.user, { forceNew: true });
-      }
+      sessionMintedUidRef.current = null;
+      await mintServerSession(cred.user, { forceNew: true });
       await refreshAccount();
       setAuthModalOpen(false);
     } catch (err) {
       console.error('Google sign-in failed:', err);
       setAuthError(mapFirebaseAuthError(err));
       throw err;
+    } finally {
+      suppressAutoMintRef.current = false;
+      setLoading(false);
     }
   };
 
@@ -648,6 +673,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error(checkErr.error || 'Too many login attempts. Please wait and try again.');
     }
 
+    suppressAutoMintRef.current = true;
     try {
       const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
       await fetch('/api/auth/login-attempt', {
@@ -682,6 +708,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         );
       }
       throw new Error(mapFirebaseAuthError(err));
+    } finally {
+      suppressAutoMintRef.current = false;
+      setLoading(false);
     }
   };
 
@@ -720,6 +749,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error(policyData.error || 'Password does not meet security requirements.');
     }
 
+    suppressAutoMintRef.current = true;
     try {
       const cred = await createUserWithEmailAndPassword(auth, cleanEmail, params.password);
       if (cleanName) {
@@ -732,6 +762,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAuthModalOpen(false);
     } catch (err) {
       throw new Error(mapFirebaseAuthError(err));
+    } finally {
+      suppressAutoMintRef.current = false;
+      setLoading(false);
     }
   };
 
@@ -821,21 +854,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const verifyAdminGate = async (code: string) => {
     const data = await apiFetch<{
       verified: boolean;
-      sessionToken?: string;
+      csrfToken?: string;
       security?: SecurityStatus;
     }>('/api/auth/admin-gate/verify', {
       method: 'POST',
       body: JSON.stringify({ code }),
     });
-    if (data.sessionToken) {
-      sessionTokenRef.current = data.sessionToken;
-      if (typeof window !== 'undefined') {
-        try {
-          window.localStorage.setItem('satly_session_token', data.sessionToken);
-        } catch {
-          // Ignore storage errors
-        }
-      }
+    if (data.csrfToken) {
+      csrfTokenRef.current = data.csrfToken;
     }
     setSecurityStatus((prev) => ({
       ...prev,
@@ -847,9 +873,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const lockAdminSession = async () => {
-    await apiFetch<{ locked: boolean }>('/api/auth/admin-gate/lock', {
+    const data = await apiFetch<{ locked: boolean; csrfToken?: string }>('/api/auth/admin-gate/lock', {
       method: 'POST',
     });
+    if (data.csrfToken) {
+      csrfTokenRef.current = data.csrfToken;
+    }
     setSecurityStatus((prev) => ({
       ...prev,
       adminGateVerified: false,
@@ -864,8 +893,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const headers: Record<string, string> = {
           'X-Requested-With': 'XMLHttpRequest',
         };
-        if (sessionTokenRef.current) {
-          headers['X-Satly-Session-Token'] = sessionTokenRef.current;
+        const csrfToken = getActiveCsrfToken();
+        if (csrfToken) {
+          headers['X-CSRF-Token'] = csrfToken;
         }
         await fetch('/api/auth/logout', {
           method: 'POST',
@@ -884,7 +914,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       setAuthError(null);
     },
-    [clearSignedInState]
+    [clearSignedInState, getActiveCsrfToken]
   );
 
   const signOut = useCallback(async () => {

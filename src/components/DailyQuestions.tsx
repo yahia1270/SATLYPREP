@@ -161,7 +161,7 @@ function DailySubjectMiniCard({
 }
 
 export function DailyChallengePopup() {
-  const { profile, apiFetch } = useAuth();
+  const { loading: authLoading, profile, apiFetch } = useAuth();
   const [daily, setDaily] = useState<DailyQuestionsResponse | null>(null);
   const [open, setOpen] = useState(false);
   const [launching, setLaunching] = useState(false);
@@ -208,13 +208,15 @@ export function DailyChallengePopup() {
   }, [apiFetch, profile]);
 
   useEffect(() => {
-    if (!profile) {
-      setOpen(false);
-      setDaily(null);
+    if (authLoading || !profile) {
+      if (!profile) {
+        setOpen(false);
+        setDaily(null);
+      }
       return;
     }
-    loadDaily();
-  }, [loadDaily, profile]);
+    void loadDaily();
+  }, [authLoading, loadDaily, profile?.id]);
 
   const dismissPopup = async () => {
     if (daily) {
@@ -375,7 +377,7 @@ export function DailyChallengePopup() {
 }
 
 export function DailyQuestionsSection() {
-  const { profile, apiFetch, signInWithGoogle } = useAuth();
+  const { loading: authLoading, profile, apiFetch, signInWithGoogle } = useAuth();
   const [daily, setDaily] = useState<DailyQuestionsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [launching, setLaunching] = useState(false);
@@ -397,8 +399,9 @@ export function DailyQuestionsSection() {
   }, [apiFetch]);
 
   useEffect(() => {
-    loadDaily();
-  }, [loadDaily, profile?.id]);
+    if (authLoading) return;
+    void loadDaily();
+  }, [authLoading, loadDaily, profile?.id]);
 
   useEffect(() => {
     const onRefresh = () => {

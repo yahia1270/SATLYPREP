@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { EscapeToClose } from '../hooks/useEscapeToClose.ts';
 import {
   AlertCircle,
@@ -54,6 +54,11 @@ export function NewsPopupModal({
   const [sessionDismissedIds, setSessionDismissedIds] = useState<number[]>([]);
   const [copiedCode, setCopiedCode] = useState(false);
 
+  const isPreviewRef = useRef(isPreview);
+  isPreviewRef.current = isPreview;
+  const sessionDismissedIdsRef = useRef(sessionDismissedIds);
+  sessionDismissedIdsRef.current = sessionDismissedIds;
+
   const loadPendingNews = useCallback(async () => {
     if (loading) return;
     // Wait until signed-in students finish onboarding so modals do not overlap
@@ -66,20 +71,21 @@ export function NewsPopupModal({
       }>('/api/account/news');
 
       const locallyDismissed = readDismissedNewsIds();
+      const currentSessionDismissed = sessionDismissedIdsRef.current;
       const candidate =
         (data.items || []).find((item) => {
           if (!item.showAsPopup) return false;
           if (item.dismissed) return false;
-          if (sessionDismissedIds.includes(item.id)) return false;
+          if (currentSessionDismissed.includes(item.id)) return false;
           if (item.showOnce && locallyDismissed.includes(item.id)) return false;
           return true;
         }) ?? null;
 
-      setActiveItem((prev) => (isPreview ? prev : candidate));
+      setActiveItem((prev) => (isPreviewRef.current ? prev : candidate));
     } catch {
       // Non-blocking background check
     }
-  }, [apiFetch, isPreview, loading, profile, sessionDismissedIds]);
+  }, [apiFetch, loading, profile?.id, profile?.onboardingCompleted]);
 
   useEffect(() => {
     void loadPendingNews();

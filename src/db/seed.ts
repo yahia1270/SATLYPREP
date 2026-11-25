@@ -9,6 +9,7 @@ import {
   topics,
 } from './schema.ts';
 import { DIGITAL_SAT_CURRICULUM } from './curriculum.ts';
+import { backfillEmptyExamsIfReady } from '../server/helpers/examBuilder.ts';
 
 const INITIAL_ADMIN_GATE_CODE_HASH =
   '$2b$10$XbPnGJ0jA7vJAr.u1v3DeuVPyN3TCCCEtvFlMpR8NmkKfiEU0jyfO';
@@ -56,6 +57,7 @@ async function runSeed(): Promise<void> {
     .from(rushSettings);
 
   if (existingSubjectCount >= DIGITAL_SAT_CURRICULUM.length && existingRushCount > 0) {
+    await backfillEmptyExamsIfReady();
     return;
   }
 

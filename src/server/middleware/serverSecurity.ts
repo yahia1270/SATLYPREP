@@ -1,6 +1,12 @@
 import type { NextFunction, Request, Response } from 'express';
 import { getClientIp } from './rateLimit.ts';
 import { createAuditedRateLimiter, logSecurityEvent } from '../helpers/securityAudit.ts';
+import {
+  SATLY_CSRF_COOKIE,
+  SATLY_SESSION_COOKIE,
+  parseCookies,
+  timingSafeCsrfMatch,
+} from '../helpers/sessions.ts';
 
 const DANGEROUS_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -153,7 +159,7 @@ export function corsPolicyMiddleware(req: Request, res: Response, next: NextFunc
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type, Authorization, X-Requested-With, X-Satly-Session-Token, X-Session-Token'
+      'Content-Type, Authorization, X-Requested-With, X-CSRF-Token'
     );
   }
 
@@ -162,6 +168,88 @@ export function corsPolicyMiddleware(req: Request, res: Response, next: NextFunc
       return res.status(403).json({ error: 'Cross-origin request blocked by CORS policy.' });
     }
     return res.status(204).end();
+  }
+
+  next();
+}
+
+const CSRF_MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+export function csrfProtectionMiddleware(req: Request, res: Response, next: NextFunction) {
+  if (!CSRF_MUTATION_METHODS.has(req.method.toUpperCase())) {
+    return next();
+  }
+
+  // External server-to-server payment webhooks/callbacks use signature verification instead of cookies
+  if (
+    req.path.startsWith('/webhooks/') ||
+    req.path === '/account/billing/paymob/callback'
+  ) {
+    return next();
+  }
+
+  const allowedOrigins = getAllowedCorsOrigins(req);
+  const rawOrigin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  const rawReferer = typeof req.headers.referer === 'string' ? req.headers.referer.trim() : '';
+
+  let hasTrustedOrigin = false;
+  if (rawOrigin) {
+    try {
+      const originOrigin = new URL(rawOrigin).origin;
+      if (!allowedOrigins.has(originOrigin)) {
+        return res.status(403).json({
+          error: 'Cross-origin request rejected by CSRF protection.',
+          code: 'CSRF_FAILED',
+        });
+      }
+      hasTrustedOrigin = true;
+    } catch {
+      return res.status(403).json({
+        error: 'Malformed Origin header.',
+        code: 'CSRF_FAILED',
+      });
+    }
+  } else if (rawReferer) {
+    try {
+      const refererOrigin = new URL(rawReferer).origin;
+      if (!allowedOrigins.has(refererOrigin)) {
+        return res.status(403).json({
+          error: 'Cross-origin Referer rejected by CSRF protection.',
+          code: 'CSRF_FAILED',
+        });
+      }
+      hasTrustedOrigin = true;
+    } catch {
+      return res.status(403).json({
+        error: 'Malformed Referer header.',
+        code: 'CSRF_FAILED',
+      });
+    }
+  }
+
+  const cookies = parseCookies(req.headers.cookie);
+  const hasSessionCookie = Boolean(cookies[SATLY_SESSION_COOKIE]);
+  const authHeader = String(req.headers.authorization || '').trim();
+  const hasBearer = authHeader.startsWith('Bearer ') && authHeader.length > 7;
+  const xrw = String(req.headers['x-requested-with'] || '').trim().toLowerCase() === 'xmlhttprequest';
+
+  if (hasSessionCookie && !hasBearer) {
+    if (!hasTrustedOrigin && !xrw) {
+      return res.status(403).json({
+        error: 'Missing trusted Origin, Referer, or CSRF request header.',
+        code: 'CSRF_FAILED',
+      });
+    }
+    const csrfCookie = cookies[SATLY_CSRF_COOKIE];
+    if (csrfCookie) {
+      const headerCsrf = String(req.headers['x-csrf-token'] || '');
+      if (!timingSafeCsrfMatch(csrfCookie, headerCsrf)) {
+        return res.status(403).json({
+          error: 'Invalid or missing CSRF token.',
+          code: 'CSRF_FAILED',
+        });
+      }
+    }
   }
 
   next();
