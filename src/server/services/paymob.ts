@@ -528,7 +528,27 @@ export async function createPaymobUnifiedIntention(params: {
 
   if (!resp.ok || !data.client_secret) {
     const detail =
-      data.detail || data.message || data.error || `Paymob Intention API failed (HTTP ${resp.status})`;
+      data.detail ||
+      data.message ||
+      data.error ||
+      `Paymob Intention API failed (HTTP ${resp.status})`;
+
+    if (/integration/i.test(String(detail)) && /(not exist|invalid|not found|unknown)/i.test(String(detail))) {
+      // Paymob rejected the Integration ID for the account that owns PAYMOB_SECRET_KEY.
+      // Almost always: test-mode ID used with live keys (or vice versa), or the wrong number was copied.
+      console.error(
+        `[PAYMOB] Integration ID ${integrationId} was rejected by ${env.baseUrl}: "${detail}". ` +
+          `Set ${params.billingType === 'recurring' ? 'PAYMOB_SUBSCRIPTION_INTEGRATION_ID' : 'PAYMOB_INTEGRATION_ID'} ` +
+          `to the numeric ID of an ONLINE CARD integration from the same Paymob account and mode ` +
+          `(Test vs Live) as PAYMOB_SECRET_KEY / PAYMOB_PUBLIC_KEY (Paymob Dashboard → Developers → Payment Integrations).`
+      );
+      throw new PaymobApiError(
+        'Online payment is temporarily unavailable. Please try again later or contact support.',
+        503,
+        'PAYMOB_INTEGRATION_INVALID'
+      );
+    }
+
     throw new PaymobApiError(detail, 502, 'PAYMOB_INTENTION_FAILED');
   }
 
