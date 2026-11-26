@@ -38,6 +38,8 @@ export const BUILTIN_FUNCTIONS: Record<string, number> = {
   sinh: 1, cosh: 1, tanh: 1, csch: 1, sech: 1, coth: 1,
   arccsc: 1, arcsec: 1, arccot: 1,
   var: -1, varp: -1, total: -1, mad: -1,
+  quartile: 2, quantile: 2, cov: 2, covp: 2, corr: 2, spearman: 2,
+  sort: -1, unique: -1, shuffle: -1, join: -1, random: -1,
 };
 export const CONSTANTS: Record<string, number> = { pi: Math.PI, e: Math.E };
 

@@ -61,6 +61,17 @@ function median(xs: number[]): number {
   const m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
+function ranks(xs: number[]): number[] {
+  const idx = xs.map((v, i) => [v, i] as const).sort((a, b) => a[0] - b[0]);
+  const r = new Array<number>(xs.length);
+  for (let i = 0; i < idx.length; ) {
+    let j = i;
+    while (j + 1 < idx.length && idx[j + 1][0] === idx[i][0]) j++;
+    for (let k = i; k <= j; k++) r[idx[k][1]] = (i + j) / 2 + 1;
+    i = j + 1;
+  }
+  return r;
+}
 function variance(xs: number[], sample: boolean): number {
   const n = xs.length;
   if (n < (sample ? 2 : 1)) return NaN;
@@ -172,6 +183,33 @@ export function compile(node: Node, env: EvalEnv, active: ReadonlySet<string> = 
         case 'varp': return (s) => variance(all(s), false);
         case 'total': return (s) => all(s).reduce((a, b) => a + b, 0);
         case 'mad': return (s) => { const v = all(s); const m = mean(v); return v.reduce((a, x) => a + Math.abs(x - m), 0) / v.length; };
+        case 'quantile': case 'quartile': {
+          const isQ = node.name === 'quartile';
+          return (s) => {
+            const v = sorted(many[0] ? many[0](s) : []);
+            const p = isQ ? two(s) / 4 : two(s);
+            if (!v.length || !(p >= 0 && p <= 1)) return NaN;
+            const pos = p * (v.length - 1);
+            const lo = Math.floor(pos);
+            return v[lo] + (pos - lo) * ((v[Math.min(lo + 1, v.length - 1)] ?? v[lo]) - v[lo]);
+          };
+        }
+        case 'cov': case 'covp': case 'corr': case 'spearman': {
+          const name = node.name;
+          return (s) => {
+            let a = many[0] ? many[0](s) : [];
+            let b = many[1] ? many[1](s) : [];
+            if (a.length !== b.length || a.length < 2) return NaN;
+            if (name === 'spearman') { a = ranks(a); b = ranks(b); }
+            const ma = mean(a), mb = mean(b);
+            let sab = 0, saa = 0, sbb = 0;
+            for (let i = 0; i < a.length; i++) { sab += (a[i] - ma) * (b[i] - mb); saa += (a[i] - ma) ** 2; sbb += (b[i] - mb) ** 2; }
+            if (name === 'cov') return sab / (a.length - 1);
+            if (name === 'covp') return sab / a.length;
+            return sab / Math.sqrt(saa * sbb);
+          };
+        }
+        case 'random': return () => Math.random();
         case 'sqrt': return (s) => Math.sqrt(one(s));
         case 'cbrt': return (s) => Math.cbrt(one(s));
         case 'nthroot': return (s) => realPow(one(s), 1 / two(s));
@@ -238,6 +276,43 @@ export function toFraction(v: number, maxDen = 1000): string | null {
     const frac = x - a;
     if (frac < 1e-12) break;
     x = 1 / frac;
+  }
+  return null;
+}
+
+
+/** Functions whose result is a list (shown as [a, b, c]). */
+export const LIST_FUNCS = new Set(['sort', 'unique', 'shuffle', 'join', 'random']);
+
+/** Compiles a list-valued expression, or returns null when the node isn't one. */
+export function compileList(node: Node, env: EvalEnv): ((s: Scope) => number[]) | null {
+  if (node.type === 'var' && env.lists && node.name in env.lists) {
+    const v = env.lists[node.name];
+    return () => v;
+  }
+  if (node.type === 'list' && node.items.every((i) => i.type !== 'tuple')) {
+    const items = node.items.map((i) => compile(i, env));
+    return (s) => items.map((f) => f(s));
+  }
+  if (node.type === 'call' && LIST_FUNCS.has(node.name) && !(node.name in env.functions)) {
+    if (node.name === 'random' && node.args.length === 0) return null;
+    const parts = node.args.map((a) => compileList(a, env) ?? ((f) => (s: Scope) => [f(s)])(compile(a, env)));
+    const flat = (s: Scope) => parts.flatMap((p) => p(s));
+    switch (node.name) {
+      case 'sort': return (s) => [...(parts[0] ? parts[0](s) : [])].sort((a, b) => a - b);
+      case 'unique': return (s) => [...new Set(flat(s))].sort((a, b) => a - b);
+      case 'join': return flat;
+      case 'shuffle':
+        return (s) => {
+          const a = [...flat(s)];
+          for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+          return a;
+        };
+      case 'random': {
+        const n = compile(node.args[0], env);
+        return (s) => Array.from({ length: Math.max(0, Math.min(1000, Math.floor(n(s)))) }, () => Math.random());
+      }
+    }
   }
   return null;
 }

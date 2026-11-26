@@ -165,7 +165,7 @@ export function GraphingCalculatorPanel({ isOpen, onClose, className = '' }: Gra
     },
   };
 
-  const body = mode === 'four-function' ? <FourFunction /> : <SatCalculator key={mode} variant={mode === 'scientific' ? 'scientific' : 'graphing'} />;
+  const body = mode === 'four-function' ? <FourFunction /> : <SatCalculator key={mode} variant={mode === 'scientific' ? 'scientific' : 'graphing'} stacked={popped} />;
   const headerProps = { mode, onMode: setMode, onTogglePop: () => setPopped((p) => !p), onClose };
 
   return (

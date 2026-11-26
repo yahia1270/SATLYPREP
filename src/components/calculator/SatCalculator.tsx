@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChevronsDown,
   ChevronsLeft,
   ChevronsRight,
   Copy,
@@ -100,9 +101,11 @@ function evalCell(text: string): number | null {
 interface Props {
   /** "scientific" hides the graph and keeps the keypad open (a list of calculations). */
   variant?: 'graphing' | 'scientific';
+  /** Pop Out layout: graph on top, expression list underneath. */
+  stacked?: boolean;
 }
 
-export function SatCalculator({ variant = 'graphing' }: Props) {
+export function SatCalculator({ variant = 'graphing', stacked = false }: Props) {
   const scientific = variant === 'scientific';
   const storageKey = scientific ? 'satly-calculator-v3-scientific' : 'satly-calculator-v3';
   const saved = useMemo(() => loadSaved(storageKey), [storageKey]);
@@ -395,6 +398,10 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
         </div>
       );
     }
+    if (item.kind === 'value' && item.list) {
+      const shown = item.list.slice(0, 50).map((v) => formatNumber(v)).join(', ');
+      return resultBox(<>= [{shown}{item.list.length > 50 ? ', …' : ''}]</>);
+    }
     if (item.kind === 'value' && item.value !== undefined) {
       if (item.op) {
         const v = item.value;
@@ -477,6 +484,8 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
       className={`flex flex-col min-h-0 bg-white ${
         scientific
           ? 'flex-1'
+          : stacked
+          ? 'h-[52%] shrink-0 border-t border-[#bdbdbd]'
           : 'max-h-[52%] @[480px]:max-h-none @[480px]:w-[58%] @[480px]:min-w-[250px] shrink-0 border-b @[480px]:border-b-0 @[480px]:border-r border-[#bdbdbd]'
       }`}
     >
@@ -523,7 +532,7 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
             </button>
             {!scientific && (
               <button type="button" aria-label="Hide expression list" onClick={() => setListCollapsed(true)} className={toolbarBtn}>
-                <ChevronsLeft className="h-[26px] w-[26px]" strokeWidth={2.4} />
+                {stacked ? <ChevronsDown className="h-[26px] w-[26px]" strokeWidth={2.4} /> : <ChevronsLeft className="h-[26px] w-[26px]" strokeWidth={2.4} />}
               </button>
             )}
           </>
@@ -735,7 +744,7 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
           onClick={() => setListCollapsed(false)}
           className={`${gb} absolute left-2 top-2 h-10 w-10 rounded-[4px]`}
         >
-          <ChevronsRight className="h-6 w-6" />
+          {stacked ? <ChevronsDown className="h-6 w-6 rotate-180" /> : <ChevronsRight className="h-6 w-6" />}
         </button>
       )}
       {toast && (
@@ -880,7 +889,7 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
         }
       }}
     >
-      <div className="flex-1 min-h-0 flex flex-col @[480px]:flex-row">
+      <div className={`flex-1 min-h-0 flex ${stacked ? 'flex-col-reverse' : 'flex-col @[480px]:flex-row'}`}>
         {!listCollapsed && list}
         {!scientific && graph}
       </div>

@@ -6,7 +6,7 @@ import {
   type ParsedLine,
   type RelOp,
 } from './parser.ts';
-import { compile, type EvalEnv, type NumFn, type Scope, type UserFunction } from './evaluate.ts';
+import { compile, compileList, type EvalEnv, type NumFn, type Scope, type UserFunction } from './evaluate.ts';
 import { levenbergMarquardt } from './analysis.ts';
 import { splitIdentifier } from './parser.ts';
 
@@ -41,6 +41,8 @@ export interface ModelItem {
   /** Undefined variables the user could create sliders for. */
   missing: string[];
   value?: number;
+  /** A list result like sort([3,1,2]). */
+  list?: number[];
   varName?: string;
   isSlider?: boolean;
   /** y as a function of x (explicit-y, ineq-y, funcdef of x). */
@@ -255,6 +257,8 @@ export function buildModel(
 
     // Plain expression
     if (!op) {
+      const lf = compileList(lhs, env);
+      if (lf) return { ...base, kind: 'value', list: lf(scope) };
       if (vars.has('y') && !vars.has('x')) {
         return { ...base, kind: 'error', error: 'To graph this, write it as an equation, e.g. x = …' };
       }
