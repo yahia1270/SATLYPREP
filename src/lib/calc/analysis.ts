@@ -76,7 +76,7 @@ export function findZeros(f: Fn1, a: number, b: number, samples = 800): number[]
   }
   // touching zeros: local extrema with value ~0
   for (const e of findExtrema(f, a, b, samples)) {
-    if (Math.abs(e.y) < 1e-9) out.push(e.x);
+    if (Math.abs(e.y) < 1e-9) out.push(snapTouchingRoot(f, e.x));
   }
   return dedupe(out, (b - a) * 1e-7);
 }
@@ -99,6 +99,18 @@ export function findExtrema(f: Fn1, a: number, b: number, samples = 800): Array<
     out.push({ x, y, kind: isMax ? 'max' : 'min' });
   }
   return out;
+}
+
+/**
+ * A touching (double) root found by a minimiser is only accurate to ~1e-8 (the function is flat
+ * there). If a nearby small-denominator rational is an essentially exact zero, return that.
+ */
+function snapTouchingRoot(f: Fn1, x: number): number {
+  for (let den = 1; den <= 64; den++) {
+    const r = Math.round(x * den) / den;
+    if (Math.abs(r - x) < 1e-6 && Math.abs(f(r)) < 1e-12) return r;
+  }
+  return x;
 }
 
 function dedupe(xs: number[], tol: number): number[] {
@@ -154,7 +166,7 @@ export function solveEquation(h: Fn1): number[] {
     pv = v;
   }
   // touching roots near small values
-  for (const e of findExtrema(h, -100, 100, 20000)) if (Math.abs(e.y) < 1e-9) roots.push(e.x);
+  for (const e of findExtrema(h, -100, 100, 20000)) if (Math.abs(e.y) < 1e-9) roots.push(snapTouchingRoot(h, e.x));
   return dedupe(roots, 1e-7).map((r) => (Math.abs(r - Math.round(r)) < 1e-9 ? Math.round(r) : r));
 }
 

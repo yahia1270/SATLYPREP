@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, ExternalLink, X } from 'lucide-react';
+import { Check, ChevronDown, ExternalLink, Maximize2, Minimize2, X } from 'lucide-react';
 import { SatCalculator } from './calculator/SatCalculator.tsx';
 import type { CalculatorMode } from './calculator/types.ts';
 
@@ -31,12 +31,14 @@ interface HeaderProps {
   onMode: (m: CalculatorMode) => void;
   popped: boolean;
   onTogglePop: () => void;
+  full: boolean;
+  onToggleFull: () => void;
   onClose: () => void;
   /** Pointer handlers that make the floating window draggable by its header. */
   dragProps?: React.HTMLAttributes<HTMLDivElement>;
 }
 
-function Header({ mode, onMode, popped, onTogglePop, onClose, dragProps }: HeaderProps) {
+function Header({ mode, onMode, popped, onTogglePop, full, onToggleFull, onClose, dragProps }: HeaderProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -100,6 +102,15 @@ function Header({ mode, onMode, popped, onTogglePop, onClose, dragProps }: Heade
           <ExternalLink className="h-[18px] w-[18px]" />
           <span className="hidden @[420px]:inline">{popped ? 'Dock' : 'Pop Out'}</span>
         </button>
+        <button
+          type="button"
+          onClick={onToggleFull}
+          aria-label={full ? 'Exit full screen' : 'Full screen'}
+          aria-pressed={full}
+          className="p-1 rounded text-[#444] hover:text-black"
+        >
+          {full ? <Minimize2 className="h-[20px] w-[20px]" /> : <Maximize2 className="h-[20px] w-[20px]" />}
+        </button>
         <button type="button" onClick={onClose} aria-label="Close calculator" className="p-1 rounded text-[#444] hover:text-black">
           <X className="h-[22px] w-[22px]" />
         </button>
@@ -116,6 +127,8 @@ function Header({ mode, onMode, popped, onTogglePop, onClose, dragProps }: Heade
 export function GraphingCalculatorPanel({ isOpen, onClose, className = '' }: GraphingCalculatorPanelProps) {
   const [mode, setModeState] = useState<CalculatorMode>(loadMode);
   const [popped, setPopped] = useState(false);
+  const [full, setFull] = useState(false);
+  const floatRef = useRef<HTMLElement | null>(null);
   const [box, setBox] = useState(() => ({
     left: typeof window === 'undefined' ? 40 : Math.max(12, window.innerWidth - 640),
     top: 72,
@@ -163,8 +176,35 @@ export function GraphingCalculatorPanel({ isOpen, onClose, className = '' }: Gra
     },
   };
 
+  // Full screen = the floating window maximised, plus the browser Fullscreen API where available.
+  // Esc (which the browser handles itself) is mirrored back into state.
+  useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement) setFull(false);
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+  useEffect(() => {
+    if (!isOpen && full) setFull(false);
+  }, [isOpen, full]);
+  const toggleFull = () => {
+    const next = !full;
+    setFull(next);
+    if (next) setPopped(true);
+    // The floating section only exists after the re-render, so enter browser fullscreen next frame.
+    requestAnimationFrame(() => {
+      try {
+        if (next) void floatRef.current?.requestFullscreen?.().catch(() => undefined);
+        else if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+      } catch {
+        // CSS maximise still applies
+      }
+    });
+  };
+
   const body = <SatCalculator key={mode} variant={mode} stacked={popped} />;
-  const headerProps = { mode, onMode: setMode, onTogglePop: () => setPopped((p) => !p), onClose };
+  const headerProps = { mode, onMode: setMode, onTogglePop: () => { setFull(false); if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined); setPopped((p) => !p); }, full, onToggleFull: toggleFull, onClose };
 
   return (
     <>
@@ -180,11 +220,16 @@ export function GraphingCalculatorPanel({ isOpen, onClose, className = '' }: Gra
       {/* floating window */}
       {isOpen && popped && (
         <section
+          ref={floatRef}
           aria-label="Calculator (floating)"
-          className="fixed z-[85] flex flex-col bg-white border border-[#b9b9b9] shadow-2xl rounded-md overflow-hidden"
-          style={{ left: box.left, top: box.top, width: 620, height: 560, minWidth: 320, minHeight: 300, maxWidth: '98vw', maxHeight: '96vh', resize: 'both' }}
+          className={`fixed z-[85] flex flex-col bg-white overflow-hidden ${full ? 'border-0 rounded-none' : 'border border-[#b9b9b9] shadow-2xl rounded-md'}`}
+          style={
+            full
+              ? { left: 0, top: 0, width: '100vw', height: '100dvh' }
+              : { left: box.left, top: box.top, width: 620, height: 560, minWidth: 320, minHeight: 300, maxWidth: '98vw', maxHeight: '96vh', resize: 'both' }
+          }
         >
-          <Header {...headerProps} popped dragProps={dragProps} />
+          <Header {...headerProps} popped dragProps={full ? undefined : dragProps} />
           <div ref={floatSlot} className="flex-1 min-h-0 min-w-0 flex border-t border-[#d4d4d4]" />
         </section>
       )}
