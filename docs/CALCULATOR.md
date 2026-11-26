@@ -39,6 +39,7 @@ No new dependencies. Relevant existing: `katex` (MIT), `react` (MIT), `lucide-re
 ## Known limitations
 - Not built on MathLive/math.js/JSXGraph (deliberate, see above); input is a text field with live KaTeX rendering rather than a structural editor.
 - Intersections are numeric: crossings closer together than the adaptive sample spacing (and not tangent) can be missed; implicit×implicit pairs are limited to 24 pairs and a 110×110 grid per pair, so very thin features can be missed; tangent points are accurate to ~1e-7 (√ε).
+- Hover/click probing is disabled on log-scaled axes. Intersection points are fixed (not draggable). Implicit×implicit intersections outside 3× the viewport are not tracked by anchors.
 - Infinitely many intersections (sin x vs 2^x) are capped at the 300 nearest the viewport.
 - Heavy computation runs on the main thread (sampling is bounded; 20k evaluations of a pathological function take well under 2 s in tests) — no Web Worker.
 - Playwright is not a declared devDependency (browser binaries are environment-specific). To run e2e elsewhere: `bun add -d playwright && npx playwright install chromium`.

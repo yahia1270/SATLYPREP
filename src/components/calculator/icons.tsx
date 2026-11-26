@@ -16,6 +16,16 @@ export function WaveIcon({ color, hidden = false, size = 28 }: { color: string; 
   );
 }
 
+/** Colored circle with a white dot: the visibility toggle on a point row. */
+export function PointDotIcon({ color, hidden = false, size = 28 }: { color: string; hidden?: boolean; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden="true">
+      <circle cx="14" cy="14" r="13" fill={hidden ? '#ffffff' : color} stroke={color} strokeWidth={hidden ? 2 : 0} />
+      <circle cx="14" cy="14" r="4.6" fill={hidden ? color : '#ffffff'} />
+    </svg>
+  );
+}
+
 /** Plain colored dot used while the list is in edit mode. */
 export function ColorDot({ color, size = 22 }: { color: string; size?: number }) {
   return (

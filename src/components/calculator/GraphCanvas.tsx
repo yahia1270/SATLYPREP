@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelItem } from '../../lib/calc/model.ts';
 import type { KeyPoint } from '../../lib/calc/analysis.ts';
 import { formatNumber } from '../../lib/calc/evaluate.ts';
-import { intersectionKeys, isectIdsKey, type Intersection } from '../../lib/calc/intersect.ts';
+import { curvesFrom, intersectionKeys, isectIdsKey, snapValue, type Curve, type Intersection } from '../../lib/calc/intersect.ts';
+import { intersectionAnchor, nearestOnCurve, roundedCurvePoint, specialPointsOn, type PointAnchor, type Probe } from '../../lib/calc/points.ts';
 
 export interface View {
   xmin: number;
@@ -28,6 +29,12 @@ interface Props {
   keyPoints: Array<KeyPoint & { color: string }>;
   /** Automatically detected intersections of the plotted graphs (graph coordinates). */
   intersections?: Intersection[];
+  /** Click on a graph: make a real point expression (exact intersection / special point / on-curve). */
+  onCreatePoint?: (spec: { anchor?: PointAnchor; x: number; y: number }) => unknown;
+  /** Dragging a point row: world position of the pointer and world units per pixel. */
+  onDragPoint?: (id: string, wx: number, wy: number, ux: number, uy: number) => void;
+  /** The Label option of the selected point. */
+  onToggleLabel?: (id: string) => void;
   showGrid?: boolean;
   showNumbers?: boolean;
   minorGrid?: boolean;
@@ -72,6 +79,68 @@ function withAlpha(hex: string, alpha: number): [number, number, number, number]
   return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), Math.round(alpha * 255)];
 }
 
+type Box = [number, number, number, number];
+const boxHit = (r: Box, q: Box) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1];
+const MATH_FONT_FAMILY = '"STIX Two Text", "Times New Roman", Times, serif';
+const TIP_FONT = `16px ${MATH_FONT_FAMILY}`;
+const LABEL_FONT = `15px ${MATH_FONT_FAMILY}`;
+/** "(4.38, 1.62)": exact for integers and short decimals, otherwise 6 significant digits. */
+const coordText = (x: number, y: number) => `(${fmtCoord(x)}, ${fmtCoord(y)})`;
+
+function boxSize(ctx: CanvasRenderingContext2D, text: string, withIcon: boolean): { w: number; h: number } {
+  ctx.font = TIP_FONT;
+  return { w: ctx.measureText(text).width + 16 + (withIcon ? 22 : 0), h: 30 };
+}
+
+/** The white coordinate tooltip. Returns the icon's hit rectangle (or a zero box when no icon). */
+function drawCoordBox(
+  ctx: CanvasRenderingContext2D,
+  r: Box,
+  text: string,
+  o: { selected: boolean; color: string; icon: 'add' | 'label' | null; checked?: boolean }
+): Box {
+  const [x0, y0, x1, y1] = r;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.18)';
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetY = 1;
+  ctx.beginPath();
+  ctx.roundRect(x0, y0, x1 - x0, y1 - y0, 5);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.restore();
+  ctx.beginPath();
+  ctx.roundRect(x0, y0, x1 - x0, y1 - y0, 5);
+  ctx.lineWidth = o.selected ? 1.5 : 1;
+  ctx.strokeStyle = o.selected ? o.color : '#cfcfcf';
+  ctx.stroke();
+  ctx.font = TIP_FONT;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillText(text, x0 + 8, (y0 + y1) / 2 + 1);
+  ctx.textBaseline = 'alphabetic';
+  if (!o.icon) return [0, 0, 0, 0];
+  // small square glyph at the right: "add to list" (hover) / "label" toggle (selected point)
+  const ix = x1 - 22, iy = (y0 + y1) / 2 - 7;
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = '#7a7a7a';
+  ctx.beginPath();
+  ctx.roundRect(ix, iy, 14, 14, 2);
+  ctx.stroke();
+  ctx.beginPath();
+  if (o.icon === 'add') {
+    ctx.moveTo(ix + 7, iy + 3.5); ctx.lineTo(ix + 7, iy + 10.5);
+    ctx.moveTo(ix + 3.5, iy + 7); ctx.lineTo(ix + 10.5, iy + 7);
+  } else {
+    // a tag-like "Aa" hint: two short lines
+    ctx.moveTo(ix + 3.5, iy + 5); ctx.lineTo(ix + 10.5, iy + 5);
+    ctx.moveTo(ix + 3.5, iy + 9); ctx.lineTo(ix + 8.5, iy + 9);
+  }
+  ctx.stroke();
+  return [ix - 3, iy - 3, ix + 17, iy + 17];
+}
+
 export function GraphCanvas({
   items,
   extras,
@@ -81,6 +150,9 @@ export function GraphCanvas({
   onSelect,
   keyPoints,
   intersections = NO_INTERSECTIONS,
+  onCreatePoint,
+  onDragPoint,
+  onToggleLabel,
   squareUnits = true,
   showGrid = true,
   showNumbers = true,
@@ -100,15 +172,18 @@ export function GraphCanvas({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState({ w: 400, h: 300 });
-  const [trace, setTrace] = useState<{ x: number; y: number; color: string } | null>(null);
-  const [hoverKey, setHoverKey] = useState<(KeyPoint & { color: string }) | null>(null);
-  const [pinnedKeys, setPinnedKeys] = useState<string[]>([]);
-  // Intersection markers: the selected one (kept in sync as graphs/sliders change), the hovered
-  // one, and the ones whose automatic label the student dismissed.
-  const [selIsect, setSelIsect] = useState<{ ids: string; x: number; y: number } | null>(null);
-  const [hoverIsect, setHoverIsect] = useState<string | null>(null);
-  const [dismissedIsect, setDismissedIsect] = useState<string[]>([]);
+  // Hover probe (what a click would create), computed from math, never from pixels alone.
+  const [probe, setProbe] = useState<Probe | null>(null);
+  const hoverRef = useRef<HTMLCanvasElement | null>(null);
+  const tipIconRef = useRef<{ id: string; rect: [number, number, number, number] } | null>(null);
+  const pointDrag = useRef<{ id: string; x: number; y: number; moved: boolean } | null>(null);
+  const specialsCache = useRef(new WeakMap<Curve, { view: View; pts: Array<{ x: number; y: number }> }>());
+  const touchRef = useRef(false);
+  const selectedPoint = items.find((it) => it.id === selectedId && it.kind === 'points' && it.pointRow && !it.unresolved && it.points?.length === 1);
+  const selectedPointText = selectedPoint?.points ? `(${fmtCoordLong(selectedPoint.points[0][0])}, ${fmtCoordLong(selectedPoint.points[0][1])})` : '';
   const isectKeys = useMemo(() => intersectionKeys(intersections), [intersections]);
+  /** Every plotted graph as a curve (hidden ones are skipped): what the pointer can land on. */
+  const curves = useMemo(() => curvesFrom(items, extras), [items, extras]);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -121,27 +196,6 @@ export function GraphCanvas({
     return () => ro.disconnect();
   }, []);
 
-  useEffect(() => {
-    setTrace(null);
-    setPinnedKeys([]);
-  }, [selectedId]);
-
-  // Keep the selected intersection attached to the same pair of graphs as they move or change.
-  useEffect(() => {
-    setSelIsect((sel) => {
-      if (!sel) return sel;
-      let best: Intersection | null = null;
-      let bd = Infinity;
-      for (const p of intersections) {
-        if (isectIdsKey(p) !== sel.ids) continue;
-        const d = Math.hypot(p.x - sel.x, p.y - sel.y);
-        if (d < bd) { bd = d; best = p; }
-      }
-      if (!best) return null;
-      return best.x === sel.x && best.y === sel.y ? sel : { ids: sel.ids, x: best.x, y: best.y };
-    });
-    setDismissedIsect((d) => (d.length ? d.filter((k) => isectKeys.includes(k)) : d));
-  }, [intersections, isectKeys]);
 
   // Equal scale on both axes: adjust the y-range around its center to match the x scale.
   useEffect(() => {
@@ -678,6 +732,21 @@ export function GraphCanvas({
       }
     }
 
+    // ---- intersection markers (under the point rows, so a created point stays visible) ----
+    const marks = intersections
+      .map((p, i) => ({ p, key: isectKeys[i], px: X(p.x), py: Y(p.y) }))
+      .filter((m) => Number.isFinite(m.px) && Number.isFinite(m.py) && m.px > -20 && m.px < w + 20 && m.py > -20 && m.py < h + 20);
+    for (const m of marks) {
+      ctx.beginPath();
+      ctx.arc(m.px, m.py, 7.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(m.px, m.py, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#5a5a5a';
+      ctx.fill();
+    }
+
     // points
     const drawPoint = (x: number, y: number, color: string, label?: string) => {
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -696,8 +765,36 @@ export function GraphCanvas({
         ctx.fillText(label, px + 9, py - 8);
       }
     };
+    /** A point row's dot: coloured, white ring, halo when selected. */
+    const drawDot = (x: number, y: number, color: string, selected: boolean) => {
+      const [px, py] = [X(x), Y(y)];
+      if (selected) {
+        ctx.beginPath();
+        ctx.arc(px, py, 11, 0, Math.PI * 2);
+        ctx.fillStyle = withAlphaCss(color, 0.25);
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.arc(px, py, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.lineWidth = 1.75;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+    };
+    /** Boxes/labels to lay out after everything else so they never hide each other. */
+    const coordLabels: Array<{ x: number; y: number; color: string; selected: boolean; id?: string; boxed: boolean }> = [];
     for (const it of visible) {
-      if ((it.kind === 'points' || ((it.kind === 'value' || it.kind === 'vardef') && it.complex)) && it.points) {
+      if (it.kind === 'points' && it.points && it.showLabel !== undefined) {
+        // point rows (Desmos style): dot only; coordinates appear when selected or Label is on
+        for (const [x, y] of it.points) {
+          if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+          const sel = selectedId === it.id;
+          drawDot(x, y, it.color, sel);
+          if (sel) coordLabels.push({ x, y, color: it.color, selected: true, id: it.id, boxed: true });
+          else if (it.showLabel) coordLabels.push({ x, y, color: it.color, selected: false, id: it.id, boxed: false });
+        }
+      } else if ((it.kind === 'points' || ((it.kind === 'value' || it.kind === 'vardef') && it.complex)) && it.points) {
         for (const [x, y] of it.points) {
           drawPoint(x, y, it.color, `(${fmt4(x)}, ${fmt4(y)})`);
         }
@@ -705,87 +802,107 @@ export function GraphCanvas({
     }
     for (const e of extras) for (const [x, y] of e.points ?? []) drawPoint(x, y, e.color);
 
-    // key points of the selected graph
+    // key points of the selected graph (grey dots: axis crossings, vertices — click one to snap to it)
     for (const k of keyPoints) {
       const [px, py] = [X(k.x), Y(k.y)];
       if (px < -10 || px > w + 10 || py < -10 || py > h + 10) continue;
       ctx.fillStyle = '#9b9b9b';
       ctx.beginPath();
-      ctx.arc(px, py, 5.5, 0, Math.PI * 2);
+      ctx.arc(px, py, 5, 0, Math.PI * 2);
       ctx.fill();
-      const keyId = `${k.kind}:${k.x}:${k.y}`;
-      if (pinnedKeys.includes(keyId) || (hoverKey && hoverKey.x === k.x && hoverKey.y === k.y)) {
-        drawPoint(k.x, k.y, '#64748b', `(${fmt4(k.x)}, ${fmt4(k.y)})`);
-      }
     }
-    if (trace) drawPoint(trace.x, trace.y, trace.color, `(${fmt4(trace.x)}, ${fmt4(trace.y)})`);
 
-    // ---- intersections: marker + floating coordinate label ----
-    const marks = intersections
-      .map((p, i) => ({ p, key: isectKeys[i], px: X(p.x), py: Y(p.y) }))
-      .filter((m) => Number.isFinite(m.px) && Number.isFinite(m.py) && m.px > -20 && m.px < w + 20 && m.py > -20 && m.py < h + 20);
-    const isSel = (m: (typeof marks)[number]) => !!selIsect && selIsect.ids === isectIdsKey(m.p) && Math.abs(selIsect.x - m.p.x) < 1e-12 * Math.max(1, Math.abs(m.p.x)) && Math.abs(selIsect.y - m.p.y) < 1e-12 * Math.max(1, Math.abs(m.p.y));
-    for (const m of marks) {
-      const sel = isSel(m);
-      ctx.beginPath();
-      ctx.arc(m.px, m.py, sel ? 9 : 7.5, 0, Math.PI * 2);
-      ctx.fillStyle = sel ? 'rgba(47,111,181,0.28)' : '#ffffff';
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(m.px, m.py, 5.5, 0, Math.PI * 2);
-      ctx.fillStyle = sel ? '#2f6fb5' : '#5a5a5a';
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = '#ffffff';
-      ctx.stroke();
-    }
+    // ---- coordinate labels and tooltips: one layout pass, no overlaps where avoidable ----
+    tipIconRef.current = null;
+    const hasPointAt = (x: number, y: number) =>
+      coordLabels.some((c) => Math.abs(c.x - x) < 1e-9 * Math.max(1, Math.abs(x)) && Math.abs(c.y - y) < 1e-9 * Math.max(1, Math.abs(y)));
     const autoLabels = marks.length <= 6;
-    const wants = marks
-      .filter((m) => isSel(m) || hoverIsect === m.key || (autoLabels && !dismissedIsect.includes(m.key)))
-      .sort((a, b) => Number(isSel(b)) - Number(isSel(a)) || a.px - b.px);
-    ctx.font = '13px "DM Sans", ui-sans-serif, system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    const placed: Array<[number, number, number, number]> = [];
-    const hit = (r: [number, number, number, number], q: [number, number, number, number]) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1];
-    const markerBoxes = marks.map((m) => [m.px - 9, m.py - 9, m.px + 9, m.py + 9] as [number, number, number, number]);
-    for (const m of wants) {
-      const text = `(${fmtCoord(m.p.x)}, ${fmtCoord(m.p.y)})`;
-      const tw = ctx.measureText(text).width;
-      const bw = tw + 12, bh = 22;
-      // candidate positions around the marker; first one that fits wins
-      const cands: Array<[number, number]> = [
-        [10, -10 - bh], [-10 - bw, -10 - bh], [10, 10], [-10 - bw, 10],
-        [-bw / 2, -14 - bh], [-bw / 2, 14], [14, -bh / 2], [-14 - bw, -bh / 2],
-      ];
-      let chosen: [number, number, number, number] | null = null;
-      let fallback: [number, number, number, number] | null = null;
-      for (const [ox, oy] of cands) {
-        const r: [number, number, number, number] = [m.px + ox, m.py + oy, m.px + ox + bw, m.py + oy + bh];
-        const inside = r[0] >= 4 && r[1] >= 4 && r[2] <= w - 4 && r[3] <= h - 4;
-        if (!inside) continue;
+    const wantsIsect = autoLabels ? marks.filter((m) => !hasPointAt(m.p.x, m.p.y)) : [];
+    const markerBoxes = marks.map((m) => [m.px - 9, m.py - 9, m.px + 9, m.py + 9] as Box);
+    const placed: Box[] = [];
+    const layout = (px: number, py: number, bw: number, bh: number, order: 'below' | 'above'): Box => {
+      const below: Array<[number, number]> = [[-bw - 8, 10], [10, 10], [-bw - 8, -10 - bh], [10, -10 - bh], [-bw / 2, 16], [-bw / 2, -16 - bh], [14, -bh / 2], [-14 - bw, -bh / 2]];
+      const above: Array<[number, number]> = [[10, -10 - bh], [-10 - bw, -10 - bh], [10, 10], [-10 - bw, 10], [-bw / 2, -16 - bh], [-bw / 2, 16], [14, -bh / 2], [-14 - bw, -bh / 2]];
+      let fallback: Box | null = null;
+      for (const [ox, oy] of order === 'below' ? below : above) {
+        const r: Box = [px + ox, py + oy, px + ox + bw, py + oy + bh];
+        if (!(r[0] >= 4 && r[1] >= 4 && r[2] <= w - 4 && r[3] <= h - 4)) continue;
         fallback ??= r;
-        if (placed.some((q) => hit(r, q))) continue;
-        if (markerBoxes.some((q, qi) => marks[qi] !== m && hit(r, q))) continue;
-        chosen = r;
-        break;
+        if (placed.some((q) => boxHit(r, q))) continue;
+        if (markerBoxes.some((q) => boxHit(r, q) && !(Math.abs((q[0] + q[2]) / 2 - px) < 1 && Math.abs((q[1] + q[3]) / 2 - py) < 1))) continue;
+        return r;
       }
-      // nothing fits cleanly: keep it on screen anyway
-      chosen ??= fallback ?? [Math.min(Math.max(4, m.px + 10), w - bw - 4), Math.min(Math.max(4, m.py - 10 - bh), h - bh - 4), 0, 0];
-      if (chosen[2] === 0) { chosen[2] = chosen[0] + bw; chosen[3] = chosen[1] + bh; }
-      placed.push(chosen);
-      const [rx, ry, rx2, ry2] = chosen;
-      ctx.beginPath();
-      ctx.roundRect(rx, ry, rx2 - rx, ry2 - ry, 4);
-      ctx.fillStyle = 'rgba(255,255,255,0.96)';
-      ctx.fill();
-      ctx.lineWidth = isSel(m) ? 1.5 : 1;
-      ctx.strokeStyle = isSel(m) ? '#2f6fb5' : '#c4c4c4';
-      ctx.stroke();
-      ctx.fillStyle = '#222222';
-      ctx.fillText(text, rx + 6, ry + 15);
+      return fallback ?? [Math.min(Math.max(4, px + 10), Math.max(4, w - bw - 4)), Math.min(Math.max(4, py - 10 - bh), Math.max(4, h - bh - 4)), 0, 0].map((v, i, arr) => (i === 2 ? arr[0] + bw : i === 3 ? arr[1] + bh : v)) as Box;
+    };
+    // selected points first (their tooltip must be readable), then permanent labels, then intersections
+    const ordered = [...coordLabels].sort((a, b) => Number(b.selected) - Number(a.selected));
+    for (const c of ordered) {
+      const px = X(c.x), py = Y(c.y);
+      if (px < -20 || px > w + 20 || py < -20 || py > h + 20) continue;
+      const text = coordText(c.x, c.y);
+      if (c.boxed) {
+        const { w: bw, h: bh } = boxSize(ctx, text, true);
+        const r = layout(px, py, bw, bh, 'below');
+        placed.push(r);
+        const iconRect = drawCoordBox(ctx, r, text, { selected: true, color: c.color, icon: 'label' });
+        if (c.id) tipIconRef.current = { id: c.id, rect: iconRect };
+      } else {
+        // a permanent label: plain text with a halo, like Desmos
+        ctx.font = LABEL_FONT;
+        const tw = ctx.measureText(text).width;
+        const r = layout(px, py, tw + 4, 20, 'above');
+        placed.push(r);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#ffffff';
+        ctx.strokeText(text, r[0] + 2, r[1] + 15);
+        ctx.fillStyle = '#222222';
+        ctx.fillText(text, r[0] + 2, r[1] + 15);
+      }
     }
-  }, [intersections, isectKeys, selIsect, hoverIsect, dismissedIsect, items, extras, view, size, selectedId, keyPoints, trace, hoverKey, pinnedKeys, showGrid, showNumbers, minorGrid, polar, arrows, showXAxis, showYAxis, xStep, yStep, xLabel, yLabel, xScale, yScale, xLog, yLog, lxMin, lxMax, lyMin, lyMax]);
+    for (const m of wantsIsect) {
+      const text = coordText(m.p.x, m.p.y);
+      const { w: bw, h: bh } = boxSize(ctx, text, false);
+      const r = layout(m.px, m.py, bw, bh, 'above');
+      placed.push(r);
+      drawCoordBox(ctx, r, text, { selected: false, color: '#5a5a5a', icon: null });
+    }
+  }, [intersections, isectKeys, items, extras, view, size, selectedId, keyPoints, showGrid, showNumbers, minorGrid, polar, arrows, showXAxis, showYAxis, xStep, yStep, xLabel, yLabel, xScale, yScale, xLog, yLog, lxMin, lxMax, lyMin, lyMax]);
+
+  // ---- hover overlay: a light second canvas, so moving the mouse never redraws the graph ----------
+  useEffect(() => {
+    const canvas = hoverRef.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = size.w * dpr;
+    canvas.height = size.h * dpr;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size.w, size.h);
+    if (!probe) return;
+    const [px, py] = toPx(probe.x, probe.y);
+    if (!Number.isFinite(px) || !Number.isFinite(py)) return;
+    // the nearest point, drawn black like the reference
+    ctx.beginPath();
+    ctx.arc(px, py, 6.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#000000';
+    ctx.fill();
+    const text = coordText(probe.x, probe.y);
+    const { w: bw, h: bh } = boxSize(ctx, text, true);
+    const cands: Array<[number, number]> = [[-bw - 8, 10], [10, 10], [-bw - 8, -10 - bh], [10, -10 - bh]];
+    let r: Box = [px + cands[0][0], py + cands[0][1], px + cands[0][0] + bw, py + cands[0][1] + bh];
+    for (const [ox, oy] of cands) {
+      const q: Box = [px + ox, py + oy, px + ox + bw, py + oy + bh];
+      if (q[0] >= 4 && q[1] >= 4 && q[2] <= size.w - 4 && q[3] <= size.h - 4) { r = q; break; }
+    }
+    drawCoordBox(ctx, r, text, { selected: false, color: '#000000', icon: probe.kind === 'point' ? null : 'add' });
+  }, [probe, size, view, toPx]);
 
   // ---- interaction ------------------------------------------------------------------------
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -825,72 +942,95 @@ export function GraphCanvas({
     onViewChange({ xmin: nextXmin, xmax: nextXmax, ymin: nextYmin, ymax: nextYmax });
   };
 
-  const nearestKeyPoint = (px: number, py: number) => {
-    let best: (KeyPoint & { color: string }) | null = null;
-    let bestD = 10;
-    for (const k of keyPoints) {
-      const [kx, ky] = toPx(k.x, k.y);
-      const d = Math.hypot(kx - px, ky - py);
-      if (d < bestD) {
-        best = k;
-        bestD = d;
-      }
-    }
-    return best;
+  /** Special points of a curve (axis crossings, vertices), found lazily and cached per curve. */
+  const specialsFor = (c: Curve) => {
+    const hit = specialsCache.current.get(c);
+    const spanX = view.xmax - view.xmin;
+    const fresh =
+      hit &&
+      Math.abs((hit.view.xmax - hit.view.xmin) / spanX - 1) < 0.5 &&
+      Math.abs((hit.view.xmin + hit.view.xmax) / 2 - (view.xmin + view.xmax) / 2) < 0.4 * spanX &&
+      Math.abs((hit.view.ymin + hit.view.ymax) / 2 - (view.ymin + view.ymax) / 2) < 0.4 * (view.ymax - view.ymin);
+    if (hit && fresh) return hit.pts;
+    const pts = specialPointsOn(c, view);
+    specialsCache.current.set(c, { view, pts });
+    return pts;
   };
 
-  /** Nearest visible intersection marker within reach (a bit larger than the dot for fingers). */
-  const nearestIntersection = (px: number, py: number, reach = 14) => {
-    let best = -1;
-    let bd = reach;
+  /**
+   * What is under the pointer, from the mathematics: an existing point row, an exact intersection,
+   * a snapped special point (like the axis crossing (6, 0)), or the nearest spot on a graph rounded
+   * to the precision the screen can show. The tooltip and a click use this same answer.
+   */
+  const probeAt = (px: number, py: number): Probe | null => {
+    if (xLog || yLog || size.w < 10 || size.h < 10) return null;
+    const [wx, wy] = toWorld(px, py);
+    const ux = (view.xmax - view.xmin) / size.w, uy = (view.ymax - view.ymin) / size.h;
+    // 1. an existing point
+    let pt: Probe | null = null;
+    for (const it of items) {
+      if (it.hidden || it.kind !== 'points' || !it.pointRow || it.unresolved || it.points?.length !== 1) continue;
+      const [x, y] = it.points[0];
+      const [qx, qy] = toPx(x, y);
+      const d = Math.hypot(qx - px, qy - py);
+      if (d <= 12 && (!pt || d < pt.distPx)) pt = { kind: 'point', x, y, distPx: d, rowId: it.id };
+    }
+    if (pt) return pt;
+    // 2. an exact intersection of two or more graphs
+    let bi = -1, bd = 11;
     intersections.forEach((p, i) => {
-      const [ix, iy] = toPx(p.x, p.y);
-      const d = Math.hypot(ix - px, iy - py);
-      if (d < bd) { bd = d; best = i; }
+      const [qx, qy] = toPx(p.x, p.y);
+      const d = Math.hypot(qx - px, qy - py);
+      if (d < bd) { bd = d; bi = i; }
     });
-    return best;
+    if (bi >= 0) {
+      const p = intersections[bi];
+      return { kind: 'intersection', x: p.x, y: p.y, distPx: bd, anchor: intersectionAnchor(p, intersections) };
+    }
+    // 3. the nearest graph
+    let hit: { c: Curve; x: number; y: number; distPx: number } | null = null;
+    for (const c of curves) {
+      const r = nearestOnCurve(c, wx, wy, ux, uy, 12);
+      if (r && (!hit || r.distPx < hit.distPx)) hit = { c, ...r };
+    }
+    if (!hit) return null;
+    // snap to a special point of that graph when the pointer is close to one
+    let sp: { x: number; y: number } | null = null;
+    let sd = 11;
+    for (const s of specialsFor(hit.c)) {
+      const [qx, qy] = toPx(s.x, s.y);
+      const d = Math.hypot(qx - px, qy - py);
+      if (d < sd) { sd = d; sp = s; }
+    }
+    if (sp) {
+      const ref = Math.max(1, Math.abs(sp.x), Math.abs(sp.y));
+      const x = snapValue(sp.x, ref), y = snapValue(sp.y, ref);
+      return { kind: 'special', x, y, distPx: sd, anchor: { kind: 'curve', curveId: hit.c.id, x, y } };
+    }
+    const r = roundedCurvePoint(hit.c, hit.x, hit.y, ux, uy);
+    return { kind: 'curve', x: r.x, y: r.y, distPx: hit.distPx, anchor: { kind: 'curve', curveId: hit.c.id, x: r.x, y: r.y } };
   };
+
+  const sameProbe = (a: Probe | null, b: Probe | null) =>
+    a === b || (!!a && !!b && a.kind === b.kind && a.x === b.x && a.y === b.y && a.rowId === b.rowId);
 
   const handleClick = (px: number, py: number) => {
-    const hit = nearestIntersection(px, py);
-    if (hit >= 0) {
-      const p = intersections[hit];
-      const key = isectKeys[hit];
-      const ids = isectIdsKey(p);
-      if (selIsect && selIsect.ids === ids && selIsect.x === p.x && selIsect.y === p.y) {
-        // second click on the selected point dismisses its label
-        setSelIsect(null);
-        setDismissedIsect((d) => (d.includes(key) ? d : [...d, key]));
-      } else {
-        setSelIsect({ ids, x: p.x, y: p.y });
-        setDismissedIsect((d) => d.filter((k) => k !== key));
-      }
-      setTrace(null);
+    // the little icon on the selected point's tooltip turns its permanent label on/off
+    const tip = tipIconRef.current;
+    if (tip && px >= tip.rect[0] && px <= tip.rect[2] && py >= tip.rect[1] && py <= tip.rect[3]) {
+      onToggleLabel?.(tip.id);
       return;
     }
-    if (selIsect) setSelIsect(null);
-    const key = nearestKeyPoint(px, py);
-    if (key) {
-      const id = `${key.kind}:${key.x}:${key.y}`;
-      setPinnedKeys((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]));
+    const p = probeAt(px, py);
+    if (!p) {
+      onSelect(null); // clicking empty graph deselects
       return;
     }
-    // trace the nearest y = f(x) curve under the pointer
-    const [wx] = toWorld(px, py);
-    let best: { id: string; y: number; color: string; d: number } | null = null;
-    for (const it of items) {
-      if (it.hidden || !it.fx || !['explicit-y', 'funcdef', 'ineq-y', 'fit'].includes(it.kind)) continue;
-      const y = it.fx(wx);
-      if (!Number.isFinite(y)) continue;
-      const d = Math.abs(toPx(wx, y)[1] - py);
-      if (d < 12 && (!best || d < best.d)) best = { id: it.id, y, color: it.color, d };
+    if (p.kind === 'point' && p.rowId) {
+      onSelect(p.rowId);
+      return;
     }
-    if (best) {
-      onSelect(best.id);
-      setTrace({ x: wx, y: best.y, color: best.color });
-    } else {
-      setTrace(null);
-    }
+    onCreatePoint?.({ anchor: p.anchor, x: p.x, y: p.y });
   };
 
   return (
@@ -899,10 +1039,11 @@ export function GraphCanvas({
       className="relative w-full h-full overflow-hidden touch-none select-none"
       data-intersections={JSON.stringify(intersections.map((p) => [p.x, p.y, p.ids.length, p.tangent]))}
       data-view={JSON.stringify([view.xmin, view.xmax, view.ymin, view.ymax])}
+      data-probe={probe ? JSON.stringify([probe.kind, probe.x, probe.y]) : ''}
     >
       <canvas
         ref={canvasRef}
-        style={{ width: size.w, height: size.h }}
+        style={{ width: size.w, height: size.h, cursor: probe ? 'pointer' : undefined }}
         className="block cursor-grab active:cursor-grabbing"
         role="img"
         aria-label="Graph"
@@ -911,11 +1052,21 @@ export function GraphCanvas({
           const p = localXY(e);
           pointers.current.set(e.pointerId, p);
           if (pointers.current.size === 1) {
-            dragStart.current = { ...p, view, moved: false };
+            // pressing a draggable point drags the point; anywhere else pans the graph
+            const under = probeAt(p.x, p.y);
+            const row = under?.kind === 'point' ? items.find((it) => it.id === under.rowId) : undefined;
+            if (row?.draggable && under?.rowId) {
+              pointDrag.current = { id: under.rowId, x: p.x, y: p.y, moved: false };
+              dragStart.current = null;
+            } else {
+              dragStart.current = { ...p, view, moved: false };
+            }
+            touchRef.current = e.pointerType === 'touch';
           } else if (pointers.current.size === 2) {
             const [a, b] = [...pointers.current.values()];
             pinchStart.current = { dist: Math.hypot(a.x - b.x, a.y - b.y), view, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
             dragStart.current = null;
+            pointDrag.current = null;
           }
         }}
         onPointerMove={(e) => {
@@ -927,11 +1078,20 @@ export function GraphCanvas({
             if (dist > 0) zoomAt(pinchStart.current.cx, pinchStart.current.cy, pinchStart.current.dist / dist, pinchStart.current.view);
             return;
           }
+          const pd = pointDrag.current;
+          if (pd) {
+            if (Math.hypot(p.x - pd.x, p.y - pd.y) > (touchRef.current ? 8 : 3)) pd.moved = true;
+            if (pd.moved && onDragPoint) {
+              const [wx, wy] = toWorld(p.x, p.y);
+              onDragPoint(pd.id, wx, wy, (view.xmax - view.xmin) / size.w, (view.ymax - view.ymin) / size.h);
+            }
+            return;
+          }
           const d = dragStart.current;
           if (d) {
             const dx = p.x - d.x;
             const dy = p.y - d.y;
-            if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true;
+            if (Math.abs(dx) + Math.abs(dy) > (touchRef.current ? 8 : 3)) d.moved = true;
             if (d.moved && !lockViewport) {
               let xmin = d.view.xmin, xmax = d.view.xmax, ymin = d.view.ymin, ymax = d.view.ymax;
               if (xLog) {
@@ -958,30 +1118,42 @@ export function GraphCanvas({
               }
               onViewChange({ xmin, xmax, ymin, ymax });
             }
+            if (d.moved) setProbe(null); // no tooltip while panning
             return;
           }
-          setHoverKey(nearestKeyPoint(p.x, p.y));
-          const hi = nearestIntersection(p.x, p.y);
-          const hk = hi >= 0 ? isectKeys[hi] : null;
-          setHoverIsect((cur) => (cur === hk ? cur : hk));
+          // plain hover (mouse / pen): show the nearest point and its coordinates
+          if (e.pointerType !== 'touch') {
+            const next = probeAt(p.x, p.y);
+            setProbe((cur) => (sameProbe(cur, next) ? cur : next));
+          }
         }}
         onPointerUp={(e) => {
           const p = localXY(e);
           pointers.current.delete(e.pointerId);
           if (pointers.current.size < 2) pinchStart.current = null;
+          const pd = pointDrag.current;
+          pointDrag.current = null;
+          if (pd) {
+            if (!pd.moved) onSelect(pd.id); // a press without movement just selects the point
+            return;
+          }
           const d = dragStart.current;
           dragStart.current = null;
+          // only a press that did not move is a click; a pan never creates a point
           if (d && !d.moved) handleClick(p.x, p.y);
         }}
+        onPointerLeave={() => setProbe(null)}
         onPointerCancel={(e) => {
           pointers.current.delete(e.pointerId);
           dragStart.current = null;
           pinchStart.current = null;
+          pointDrag.current = null;
         }}
       />
-      {(trace || hoverKey || selIsect) && (
+      <canvas ref={hoverRef} style={{ width: size.w, height: size.h }} className="pointer-events-none absolute left-0 top-0" aria-hidden="true" />
+      {(probe || selectedPointText) && (
         <div className="sr-only" aria-live="polite">
-          {selIsect ? `Intersection (${fmtCoordLong(selIsect.x)}, ${fmtCoordLong(selIsect.y)})` : trace ? `Point (${fmt4(trace.x)}, ${fmt4(trace.y)})` : ''}
+          {selectedPointText ? `Point ${selectedPointText}` : probe ? `${probe.kind === 'intersection' ? 'Intersection' : 'Point'} (${fmtCoordLong(probe.x)}, ${fmtCoordLong(probe.y)})` : ''}
         </div>
       )}
     </div>
