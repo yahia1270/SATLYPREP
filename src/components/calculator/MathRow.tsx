@@ -51,6 +51,8 @@ interface Props {
   large?: boolean;
   /** Slightly tighter height for slider rows. */
   compact?: boolean;
+  /** Scientific: show long numbers with thin-space grouping (5 555). */
+  groupDigits?: boolean;
 }
 
 /**
@@ -72,6 +74,7 @@ export function MathRow({
   registerHandle,
   large,
   compact,
+  groupDigits,
 }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -192,10 +195,10 @@ export function MathRow({
   const html = useMemo(() => {
     if (!value) return '';
     const tex = focused
-      ? editingLatex(value, caret, userFunctions)
-      : lineToLatex(value, userFunctions) ?? lenientLatex(value, userFunctions);
+      ? editingLatex(value, caret, userFunctions, groupDigits)
+      : lineToLatex(value, userFunctions, groupDigits) ?? lenientLatex(value, userFunctions, groupDigits);
     return tex ? renderTex(tex) : '';
-  }, [value, caret, focused, userFunctions]);
+  }, [value, caret, focused, userFunctions, groupDigits]);
 
   const fallbackText = value && !html ? value : '';
 
