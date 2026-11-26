@@ -1065,7 +1065,7 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
         ...(bigFont ? ({ zoom: 1.18 } as React.CSSProperties) : undefined),
         ...(reverse ? { filter: 'invert(1) hue-rotate(180deg)' } : undefined),
       }}
-      className="relative flex-1 min-h-0 flex flex-col bg-white overflow-y-auto overflow-x-hidden"
+      className="no-scrollbar relative flex-1 min-h-0 flex flex-col bg-white overflow-y-auto overflow-x-hidden"
     >
       <div className="mt-auto">
         {exprRows.length <= 2 && (
@@ -1212,7 +1212,7 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
       </div>
 
       {/* rows */}
-      <ol className={`relative flex-1 overflow-y-auto overflow-x-hidden bg-white ${!scientific && !keypadOpen ? 'pb-11' : ''}`}>
+      <ol className={`no-scrollbar relative flex-1 overflow-y-auto overflow-x-hidden bg-white ${!scientific && !keypadOpen ? 'pb-11' : ''}`}>
         {rows.map((row, idx) => {
           const selected = selectedId === row.id;
           const item = row.type === 'expr' ? itemById.get(row.id) : undefined;
