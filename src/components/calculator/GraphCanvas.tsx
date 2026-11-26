@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ModelItem } from '../../lib/calc/model.ts';
 import type { KeyPoint } from '../../lib/calc/analysis.ts';
 import { formatNumber } from '../../lib/calc/evaluate.ts';
+import { intersectionKeys, isectIdsKey, type Intersection } from '../../lib/calc/intersect.ts';
 
 export interface View {
   xmin: number;
@@ -25,6 +26,8 @@ interface Props {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   keyPoints: Array<KeyPoint & { color: string }>;
+  /** Automatically detected intersections of the plotted graphs (graph coordinates). */
+  intersections?: Intersection[];
   showGrid?: boolean;
   showNumbers?: boolean;
   minorGrid?: boolean;
@@ -42,6 +45,12 @@ interface Props {
   /** Keep 1 unit the same length on both axes (circles look round) as the panel resizes. */
   squareUnits?: boolean;
 }
+
+const NO_INTERSECTIONS: Intersection[] = [];
+/** Label text: exact for integers and short decimals, otherwise 6 significant digits. */
+const fmtCoord = (v: number) => formatNumber(v, 6);
+/** Screen-reader text keeps more precision. */
+const fmtCoordLong = (v: number) => formatNumber(v, 10);
 
 const fmt4 = (v: number) => formatNumber(Math.round(v * 10000) / 10000, 8);
 
@@ -71,6 +80,7 @@ export function GraphCanvas({
   selectedId,
   onSelect,
   keyPoints,
+  intersections = NO_INTERSECTIONS,
   squareUnits = true,
   showGrid = true,
   showNumbers = true,
@@ -93,6 +103,12 @@ export function GraphCanvas({
   const [trace, setTrace] = useState<{ x: number; y: number; color: string } | null>(null);
   const [hoverKey, setHoverKey] = useState<(KeyPoint & { color: string }) | null>(null);
   const [pinnedKeys, setPinnedKeys] = useState<string[]>([]);
+  // Intersection markers: the selected one (kept in sync as graphs/sliders change), the hovered
+  // one, and the ones whose automatic label the student dismissed.
+  const [selIsect, setSelIsect] = useState<{ ids: string; x: number; y: number } | null>(null);
+  const [hoverIsect, setHoverIsect] = useState<string | null>(null);
+  const [dismissedIsect, setDismissedIsect] = useState<string[]>([]);
+  const isectKeys = useMemo(() => intersectionKeys(intersections), [intersections]);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -109,6 +125,23 @@ export function GraphCanvas({
     setTrace(null);
     setPinnedKeys([]);
   }, [selectedId]);
+
+  // Keep the selected intersection attached to the same pair of graphs as they move or change.
+  useEffect(() => {
+    setSelIsect((sel) => {
+      if (!sel) return sel;
+      let best: Intersection | null = null;
+      let bd = Infinity;
+      for (const p of intersections) {
+        if (isectIdsKey(p) !== sel.ids) continue;
+        const d = Math.hypot(p.x - sel.x, p.y - sel.y);
+        if (d < bd) { bd = d; best = p; }
+      }
+      if (!best) return null;
+      return best.x === sel.x && best.y === sel.y ? sel : { ids: sel.ids, x: best.x, y: best.y };
+    });
+    setDismissedIsect((d) => (d.length ? d.filter((k) => isectKeys.includes(k)) : d));
+  }, [intersections, isectKeys]);
 
   // Equal scale on both axes: adjust the y-range around its center to match the x scale.
   useEffect(() => {
@@ -686,7 +719,73 @@ export function GraphCanvas({
       }
     }
     if (trace) drawPoint(trace.x, trace.y, trace.color, `(${fmt4(trace.x)}, ${fmt4(trace.y)})`);
-  }, [items, extras, view, size, selectedId, keyPoints, trace, hoverKey, pinnedKeys, showGrid, showNumbers, minorGrid, polar, arrows, showXAxis, showYAxis, xStep, yStep, xLabel, yLabel, xScale, yScale, xLog, yLog, lxMin, lxMax, lyMin, lyMax]);
+
+    // ---- intersections: marker + floating coordinate label ----
+    const marks = intersections
+      .map((p, i) => ({ p, key: isectKeys[i], px: X(p.x), py: Y(p.y) }))
+      .filter((m) => Number.isFinite(m.px) && Number.isFinite(m.py) && m.px > -20 && m.px < w + 20 && m.py > -20 && m.py < h + 20);
+    const isSel = (m: (typeof marks)[number]) => !!selIsect && selIsect.ids === isectIdsKey(m.p) && Math.abs(selIsect.x - m.p.x) < 1e-12 * Math.max(1, Math.abs(m.p.x)) && Math.abs(selIsect.y - m.p.y) < 1e-12 * Math.max(1, Math.abs(m.p.y));
+    for (const m of marks) {
+      const sel = isSel(m);
+      ctx.beginPath();
+      ctx.arc(m.px, m.py, sel ? 9 : 7.5, 0, Math.PI * 2);
+      ctx.fillStyle = sel ? 'rgba(47,111,181,0.28)' : '#ffffff';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(m.px, m.py, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = sel ? '#2f6fb5' : '#5a5a5a';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+    }
+    const autoLabels = marks.length <= 6;
+    const wants = marks
+      .filter((m) => isSel(m) || hoverIsect === m.key || (autoLabels && !dismissedIsect.includes(m.key)))
+      .sort((a, b) => Number(isSel(b)) - Number(isSel(a)) || a.px - b.px);
+    ctx.font = '13px "DM Sans", ui-sans-serif, system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    const placed: Array<[number, number, number, number]> = [];
+    const hit = (r: [number, number, number, number], q: [number, number, number, number]) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1];
+    const markerBoxes = marks.map((m) => [m.px - 9, m.py - 9, m.px + 9, m.py + 9] as [number, number, number, number]);
+    for (const m of wants) {
+      const text = `(${fmtCoord(m.p.x)}, ${fmtCoord(m.p.y)})`;
+      const tw = ctx.measureText(text).width;
+      const bw = tw + 12, bh = 22;
+      // candidate positions around the marker; first one that fits wins
+      const cands: Array<[number, number]> = [
+        [10, -10 - bh], [-10 - bw, -10 - bh], [10, 10], [-10 - bw, 10],
+        [-bw / 2, -14 - bh], [-bw / 2, 14], [14, -bh / 2], [-14 - bw, -bh / 2],
+      ];
+      let chosen: [number, number, number, number] | null = null;
+      let fallback: [number, number, number, number] | null = null;
+      for (const [ox, oy] of cands) {
+        const r: [number, number, number, number] = [m.px + ox, m.py + oy, m.px + ox + bw, m.py + oy + bh];
+        const inside = r[0] >= 4 && r[1] >= 4 && r[2] <= w - 4 && r[3] <= h - 4;
+        if (!inside) continue;
+        fallback ??= r;
+        if (placed.some((q) => hit(r, q))) continue;
+        if (markerBoxes.some((q, qi) => marks[qi] !== m && hit(r, q))) continue;
+        chosen = r;
+        break;
+      }
+      // nothing fits cleanly: keep it on screen anyway
+      chosen ??= fallback ?? [Math.min(Math.max(4, m.px + 10), w - bw - 4), Math.min(Math.max(4, m.py - 10 - bh), h - bh - 4), 0, 0];
+      if (chosen[2] === 0) { chosen[2] = chosen[0] + bw; chosen[3] = chosen[1] + bh; }
+      placed.push(chosen);
+      const [rx, ry, rx2, ry2] = chosen;
+      ctx.beginPath();
+      ctx.roundRect(rx, ry, rx2 - rx, ry2 - ry, 4);
+      ctx.fillStyle = 'rgba(255,255,255,0.96)';
+      ctx.fill();
+      ctx.lineWidth = isSel(m) ? 1.5 : 1;
+      ctx.strokeStyle = isSel(m) ? '#2f6fb5' : '#c4c4c4';
+      ctx.stroke();
+      ctx.fillStyle = '#222222';
+      ctx.fillText(text, rx + 6, ry + 15);
+    }
+  }, [intersections, isectKeys, selIsect, hoverIsect, dismissedIsect, items, extras, view, size, selectedId, keyPoints, trace, hoverKey, pinnedKeys, showGrid, showNumbers, minorGrid, polar, arrows, showXAxis, showYAxis, xStep, yStep, xLabel, yLabel, xScale, yScale, xLog, yLog, lxMin, lxMax, lyMin, lyMax]);
 
   // ---- interaction ------------------------------------------------------------------------
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -740,7 +839,36 @@ export function GraphCanvas({
     return best;
   };
 
+  /** Nearest visible intersection marker within reach (a bit larger than the dot for fingers). */
+  const nearestIntersection = (px: number, py: number, reach = 14) => {
+    let best = -1;
+    let bd = reach;
+    intersections.forEach((p, i) => {
+      const [ix, iy] = toPx(p.x, p.y);
+      const d = Math.hypot(ix - px, iy - py);
+      if (d < bd) { bd = d; best = i; }
+    });
+    return best;
+  };
+
   const handleClick = (px: number, py: number) => {
+    const hit = nearestIntersection(px, py);
+    if (hit >= 0) {
+      const p = intersections[hit];
+      const key = isectKeys[hit];
+      const ids = isectIdsKey(p);
+      if (selIsect && selIsect.ids === ids && selIsect.x === p.x && selIsect.y === p.y) {
+        // second click on the selected point dismisses its label
+        setSelIsect(null);
+        setDismissedIsect((d) => (d.includes(key) ? d : [...d, key]));
+      } else {
+        setSelIsect({ ids, x: p.x, y: p.y });
+        setDismissedIsect((d) => d.filter((k) => k !== key));
+      }
+      setTrace(null);
+      return;
+    }
+    if (selIsect) setSelIsect(null);
     const key = nearestKeyPoint(px, py);
     if (key) {
       const id = `${key.kind}:${key.x}:${key.y}`;
@@ -766,7 +894,12 @@ export function GraphCanvas({
   };
 
   return (
-    <div ref={wrapRef} className="relative w-full h-full overflow-hidden touch-none select-none">
+    <div
+      ref={wrapRef}
+      className="relative w-full h-full overflow-hidden touch-none select-none"
+      data-intersections={JSON.stringify(intersections.map((p) => [p.x, p.y, p.ids.length, p.tangent]))}
+      data-view={JSON.stringify([view.xmin, view.xmax, view.ymin, view.ymax])}
+    >
       <canvas
         ref={canvasRef}
         style={{ width: size.w, height: size.h }}
@@ -828,6 +961,9 @@ export function GraphCanvas({
             return;
           }
           setHoverKey(nearestKeyPoint(p.x, p.y));
+          const hi = nearestIntersection(p.x, p.y);
+          const hk = hi >= 0 ? isectKeys[hi] : null;
+          setHoverIsect((cur) => (cur === hk ? cur : hk));
         }}
         onPointerUp={(e) => {
           const p = localXY(e);
@@ -843,9 +979,9 @@ export function GraphCanvas({
           pinchStart.current = null;
         }}
       />
-      {(trace || hoverKey) && (
+      {(trace || hoverKey || selIsect) && (
         <div className="sr-only" aria-live="polite">
-          {trace ? `Point (${fmt4(trace.x)}, ${fmt4(trace.y)})` : ''}
+          {selIsect ? `Intersection (${fmtCoordLong(selIsect.x)}, ${fmtCoordLong(selIsect.y)})` : trace ? `Point (${fmt4(trace.x)}, ${fmt4(trace.y)})` : ''}
         </div>
       )}
     </div>

@@ -14,10 +14,10 @@ import {
   X,
 } from 'lucide-react';
 import { buildModel, type ModelItem } from '../../lib/calc/model.ts';
+import { curvesFrom, findIntersections } from '../../lib/calc/intersect.ts';
 import { compile, formatComplex, formatNumber, groupDigits, toFraction } from '../../lib/calc/evaluate.ts';
 import { parseExpression } from '../../lib/calc/parser.ts';
 import {
-  intersections,
   keyPoints as computeKeyPoints,
   regress,
   solveEquation,
@@ -571,10 +571,7 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
     const sel = selectedId ? itemById.get(selectedId) : undefined;
     if (scientific || !sel || sel.hidden || !sel.fx || !['explicit-y', 'funcdef'].includes(sel.kind)) return [];
     const pts = computeKeyPoints(sel.fx, view.xmin, view.xmax).map((p) => ({ ...p, color: sel.color }));
-    for (const other of model.items) {
-      if (other.id === sel.id || other.hidden || !other.fx || !['explicit-y', 'funcdef', 'fit'].includes(other.kind)) continue;
-      pts.push(...intersections(sel.fx, other.fx, view.xmin, view.xmax).map((p) => ({ ...p, color: sel.color })));
-    }
+    // Intersections of graphs are detected for all plotted pairs (see `isectPoints`), not just here.
     return pts.slice(0, 40);
   }, [scientific, selectedId, itemById, model, view.xmin, view.xmax]);
 
@@ -593,6 +590,25 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
     }
     return list;
   }, [tableRows, tableData]);
+
+  // Automatic intersections. The solver works on a window 3× the viewport, so panning inside it
+  // needs no recalculation; leaving it, or zooming a lot, recomputes after a short debounce.
+  // Changing an expression or slider value rebuilds the model and recomputes immediately.
+  const [isectWin, setIsectWin] = useState<View>(view);
+  useEffect(() => {
+    const w = isectWin;
+    const wx = w.xmax - w.xmin, wy = w.ymax - w.ymin;
+    const vx = view.xmax - view.xmin, vy = view.ymax - view.ymin;
+    const inside = view.xmin >= w.xmin - wx && view.xmax <= w.xmax + wx && view.ymin >= w.ymin - wy && view.ymax <= w.ymax + wy;
+    const zoomOk = vx / wx > 0.35 && vx / wx < 3 && vy / wy > 0.35 && vy / wy < 3;
+    if (inside && zoomOk) return;
+    const t = window.setTimeout(() => setIsectWin(view), 140);
+    return () => window.clearTimeout(t);
+  }, [view, isectWin]);
+  const isectPoints = useMemo(
+    () => (scientific ? [] : findIntersections(curvesFrom(model.items, extras), isectWin).points),
+    [scientific, model, extras, isectWin]
+  );
 
   const playingRef = useRef(playingSliders);
   playingRef.current = playingSliders;
@@ -1665,6 +1681,7 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
         selectedId={selectedId}
         onSelect={setSelectedId}
         keyPoints={keyPts}
+        intersections={isectPoints}
         squareUnits={squareUnits}
         showGrid={showGrid}
         showNumbers={showNumbers}

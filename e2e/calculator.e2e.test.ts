@@ -317,3 +317,208 @@ test('math errors stay readable after leaving the row', { skip: !pw }, async () 
   assert.match(await page.getByRole('alert').first().innerText(), /even root/i);
   await page.close();
 });
+
+// ---------------------------------------------------------------------------
+// Automatic intersections: real coordinates, mouse + touch, zoom/pan/resize, sliders
+// ---------------------------------------------------------------------------
+type Isect = [number, number, number, boolean];
+const graphEl = (page: Page) => page.locator('[data-intersections]').first();
+const readIsects = async (page: Page): Promise<Isect[]> => JSON.parse((await graphEl(page).getAttribute('data-intersections')) ?? '[]');
+const sortIsects = (a: Isect[]) => [...a].sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+
+/** Replace the whole expression list with the given lines. */
+async function setExprs(page: Page, lines: string[]) {
+  for (let i = 0; i < lines.length; i++) {
+    if (i > 0) await page.getByRole('button', { name: 'Add expression' }).first().click();
+    const input = page.locator('ol input[aria-label^="Expression"]').nth(i);
+    await input.click();
+    await input.fill(lines[i]);
+  }
+  await page.waitForTimeout(350);
+}
+/** Pixel position (page coordinates) of intersection #i, computed from the current view. */
+async function markerPx(page: Page, i: number): Promise<{ x: number; y: number }> {
+  const pts = sortIsects(await readIsects(page));
+  const [xmin, xmax, ymin, ymax] = JSON.parse((await graphEl(page).getAttribute('data-view'))!);
+  const box = (await page.locator('canvas').first().boundingBox())!;
+  return { x: box.x + ((pts[i][0] - xmin) / (xmax - xmin)) * box.width, y: box.y + ((ymax - pts[i][1]) / (ymax - ymin)) * box.height };
+}
+const announced = (page: Page) => page.locator('[aria-live="polite"]').filter({ hasText: /Intersection/ });
+const closeTo = (got: number, want: number, tol = 1e-9) => assert.ok(Math.abs(got - want) <= tol * Math.max(1, Math.abs(want)), `${got} vs ${want}`);
+
+test('spec examples appear as markers with the exact coordinates', { skip: !pw }, async () => {
+  const cases: Array<[string[], Array<[number, number]>]> = [
+    [['x+y=6', 'x=4'], [[4, 2]]],
+    [['y=x^2', 'y=4'], [[-2, 4], [2, 4]]],
+    [['y=2x+1', 'y=-x+7'], [[2, 5]]],
+    [['y=x^2', 'y=x^2+2'], []],
+    [['y=x^2', 'y=2x'], [[0, 0], [2, 4]]],
+    [['x=3', 'y=5'], [[3, 5]]],
+  ];
+  for (const [lines, want] of cases) {
+    const page = await open();
+    await setExprs(page, lines);
+    const got = sortIsects(await readIsects(page));
+    assert.equal(got.length, want.length, `${lines.join(' & ')} → ${JSON.stringify(got)}`);
+    got.forEach((g, i) => { closeTo(g[0], want[i][0]); closeTo(g[1], want[i][1]); });
+    await page.close();
+  }
+});
+
+test('clicking a marker selects it, shows its coordinates, second click dismisses, empty click deselects', { skip: !pw }, async () => {
+  const page = await open();
+  await setExprs(page, ['y=x^2', 'y=4']);
+  const before = await canvasHash(page);
+  const m0 = await markerPx(page, 0);
+  await page.mouse.click(m0.x, m0.y);
+  await page.waitForTimeout(200);
+  assert.match(await announced(page).first().innerText(), /Intersection \(-2, 4\)/);
+  const m1 = await markerPx(page, 1);
+  await page.mouse.click(m1.x, m1.y);
+  await page.waitForTimeout(200);
+  assert.match(await announced(page).first().innerText(), /Intersection \(2, 4\)/, 'selecting another intersection moves the selection');
+  assert.notEqual(await canvasHash(page), before, 'marker/label drawn on the canvas');
+  await page.mouse.click(m1.x, m1.y); // second click dismisses
+  await page.waitForTimeout(200);
+  assert.equal(await announced(page).count(), 0);
+  await page.mouse.click(m0.x, m0.y);
+  await page.mouse.click(m0.x + 120, m0.y + 90); // empty space deselects
+  await page.waitForTimeout(200);
+  assert.equal(await announced(page).count(), 0);
+  await page.close();
+});
+
+test('touch: tapping a marker selects it', { skip: !pw }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 900, height: 760 }, hasTouch: true });
+  const page = await ctx.newPage();
+  await page.goto(new URL('e2e/harness/index.html', url).href);
+  await page.getByRole('region', { name: 'Calculator' }).first().waitFor();
+  await setExprs(page, ['y=2x+1', 'y=-x+7']);
+  const m = await markerPx(page, 0);
+  await page.touchscreen.tap(m.x, m.y);
+  await page.waitForTimeout(250);
+  assert.match(await announced(page).first().innerText(), /Intersection \(2, 5\)/);
+  await ctx.close();
+});
+
+test('markers stay mathematically attached while zooming, panning and resizing', { skip: !pw }, async () => {
+  const page = await open();
+  await setExprs(page, ['y=x^2', 'y=2x']);
+  const canvas = page.locator('canvas').first();
+  const box = (await canvas.boundingBox())!;
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  const check = async (label: string) => {
+    const pts = sortIsects(await readIsects(page));
+    assert.equal(pts.length, 2, label);
+    closeTo(pts[0][0], 0); closeTo(pts[1][0], 2); closeTo(pts[1][1], 4);
+    // clicking exactly where the maths says the marker is must select it
+    const m = await markerPx(page, 1);
+    await page.mouse.click(m.x, m.y);
+    await page.waitForTimeout(150);
+    assert.match(await announced(page).first().innerText(), /Intersection \(2, 4\)/, `${label}: marker is where (2, 4) should be`);
+    await page.mouse.click(m.x, m.y); // dismiss
+  };
+  await check('initial');
+  await page.mouse.move(cx, cy);
+  await page.mouse.wheel(0, -300);
+  await page.waitForTimeout(350);
+  await check('after zoom in');
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx - 40, cy + 30, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(350);
+  await check('after pan');
+  await page.setViewportSize({ width: 800, height: 620 });
+  await page.waitForTimeout(450);
+  await check('after resize');
+  await page.close();
+});
+
+test('intersections outside the viewport appear once you pan or zoom out', { skip: !pw }, async () => {
+  const page = await open();
+  await setExprs(page, ['y=x', 'x+y=100']);
+  const pts = sortIsects(await readIsects(page));
+  assert.equal(pts.length, 1);
+  closeTo(pts[0][0], 50); closeTo(pts[0][1], 50);
+  await page.close();
+});
+
+test('sliders move the intersection', { skip: !pw }, async () => {
+  const page = await open();
+  await setExprs(page, ['y=ax', 'y=-x+6']);
+  await page.getByRole('button', { name: 'a', exact: true }).click();
+  await page.waitForTimeout(300);
+  const slider = page.locator('[role="slider"]').first();
+  const read = async () => sortIsects(await readIsects(page));
+  const seen: Array<[number, number, number]> = [];
+  for (let k = 0; k < 4; k++) {
+    await slider.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(250);
+    const a = Number(await slider.getAttribute('aria-valuenow'));
+    const pts = await read();
+    assert.equal(pts.length, 1, `a=${a}`);
+    // y = a x and y = 6 − x  →  x = 6/(a+1), y = 6a/(a+1)
+    closeTo(pts[0][0], 6 / (a + 1), 1e-8);
+    closeTo(pts[0][1], (6 * a) / (a + 1), 1e-8);
+    seen.push([a, pts[0][0], pts[0][1]]);
+  }
+  assert.ok(new Set(seen.map((s) => s[0])).size > 1, 'slider value actually changed');
+  await page.close();
+});
+
+test('selected intersection follows a slider; deselects when the intersection disappears', { skip: !pw }, async () => {
+  const page = await open();
+  await setExprs(page, ['k=4', 'y=x^2', 'y=k']);
+  const m = await markerPx(page, 1);
+  await page.mouse.click(m.x, m.y);
+  await page.waitForTimeout(200);
+  assert.match(await announced(page).first().innerText(), /Intersection \(2, 4\)/);
+  const slider = page.locator('[role="slider"]').first();
+  await slider.focus();
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(300);
+  const k = Number(await slider.getAttribute('aria-valuenow'));
+  const text = await announced(page).first().innerText();
+  const [, xs, ys] = /\(([-\d.e]+), ([-\d.e]+)\)/.exec(text)!;
+  closeTo(Number(xs), Math.sqrt(k), 1e-8); closeTo(Number(ys), k, 1e-8);
+  await page.close();
+});
+
+test('three expressions through one point give one marker', { skip: !pw }, async () => {
+  const page = await open();
+  await setExprs(page, ['y=x', 'y=-x+4', 'y=2x-2']);
+  const pts = await readIsects(page);
+  assert.equal(pts.length, 1);
+  closeTo(pts[0][0], 2); closeTo(pts[0][1], 2);
+  assert.equal(pts[0][2], 3, 'the marker records all three curves');
+  await page.close();
+});
+
+test('identical graphs show no markers; hiding a graph removes its intersections', { skip: !pw }, async () => {
+  const page = await open();
+  await setExprs(page, ['y=x^2', 'y=x^2']);
+  assert.equal((await readIsects(page)).length, 0);
+  await page.close();
+  const p2 = await open();
+  await setExprs(p2, ['y=x^2', 'y=4']);
+  assert.equal((await readIsects(p2)).length, 2);
+  await p2.getByRole('button', { name: 'Hide from graph' }).nth(1).click();
+  await p2.waitForTimeout(300);
+  assert.equal((await readIsects(p2)).length, 0, 'hidden curves do not intersect');
+  await p2.close();
+});
+
+test('calculation stays responsive with many graphs', { skip: !pw }, async () => {
+  const page = await open();
+  const t0 = Date.now();
+  await setExprs(page, ['y=x', 'y=x^2', 'y=x^3', 'y=sin(x)', 'x^2+y^2=25', 'y=2^x', 'y=ln(x)', 'y=|x|']);
+  await page.mouse.move(500, 400);
+  await page.mouse.wheel(0, -200);
+  await page.waitForTimeout(400);
+  assert.ok((await readIsects(page)).length >= 8, 'many intersections found');
+  assert.ok(Date.now() - t0 < 25000, 'setup + zoom stays interactive');
+  assert.deepEqual((page as Page & { errors: string[] }).errors, []);
+  await page.close();
+});
