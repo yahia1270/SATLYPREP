@@ -17,6 +17,8 @@ export type Node = (
   | { type: 'big'; kind: 'sum' | 'prod' | 'int'; v: string; lo: Node; hi: Node; body: Node }
   | { type: 'deriv'; v: string; body: Node }
   | { type: 'member'; obj: Node; name: string; args: Node[] }
+  | { type: 'range'; first: Node; second?: Node; end: Node }
+  | { type: 'index'; obj: Node; idx: Node }
   | { type: 'fact'; arg: Node }
   | { type: 'tuple'; items: Node[] }
   | { type: 'list'; items: Node[] }
@@ -28,6 +30,8 @@ export type RelOp = '=' | '<' | '>' | '<=' | '>=' | '~';
 export interface Condition {
   nodes: Node[];
   ops: RelOp[];
+  /** `a or b`: the restriction also holds when this alternative holds. */
+  or?: Condition;
 }
 
 export interface ParsedLine {
@@ -52,9 +56,11 @@ export const BUILTIN_FUNCTIONS: Record<string, number> = {
   sort: -1, unique: -1, shuffle: -1, join: -1, random: -1, repeat: 2, stats: -1,
   distance: 2, midpoint: 2, polygon: -1,
   histogram: -1, dotplot: -1, boxplot: -1,
+  det: 1, trace: 1, rank: 1, rref: 1, rows: 1, columns: 1,
+  ztest: -1, ttest: -1, zproptest: 2, chisqtest: 1, chisqgof: -1,
   normaldist: 2, tdist: 1, chisqdist: 1, uniformdist: 2, binomialdist: 2, poissondist: 1, geodist: 1, discretedist: -1,
 };
-export const CONSTANTS: Record<string, number> = { pi: Math.PI, e: Math.E, tau: 2 * Math.PI, infinity: Infinity };
+export const CONSTANTS: Record<string, number> = { pi: Math.PI, e: Math.E, tau: 2 * Math.PI, infinity: Infinity, ans: NaN };
 
 const RESERVED = Object.keys(BUILTIN_FUNCTIONS).concat(Object.keys(CONSTANTS)).sort(
   (a, b) => b.length - a.length
@@ -126,10 +132,13 @@ export function tokenize(src: string): Tok[] {
     }
     if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(s[i + 1] ?? ''))) {
       let j = i;
-      while (j < s.length && /[0-9.]/.test(s[j])) j++;
-      // scientific notation like 1.2E5 is not supported on purpose (E would be ambiguous)
+      while (j < s.length && /[0-9]/.test(s[j])) j++;
+      if (s[j] === '.' && s[j + 1] !== '.') {
+        j++;
+        while (j < s.length && /[0-9]/.test(s[j])) j++;
+      }
       const text = s.slice(i, j);
-      if ((text.match(/\./g) || []).length > 1 || text === '.') throw new ParseError(`Bad number "${text}"`);
+      if (text === '.') throw new ParseError(`Bad number "${text}"`);
       toks.push({ t: 'num', v: Number(text) });
       i = j;
       continue;
@@ -138,6 +147,11 @@ export function tokenize(src: string): Tok[] {
       let j = i;
       while (j < s.length && /[A-Za-z]/.test(s[j])) j++;
       const run = s.slice(i, j);
+      if ((run === 'with' || run === 'and' || run === 'or') && toks.length > 0) {
+        toks.push({ t: 'op', v: run });
+        i = j;
+        continue;
+      }
       if (s[j] === '_' && (run === 'int' || run === 'prod' || run.endsWith('sum') || run.endsWith('log'))) {
         const head = run === 'int' || run === 'prod' ? '' : run.slice(0, run.length - 3);
         for (const name of splitIdentifier(head)) toks.push({ t: 'id', v: name });
@@ -193,6 +207,11 @@ export function tokenize(src: string): Tok[] {
       i += 2;
       continue;
     }
+    if (s.startsWith('...', i)) {
+      toks.push({ t: 'op', v: '...' });
+      i += 3;
+      continue;
+    }
     if (c === '.' && /[A-Za-z]/.test(s[i + 1] ?? '')) {
       toks.push({ t: 'op', v: '.' });
       i++;
@@ -239,7 +258,7 @@ class Parser {
   }
 
   parseLine(): ParsedLine {
-    const lhs = this.parseExpr();
+    let lhs = this.parseExpr();
     let op: RelOp | null = null;
     let rhs: Node | null = null;
     const t = this.peek();
@@ -248,24 +267,53 @@ class Parser {
       this.pos++;
       rhs = this.parseExpr();
     }
+    if (this.isOp('with')) {
+      this.pos++;
+      const subs = new Map<string, Node>();
+      for (;;) {
+        const nameTok = this.peek();
+        if (nameTok?.t !== 'id') throw new ParseError('Write “with a = 2”');
+        this.pos++;
+        if (!this.isOp('=')) throw new ParseError('Write “with a = 2”');
+        this.pos++;
+        subs.set(nameTok.v, this.parseExpr());
+        if (this.isOp(',')) {
+          this.pos++;
+          continue;
+        }
+        break;
+      }
+      lhs = substitute(lhs, subs);
+      if (rhs) rhs = substitute(rhs, subs);
+    }
     let restrict: Condition[] | undefined;
     if (this.isOp('{')) {
       this.pos++;
       restrict = [];
       for (;;) {
-        const nodes: Node[] = [this.parseExpr()];
-        const ops: RelOp[] = [];
-        for (;;) {
-          const t2 = this.peek();
-          if (t2?.t === 'op' && ['=', '<', '>', '<=', '>='].includes(t2.v)) {
-            ops.push(t2.v as RelOp);
-            this.pos++;
-            nodes.push(this.parseExpr());
-          } else break;
+        const chain = (): Condition => {
+          const nodes: Node[] = [this.parseExpr()];
+          const ops: RelOp[] = [];
+          for (;;) {
+            const t2 = this.peek();
+            if (t2?.t === 'op' && ['=', '<', '>', '<=', '>='].includes(t2.v)) {
+              ops.push(t2.v as RelOp);
+              this.pos++;
+              nodes.push(this.parseExpr());
+            } else break;
+          }
+          if (ops.length === 0) throw new ParseError('Restrictions need a comparison, like {x > 0}');
+          return { nodes, ops };
+        };
+        const first = chain();
+        let cur = first;
+        while (this.isOp('or')) {
+          this.pos++;
+          cur.or = chain();
+          cur = cur.or;
         }
-        if (ops.length === 0) throw new ParseError('Restrictions need a comparison, like {x > 0}');
-        restrict.push({ nodes, ops });
-        if (this.isOp(',')) {
+        restrict.push(first);
+        if (this.isOp(',') || this.isOp('and')) {
           this.pos++;
           continue;
         }
@@ -344,7 +392,12 @@ class Parser {
   parsePostfix(): Node {
     let node = this.parsePrimary();
     for (;;) {
-      if (this.isOp('!')) {
+      if (this.isOp('[') && (node.type === 'var' || node.type === 'member') && !(node.type === 'var' && node.name in CONSTANTS)) {
+        this.pos++;
+        const idx = this.parseExpr();
+        this.expectOp(']');
+        node = { type: 'index', obj: node, idx };
+      } else if (this.isOp('!')) {
         this.pos++;
         node = { type: 'fact', arg: node };
       } else if (this.isOp('.') && this.toks[this.pos + 1]?.t === 'id') {
@@ -461,7 +514,27 @@ class Parser {
     }
     if (t.v === '[') {
       this.pos++;
-      return { type: 'list', items: this.parseArgs(']') };
+      const items: Node[] = [];
+      if (this.isOp(']')) {
+        this.pos++;
+        return { type: 'list', items };
+      }
+      for (;;) {
+        items.push(this.parseExpr());
+        if (this.isOp('...')) {
+          this.pos++;
+          const end = this.parseExpr();
+          this.expectOp(']');
+          if (items.length > 2) throw new ParseError('Ranges look like [1...10] or [1, 3...11]');
+          return { type: 'range', first: items[0], second: items[1], end };
+        }
+        if (this.isOp(',')) {
+          this.pos++;
+          continue;
+        }
+        this.expectOp(']');
+        return { type: 'list', items };
+      }
     }
     if (t.v === '|') {
       this.pos++;
@@ -503,7 +576,8 @@ export function freeVariables(node: Node, out = new Set<string>()): Set<string> 
       break;
     case 'bin':
       freeVariables(node.left, out);
-      freeVariables(node.right, out);
+      // M^T is a transpose, not a variable
+      if (!(node.op === '^' && node.right.type === 'var' && node.right.name === 'T')) freeVariables(node.right, out);
       break;
     case 'call':
     case 'tuple':
@@ -518,6 +592,15 @@ export function freeVariables(node: Node, out = new Set<string>()): Set<string> 
       freeVariables(node.hi, out);
       break;
     }
+    case 'range':
+      freeVariables(node.first, out);
+      if (node.second) freeVariables(node.second, out);
+      freeVariables(node.end, out);
+      break;
+    case 'index':
+      freeVariables(node.obj, out);
+      freeVariables(node.idx, out);
+      break;
     case 'deriv':
       // the derivative is taken at the current value of its variable
       freeVariables(node.body, out);
@@ -554,6 +637,15 @@ export function calledFunctions(node: Node, out = new Set<string>()): Set<string
       calledFunctions(node.hi, out);
       calledFunctions(node.body, out);
       break;
+    case 'range':
+      calledFunctions(node.first, out);
+      if (node.second) calledFunctions(node.second, out);
+      calledFunctions(node.end, out);
+      break;
+    case 'index':
+      calledFunctions(node.obj, out);
+      calledFunctions(node.idx, out);
+      break;
     case 'deriv':
       calledFunctions(node.body, out);
       break;
@@ -563,4 +655,26 @@ export function calledFunctions(node: Node, out = new Set<string>()): Set<string
       break;
   }
   return out;
+}
+
+
+/** Replaces variables by expressions (used by “… with a = 2”). */
+export function substitute(node: Node, map: Map<string, Node>): Node {
+  const sub = (n: Node) => substitute(n, map);
+  let out: Node;
+  switch (node.type) {
+    case 'var': out = map.get(node.name) ?? node; break;
+    case 'neg': out = { ...node, arg: sub(node.arg) }; break;
+    case 'fact': out = { ...node, arg: sub(node.arg) }; break;
+    case 'bin': out = { ...node, left: sub(node.left), right: sub(node.right) }; break;
+    case 'call': out = { ...node, args: node.args.map(sub) }; break;
+    case 'tuple': case 'list': out = { ...node, items: node.items.map(sub) }; break;
+    case 'member': out = { ...node, obj: sub(node.obj), args: node.args.map(sub) }; break;
+    case 'index': out = { ...node, obj: sub(node.obj), idx: sub(node.idx) }; break;
+    case 'range': out = { ...node, first: sub(node.first), second: node.second && sub(node.second), end: sub(node.end) }; break;
+    case 'big': { const inner = new Map(map); inner.delete(node.v); out = { ...node, lo: sub(node.lo), hi: sub(node.hi), body: substitute(node.body, inner) }; break; }
+    case 'deriv': out = { ...node, body: sub(node.body) }; break;
+    default: out = node;
+  }
+  return node.paren ? { ...out, paren: true } : out;
 }

@@ -72,7 +72,6 @@ ok(near(sin.params.a, 3) && near(sin.params.b, 0.8) && near(sin.params.d, 5), 's
 const lg = regress('logistic', [0,1,2,3,4,5,6,7,8,9], [0,1,2,3,4,5,6,7,8,9].map((x) => 10 / (1 + 20 * Math.exp(-0.9 * x))))!;
 ok(near(lg.params.c, 10) && near(lg.params.a, 20) && near(lg.params.b, 0.9), 'logistic');
 ok(regress('quartic', [0, 1, 2], [0, 1, 2]) === null, 'quartic needs enough points');
-console.log('failures:', fails);
 if (fails > 0) process.exit(1);
 // --- Desmos extras: restrictions, calculus, distributions, points ---
 {
@@ -89,5 +88,20 @@ if (fails > 0) process.exit(1);
   const d = X(['A=(2,3)', 'B=(6,7)', 'distance(A,B)', 'midpoint(A,B)']);
   ok(near(d[2].value!, Math.hypot(4, 4)) && d[3].points![0][0] === 4, 'points');
   ok(near(X(['tau'])[0].value!, 2 * Math.PI), 'tau');
+}
+console.log('failures:', fails);
+
+{
+  const X = (ts: string[]) => M(ts).items;
+  const m = X(['M=[[1,2],[3,4]]', 'det(M)', 'M^T', 'M^-1', 'rank(M)']);
+  ok(m[1].value === -2 && m[2].matrix![0][1] === 3 && near(m[3].matrix![0][0], -2) && m[4].value === 2, 'matrices');
+  ok(X(['[1...5]'])[0].list!.length === 5 && X(['L=[1,2,3]', 'mean(L*2)'])[1].value === 4, 'list math');
+  ok(X(['2+3', 'ans*2'])[1].value === 10, 'ans');
+  ok(X(['3x+1 with x=2'])[0].value === 7, 'with');
+  const o = X(['y=x {x<0 or x>3}'])[0];
+  ok(o.fx!(-1) === -1 && Number.isNaN(o.fx!(2)) && o.fx!(4) === 4, 'or restriction');
+  ok(near(X(['L=[1,2,3,4,5]', 'ttest(L).p'])[1].value!, 0.0132356, 1e-6), 'ttest');
+  ok(near(X(['chisqgof([10,20,30],[20,20,20]).p'])[0].value!, 0.0067379, 1e-6), 'chisqgof');
+  ok(near(X(['zproptest(60,100).p'])[0].value!, 0.0455003, 1e-6), 'zproptest');
 }
 console.log('failures:', fails);

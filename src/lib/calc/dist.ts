@@ -211,4 +211,23 @@ export function makeDist(name: string, p: number[]): Dist | null {
   return null;
 }
 
-export const DIST_NAMES = new Set(['normaldist', 'tdist', 'chisqdist', 'uniformdist', 'binomialdist', 'poissondist', 'geodist']);
+export const DIST_NAMES = new Set(['discretedist', 'normaldist', 'tdist', 'chisqdist', 'uniformdist', 'binomialdist', 'poissondist', 'geodist']);
+
+/** discretedist(values, probabilities?): equal probabilities when only values are given. */
+export function makeDiscrete(values: number[], probs?: number[]): Dist | null {
+  if (!values.length) return null;
+  const pr = probs && probs.length === values.length ? probs : values.map(() => 1 / values.length);
+  const total = pr.reduce((a, b) => a + b, 0);
+  if (!(total > 0) || pr.some((q) => q < 0)) return null;
+  const pairs = values.map((v, i) => [v, pr[i] / total] as const).sort((a, b) => a[0] - b[0]);
+  const mean = pairs.reduce((a, [v, q]) => a + v * q, 0);
+  const variance = pairs.reduce((a, [v, q]) => a + q * (v - mean) ** 2, 0);
+  const cdf = (x: number) => pairs.reduce((a, [v, q]) => (v <= x ? a + q : a), 0);
+  return {
+    pdf: (x) => pairs.filter(([v]) => v === x).reduce((a, [, q]) => a + q, 0),
+    cdf,
+    inv: (q) => (q >= 0 && q <= 1 ? (pairs.find(([v]) => cdf(v) >= q - 1e-14) ?? pairs[pairs.length - 1])[0] : NaN),
+    mean,
+    stdev: Math.sqrt(variance),
+  };
+}

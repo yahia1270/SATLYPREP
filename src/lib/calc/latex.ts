@@ -92,6 +92,10 @@ function toLatexCore(n: Node): string {
       const tail = n.kind === 'int' ? `\\,d${n.v}` : '';
       return `${op}_{${lower}}^{${inner(n.hi)}}${wrap(n.body, PREC.mul)}${tail}`;
     }
+    case 'range':
+      return `\\left[${toLatex(n.first)}${n.second ? ',\\ ' + toLatex(n.second) : ''}...${toLatex(n.end)}\\right]`;
+    case 'index':
+      return `${toLatex(n.obj)}\\left[${toLatex(n.idx)}\\right]`;
     case 'deriv':
       return `\\frac{d}{d${n.v}}${wrap(n.body, PREC.atom)}`;
     case 'member':
@@ -124,9 +128,10 @@ function toLatexCore(n: Node): string {
 
 function restrictLatex(r?: Condition[]): string {
   if (!r || r.length === 0) return '';
-  const body = r
-    .map((c) => c.nodes.map((nd, i) => `${toLatex(nd)}${i < c.ops.length ? REL_LATEX[c.ops[i]] : ''}`).join(''))
-    .join(',\\ ');
+  const chain = (c: Condition): string =>
+    c.nodes.map((nd, i) => `${toLatex(nd)}${i < c.ops.length ? REL_LATEX[c.ops[i]] : ''}`).join('') +
+    (c.or ? `\\ \\text{or}\\ ${chain(c.or)}` : '');
+  const body = r.map(chain).join(',\\ ');
   return `\\ \\left\\{${body}\\right\\}`;
 }
 

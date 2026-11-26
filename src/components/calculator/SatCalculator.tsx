@@ -398,6 +398,24 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
         </div>
       );
     }
+    if (item.kind === 'value' && item.matrix) {
+      const m = item.matrix;
+      return resultBox(
+        <span className="inline-block align-middle" style={{ fontFamily: '"Times New Roman", Times, serif' }}>
+          <table className="border-collapse border-x-2 border-[#555] px-1 text-[16px]">
+            <tbody>
+              {m.map((r, i) => (
+                <tr key={i}>
+                  {r.map((v, j) => (
+                    <td key={j} className="px-2 py-0.5 text-right tabular-nums">{formatNumber(v)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </span>
+      );
+    }
     if (item.kind === 'value' && item.labeled) {
       return resultBox(item.labeled.map(([k, v]) => `${k} = ${formatNumber(v)}`).join('   '));
     }
