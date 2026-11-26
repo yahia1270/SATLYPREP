@@ -1,7 +1,10 @@
+import { friendlyParseError, isIncompleteError, checkArity, explainNonFinite } from './diagnose.ts';
 import {
   freeVariables,
   parseLine,
   ParseError,
+  BUILTIN_FUNCTIONS,
+  CONSTANTS,
   type Node,
   type Condition,
   type ParsedLine,
@@ -43,6 +46,10 @@ export interface ModelItem {
   color: string;
   hidden: boolean;
   error?: string;
+  /** The error only means the student isn't finished typing (show it once they leave the row). */
+  incomplete?: boolean;
+  /** A hint button for the UI (e.g. the student typed the word "table"). */
+  hint?: 'table';
   /** Undefined variables the user could create sliders for. */
   missing: string[];
   value?: number;
@@ -105,7 +112,7 @@ export function buildModel(
   }
 
   // 2. Parse every line.
-  const parsed: Array<{ input: ExpressionInput; line?: ParsedLine; error?: string }> = inputs.map(
+  const parsed: Array<{ input: ExpressionInput; line?: ParsedLine; error?: string; incomplete?: boolean; hint?: 'table' }> = inputs.map(
     (input) => {
       if (!input.text.trim()) return { input };
       // A word of 4+ separate letters followed by "(" is an unknown function, not x·y·z·w(…).
@@ -113,10 +120,27 @@ export function buildModel(
       if (word && splitIdentifier(word[1]).every((p) => p.length === 1) && !userFunctionNames.has(word[1])) {
         return { input, error: `Unknown function “${word[1]}”` };
       }
+      const lone = /^\s*([A-Za-z]{4,})\s*$/.exec(input.text);
+      if (lone && !(lone[1] in BUILTIN_FUNCTIONS) && !(lone[1] in CONSTANTS) && !(lone[1] in lists) && !userFunctionNames.has(lone[1])) {
+        const w = lone[1];
+        return {
+          input,
+          error: w.toLowerCase() === 'table'
+            ? '“table” isn’t a math expression. To add a table, press + and choose Table.'
+            : `“${w}” isn’t a function or constant here. Use single letters like a, b, k for variables.`,
+          hint: w.toLowerCase() === 'table' ? ('table' as const) : undefined,
+        };
+      }
       try {
-        return { input, line: parseLine(input.text, userFunctionNames) };
+        const line = parseLine(input.text, userFunctionNames);
+        for (const n of [line.lhs, line.rhs]) {
+          const bad = n && checkArity(n, userFunctionNames);
+          if (bad) return { input, error: bad };
+        }
+        return { input, line };
       } catch (err) {
-        return { input, error: err instanceof ParseError ? err.message : 'Can’t read this expression' };
+        const raw = err instanceof ParseError ? err.message : 'Can’t read this expression';
+        return { input, error: friendlyParseError(input.text, raw), incomplete: isIncompleteError(raw) };
       }
     }
   );
@@ -196,7 +220,7 @@ export function buildModel(
     return [...vars].filter((v) => !known.has(v) && !(v in functions) && !(v in lists));
   };
 
-  const buildItem = ({ input, line, error }: (typeof parsed)[number]): ModelItem => {
+  const buildItem = ({ input, line, error, incomplete, hint }: (typeof parsed)[number]): ModelItem => {
     const base: ModelItem = {
       id: input.id,
       kind: 'empty',
@@ -204,7 +228,7 @@ export function buildModel(
       hidden: Boolean(input.hidden),
       missing: [],
     };
-    if (error) return { ...base, kind: 'error', error };
+    if (error) return { ...base, kind: 'error', error, incomplete, hint };
     if (!line) return base;
 
     const { lhs, op, rhs } = line;
@@ -359,7 +383,12 @@ export function buildModel(
         }
         return { ...base, kind: 'value', value: z[0] };
       }
-      return { ...base, kind: 'value', value: compile(lhs, env)(scope) };
+      const value = compile(lhs, env)(scope);
+      if (!Number.isFinite(value)) {
+        const why = explainNonFinite(lhs, env, scope);
+        if (why) return { ...base, kind: 'error', error: why };
+      }
+      return { ...base, kind: 'value', value };
     }
 
     if (!rhs) return { ...base, kind: 'error', error: 'Incomplete equation' };

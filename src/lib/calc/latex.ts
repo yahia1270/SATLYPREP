@@ -123,11 +123,11 @@ function toLatexCore(n: Node): string {
       if (n.prime) return `${n.name}${"'".repeat(n.prime)}${paren(args.join(',\\ '))}`;
       switch (n.name) {
         case 'sqrt':
-          return `\\sqrt{${n.args[0] ? inner(n.args[0]) : ''}}`;
+          return `\\sqrt{${n.args[0] ? inner(n.args[0]) : '{\\color{#c4c4c4}\\blacksquare}'}}`;
         case 'cbrt':
           return `\\sqrt[3]{${args[0] ?? ''}}`;
         case 'nthroot':
-          return `\\sqrt[${args[0] ?? 'n'}]{${args[1] ?? ''}}`;
+          return `\\sqrt[${args[0] ?? 'n'}]{${args[1] ?? '{\\color{#c4c4c4}\\blacksquare}'}}`;
         case 'abs':
           return `\\left|${n.args[0] ? inner(n.args[0]) : ''}\\right|`;
         case 'log':

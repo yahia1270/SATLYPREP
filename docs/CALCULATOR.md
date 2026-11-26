@@ -23,7 +23,14 @@ found, and added the missing test infrastructure**. No new runtime dependencies 
 - `e2e/` — **new**: Playwright integration tests on the real UI via a no-auth harness (render, wheel-zoom, drag-pan, hide/show, undo/redo, invalid input, scientific mode, full screen, 390 px mobile overflow).
 - `package.json` — `npm test`, `npm run test:e2e`.
 
-## Requirement coverage (existing + this work)
+## Input-engine fixes (second pass)
+- `src/lib/calc/diagnose.ts` (new): friendly parse errors, argument-count checks, and `explainNonFinite`, which finds the innermost operation that produced NaN/∞ and explains it (division by zero, negative square root, even root of a negative, log ≤ 0, bad factorial, …).
+- `model.ts`: lone words of 4+ letters (e.g. `table`) no longer become `t·a·b·l·e` sliders; `table` offers an **Add table** button. Incomplete errors carry `incomplete: true`.
+- `SatCalculator.tsx`: incomplete-expression messages appear only after leaving the row; other errors stay visible.
+- `latex.ts`: empty radical slots show a gray placeholder box.
+- `nthroot(n, x)` keeps the **index-first** order (Desmos-compatible, already in the parser and its tests): `nthroot(3,8)` = 2.
+
+ (existing + this work)
 Covered by the existing engine: arithmetic, fractions, powers, roots, abs, logs, trig/inverse trig, factorials, constants, variables, function definitions, lists, scientific notation, deg/rad; multiple simultaneous graphs, colours, visibility, sliders, piecewise/domain restrictions (`{x<0}`), circles/implicit relations, inequalities, zoom/pan/axis bounds, point plotting; intersections, roots, intercepts, vertex/max/min, distance, midpoint, trace, value tables; editable tables; linear/quadratic/cubic/quartic/exponential/logarithmic/power/logistic/sinusoidal regression; mean/median/stdev/min/max (+ t/χ² tests); keypad; Graphing/Scientific switch; undo/redo; keyboard support; pop-out window. Added here: full screen.
 
 ## Dependencies / licences
@@ -31,7 +38,8 @@ No new dependencies. Relevant existing: `katex` (MIT), `react` (MIT), `lucide-re
 
 ## Known limitations
 - Not built on MathLive/math.js/JSXGraph (deliberate, see above); input is a text field with live KaTeX rendering rather than a structural editor.
-- Intersections/roots are numeric over the visible/±1e6 range; roots of very flat or discontinuous functions can be missed.
+- Intersections are numeric: crossings closer together than the adaptive sample spacing (and not tangent) can be missed; implicit×implicit pairs are limited to 24 pairs and a 110×110 grid per pair, so very thin features can be missed; tangent points are accurate to ~1e-7 (√ε).
+- Infinitely many intersections (sin x vs 2^x) are capped at the 300 nearest the viewport.
 - Heavy computation runs on the main thread (sampling is bounded; 20k evaluations of a pathological function take well under 2 s in tests) — no Web Worker.
 - Playwright is not a declared devDependency (browser binaries are environment-specific). To run e2e elsewhere: `bun add -d playwright && npx playwright install chromium`.
 - Browser Fullscreen API may be refused (iframes, some mobile browsers); the CSS maximised view still applies.
