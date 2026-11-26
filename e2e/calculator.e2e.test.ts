@@ -365,76 +365,6 @@ test('spec examples appear as markers with the exact coordinates', { skip: !pw }
   }
 });
 
-test('clicking a marker selects it, shows its coordinates, second click dismisses, empty click deselects', { skip: !pw }, async () => {
-  const page = await open();
-  await setExprs(page, ['y=x^2', 'y=4']);
-  const before = await canvasHash(page);
-  const m0 = await markerPx(page, 0);
-  await page.mouse.click(m0.x, m0.y);
-  await page.waitForTimeout(200);
-  assert.match(await announced(page).first().innerText(), /Intersection \(-2, 4\)/);
-  const m1 = await markerPx(page, 1);
-  await page.mouse.click(m1.x, m1.y);
-  await page.waitForTimeout(200);
-  assert.match(await announced(page).first().innerText(), /Intersection \(2, 4\)/, 'selecting another intersection moves the selection');
-  assert.notEqual(await canvasHash(page), before, 'marker/label drawn on the canvas');
-  await page.mouse.click(m1.x, m1.y); // second click dismisses
-  await page.waitForTimeout(200);
-  assert.equal(await announced(page).count(), 0);
-  await page.mouse.click(m0.x, m0.y);
-  await page.mouse.click(m0.x + 120, m0.y + 90); // empty space deselects
-  await page.waitForTimeout(200);
-  assert.equal(await announced(page).count(), 0);
-  await page.close();
-});
-
-test('touch: tapping a marker selects it', { skip: !pw }, async () => {
-  const ctx = await browser.newContext({ viewport: { width: 900, height: 760 }, hasTouch: true });
-  const page = await ctx.newPage();
-  await page.goto(new URL('e2e/harness/index.html', url).href);
-  await page.getByRole('region', { name: 'Calculator' }).first().waitFor();
-  await setExprs(page, ['y=2x+1', 'y=-x+7']);
-  const m = await markerPx(page, 0);
-  await page.touchscreen.tap(m.x, m.y);
-  await page.waitForTimeout(250);
-  assert.match(await announced(page).first().innerText(), /Intersection \(2, 5\)/);
-  await ctx.close();
-});
-
-test('markers stay mathematically attached while zooming, panning and resizing', { skip: !pw }, async () => {
-  const page = await open();
-  await setExprs(page, ['y=x^2', 'y=2x']);
-  const canvas = page.locator('canvas').first();
-  const box = (await canvas.boundingBox())!;
-  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-  const check = async (label: string) => {
-    const pts = sortIsects(await readIsects(page));
-    assert.equal(pts.length, 2, label);
-    closeTo(pts[0][0], 0); closeTo(pts[1][0], 2); closeTo(pts[1][1], 4);
-    // clicking exactly where the maths says the marker is must select it
-    const m = await markerPx(page, 1);
-    await page.mouse.click(m.x, m.y);
-    await page.waitForTimeout(150);
-    assert.match(await announced(page).first().innerText(), /Intersection \(2, 4\)/, `${label}: marker is where (2, 4) should be`);
-    await page.mouse.click(m.x, m.y); // dismiss
-  };
-  await check('initial');
-  await page.mouse.move(cx, cy);
-  await page.mouse.wheel(0, -300);
-  await page.waitForTimeout(350);
-  await check('after zoom in');
-  await page.mouse.move(cx, cy);
-  await page.mouse.down();
-  await page.mouse.move(cx - 40, cy + 30, { steps: 5 });
-  await page.mouse.up();
-  await page.waitForTimeout(350);
-  await check('after pan');
-  await page.setViewportSize({ width: 800, height: 620 });
-  await page.waitForTimeout(450);
-  await check('after resize');
-  await page.close();
-});
-
 test('intersections outside the viewport appear once you pan or zoom out', { skip: !pw }, async () => {
   const page = await open();
   await setExprs(page, ['y=x', 'x+y=100']);
@@ -465,24 +395,6 @@ test('sliders move the intersection', { skip: !pw }, async () => {
     seen.push([a, pts[0][0], pts[0][1]]);
   }
   assert.ok(new Set(seen.map((s) => s[0])).size > 1, 'slider value actually changed');
-  await page.close();
-});
-
-test('selected intersection follows a slider; deselects when the intersection disappears', { skip: !pw }, async () => {
-  const page = await open();
-  await setExprs(page, ['k=4', 'y=x^2', 'y=k']);
-  const m = await markerPx(page, 1);
-  await page.mouse.click(m.x, m.y);
-  await page.waitForTimeout(200);
-  assert.match(await announced(page).first().innerText(), /Intersection \(2, 4\)/);
-  const slider = page.locator('[role="slider"]').first();
-  await slider.focus();
-  await page.keyboard.press('ArrowRight');
-  await page.waitForTimeout(300);
-  const k = Number(await slider.getAttribute('aria-valuenow'));
-  const text = await announced(page).first().innerText();
-  const [, xs, ys] = /\(([-\d.e]+), ([-\d.e]+)\)/.exec(text)!;
-  closeTo(Number(xs), Math.sqrt(k), 1e-8); closeTo(Number(ys), k, 1e-8);
   await page.close();
 });
 
@@ -520,5 +432,335 @@ test('calculation stays responsive with many graphs', { skip: !pw }, async () =>
   assert.ok((await readIsects(page)).length >= 8, 'many intersections found');
   assert.ok(Date.now() - t0 < 25000, 'setup + zoom stays interactive');
   assert.deepEqual((page as Page & { errors: string[] }).errors, []);
+  await page.close();
+});
+
+// ---------------------------------------------------------------------------
+// Interactive points (reference recording): hover, click-to-create, snapping, labels,
+// constrained points, dragging, touch
+// ---------------------------------------------------------------------------
+/** Graph coordinates → page pixels, from the live view (never hard-coded). */
+async function wpx(page: Page, x: number, y: number): Promise<{ x: number; y: number }> {
+  const [xmin, xmax, ymin, ymax] = JSON.parse((await graphEl(page).getAttribute('data-view'))!);
+  const box = (await page.locator('canvas').first().boundingBox())!;
+  return { x: box.x + ((x - xmin) / (xmax - xmin)) * box.width, y: box.y + ((ymax - y) / (ymax - ymin)) * box.height };
+}
+const readProbe = async (page: Page): Promise<[string, number, number] | null> => {
+  const raw = await graphEl(page).getAttribute('data-probe');
+  return raw ? JSON.parse(raw) : null;
+};
+/** Text of every expression row, in order (point rows show their live coordinates). */
+const rowValues = async (page: Page): Promise<string[]> => {
+  const inputs = page.locator('ol input[aria-label^="Expression"]');
+  const n = await inputs.count();
+  const out: string[] = [];
+  for (let i = 0; i < n; i++) out.push(await inputs.nth(i).inputValue());
+  return out;
+};
+const pointRows = async (page: Page) => (await rowValues(page)).filter((t) => /^\(.*,.*\)$/.test(t.trim()));
+const parsePoint = (t: string): [number, number] => {
+  const m = /^\(\s*([-\d.e]+)\s*,\s*([-\d.e]+)\s*\)$/.exec(t.trim())!;
+  return [Number(m[1]), Number(m[2])];
+};
+const hoverAt = async (page: Page, x: number, y: number, dx = 0, dy = 0) => {
+  const q = await wpx(page, x, y);
+  await page.mouse.move(q.x + dx, q.y + dy);
+  await page.waitForTimeout(120);
+};
+const clickAt = async (page: Page, x: number, y: number, dx = 0, dy = 0) => {
+  const q = await wpx(page, x, y);
+  await page.mouse.click(q.x + dx, q.y + dy);
+  await page.waitForTimeout(200);
+};
+
+test('REFERENCE RECORDING: hover, click (6,0), snap (4,2), labels, sliders', { skip: !pw }, async () => {
+  const page = await open(1400, 760); // roughly the recording's scale
+  await setExprs(page, ['x+y=6', 'x=k', 'k=4']);
+
+  // 3. hover over the red line at x = 4.38 → ≈ (4.38, 1.62), on the line, shown by a tooltip
+  await hoverAt(page, 4.38, 1.62, 3, -3); // 4.2 px off the line, perpendicular to it
+  const hov = (await readProbe(page))!;
+  assert.equal(hov[0], 'curve');
+  closeTo(hov[1], 4.38, 0.02); closeTo(hov[2], 1.62, 0.02);
+  closeTo(hov[1] + hov[2], 6, 1e-9);
+  await page.mouse.move(5, 5); // leave the graph → tooltip gone
+  await page.mouse.move((await page.locator('canvas').first().boundingBox())!.x + 5, (await page.locator('canvas').first().boundingBox())!.y + 5);
+  assert.equal(await readProbe(page), null, 'no tooltip over empty graph');
+  await page.mouse.move(2, 2);
+  assert.equal(await readProbe(page), null, 'no tooltip once the pointer left the graph');
+
+  // 4–5. click the red line at (6, 0) → a point row "(6, 0)" with a Label checkbox
+  const before = (await pointRows(page)).length;
+  await clickAt(page, 6, 0, 2, 2);
+  let rows = await pointRows(page);
+  assert.equal(rows.length, before + 1);
+  assert.deepEqual(parsePoint(rows[rows.length - 1]), [6, 0]);
+  assert.equal(await list(page).getByRole('checkbox', { name: 'Label' }).count(), 1);
+  assert.match(await announced2(page), /Point \(6, 0\)/);
+
+  // 6–7. click the intersection → snaps EXACTLY to (4, 2) (not (3.98, 2.02))
+  await clickAt(page, 4, 2, 4, -3);
+  rows = await pointRows(page);
+  assert.equal(rows.length, before + 2);
+  assert.deepEqual(parsePoint(rows[rows.length - 1]), [4, 2]);
+
+  // a third point: the vertical line at the x-axis → (4, 0)
+  await clickAt(page, 4, 0, 0, 3);
+  rows = await pointRows(page);
+  assert.deepEqual(parsePoint(rows[rows.length - 1]), [4, 0]);
+
+  // 8. label on/off
+  const box = page.locator('canvas').first();
+  const noLabel = await canvasHash(page);
+  const checkboxes = list(page).getByRole('checkbox', { name: 'Label' });
+  await checkboxes.nth(1).check();
+  await page.mouse.move(1, 1);
+  await page.waitForTimeout(150);
+  // deselect so only the permanent label (not the selection tooltip) differs
+  await box.click({ position: { x: 8, y: 8 } });
+  await page.waitForTimeout(150);
+  const withLabel = await canvasHash(page);
+  await checkboxes.nth(1).uncheck();
+  await box.click({ position: { x: 8, y: 8 } });
+  await page.waitForTimeout(150);
+  const labelOff = await canvasHash(page);
+  assert.notEqual(withLabel, labelOff, 'the permanent label appears when checked');
+  assert.equal(await checkboxes.nth(1).isChecked(), false);
+  assert.ok(noLabel);
+
+  // 9–10. change the vertical-line slider: constrained points follow
+  const slider = list(page).locator('[role="slider"]').first();
+  const kBefore = Number(await slider.getAttribute('aria-valuenow'));
+  assert.equal(kBefore, 4);
+  await slider.focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(300);
+  const k = Number(await slider.getAttribute('aria-valuenow'));
+  assert.notEqual(k, 4, 'slider moved');
+  rows = await pointRows(page);
+  const pts = rows.map(parsePoint);
+  assert.deepEqual(pts[0], [6, 0], 'point on x+y=6 stays at (6, 0), still on its line');
+  closeTo(pts[1][0], k, 1e-9); closeTo(pts[1][1], 6 - k, 1e-9);   // intersection follows
+  closeTo(pts[2][0], k, 1e-9); closeTo(pts[2][1], 0, 1e-9);        // point on the vertical line follows
+  await page.close();
+});
+const announced2 = (page: Page) => page.locator('[aria-live="polite"]').allInnerTexts().then((a) => a.join(' | '));
+
+test('click snaps to exact intersections: line-parabola, parabola-parabola, circle, tangency', { skip: !pw }, async () => {
+  const cases: Array<{ lines: string[]; at: Array<[number, number]> }> = [
+    { lines: ['y=x^2', 'y=2x'], at: [[0, 0], [2, 4]] },                 // line–parabola (one is tangent-free)
+    { lines: ['y=x^2', 'y=-x^2+8'], at: [[-2, 4], [2, 4]] },            // parabola–parabola, two points
+    { lines: ['x^2+y^2=25', 'y=3'], at: [[-4, 3], [4, 3]] },            // circle–line
+    { lines: ['y=x^2', 'y=2x-1'], at: [[1, 1]] },                        // tangency
+    { lines: ['y=x', 'y=-x+4', 'y=2x-2'], at: [[2, 2]] },                // three graphs, one point
+  ];
+  for (const c of cases) {
+    const page = await open(1000, 760);
+    await setExprs(page, c.lines);
+    for (const [x, y] of c.at) await clickAt(page, x, y, 3, -2);
+    const got = (await pointRows(page)).map(parsePoint).sort((a, b) => a[0] - b[0]);
+    assert.equal(got.length, c.at.length, c.lines.join(' & '));
+    got.forEach((g, i) => { closeTo(g[0], c.at[i][0], 1e-9); closeTo(g[1], c.at[i][1], 1e-9); });
+    await page.close();
+  }
+});
+
+test('no duplicate points: clicking the same spot twice selects the existing point', { skip: !pw }, async () => {
+  const page = await open(1000, 760);
+  await setExprs(page, ['x+y=6', 'x=4']);
+  await clickAt(page, 4, 2, 3, 2);
+  await clickAt(page, 4, 2, -2, 3);
+  assert.equal((await pointRows(page)).length, 1);
+  await page.close();
+});
+
+test('a click that is really a pan never creates a point', { skip: !pw }, async () => {
+  const page = await open(1000, 760);
+  await setExprs(page, ['x+y=6', 'x=4']);
+  const [vx0] = JSON.parse((await graphEl(page).getAttribute('data-view'))!);
+  const q = await wpx(page, 5, 1); // on the red line
+  await page.mouse.move(q.x, q.y);
+  await page.mouse.down();
+  await page.mouse.move(q.x - 90, q.y + 40, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+  assert.equal((await pointRows(page)).length, 0, 'dragging from a graph pans, it does not make a point');
+  const [vx1] = JSON.parse((await graphEl(page).getAttribute('data-view'))!);
+  assert.notEqual(vx1, vx0, 'the graph panned');
+  await page.close();
+});
+
+test('constrained point: stays on its parent graph when the graph changes; hidden when the intersection vanishes', { skip: !pw }, async () => {
+  const page = await open(1000, 760);
+  await setExprs(page, ['y=x^2', 'y=k', 'k=4']);
+  await clickAt(page, 2, 4, 3, -2);                      // intersection (2, 4)
+  assert.deepEqual((await pointRows(page)).map(parsePoint), [[2, 4]]);
+  const slider = list(page).locator('[role="slider"]').first();
+  await slider.focus();
+  await page.keyboard.press('ArrowRight');               // k = 5
+  await page.waitForTimeout(300);
+  const k = Number(await slider.getAttribute('aria-valuenow'));
+  const p = (await pointRows(page)).map(parsePoint)[0];
+  closeTo(p[0], Math.sqrt(k), 1e-9); closeTo(p[1], k, 1e-9);
+  // push k below zero: the parabola and the line no longer meet
+  await slider.focus();
+  await page.keyboard.press('Home');
+  await page.waitForTimeout(300);
+  assert.ok(Number(await slider.getAttribute('aria-valuenow')) < 0);
+  assert.match(await list(page).innerText(), /hidden: its graph no longer passes through here/);
+  assert.equal((await readIsects(page)).length, 0);
+  // and it comes back when the intersection does
+  await page.keyboard.press('End');
+  await page.waitForTimeout(300);
+  assert.doesNotMatch(await list(page).innerText(), /no longer passes through here/);
+  await page.close();
+});
+
+test('a point on a curve is draggable and stays on it', { skip: !pw }, async () => {
+  const page = await open(1000, 760);
+  await setExprs(page, ['y=x^2']);
+  await clickAt(page, 2, 4, 0, 2);                         // some point on the parabola
+  const [x0, y0] = (await pointRows(page)).map(parsePoint)[0];
+  closeTo(y0, x0 * x0, 1e-9);
+  const from = await wpx(page, x0, y0);
+  const to = await wpx(page, -1.5, 2.25);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 5 });
+  await page.mouse.move(to.x, to.y + 40, { steps: 5 });     // dragged off the curve: it follows the x position
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+  const rows = (await pointRows(page)).map(parsePoint);
+  assert.equal(rows.length, 1, 'dragging moves the point, it does not add one');
+  closeTo(rows[0][1], rows[0][0] ** 2, 1e-9);              // still on y = x²
+  assert.ok(Math.abs(rows[0][0] - (-1.5)) < 0.2, `moved to x ≈ -1.5 (got ${rows[0][0]})`);
+  // the whole drag is one undo step
+  await page.getByRole('button', { name: 'Undo' }).first().click();
+  const back = (await pointRows(page)).map(parsePoint)[0];
+  closeTo(back[0], x0, 1e-9);
+  await page.close();
+});
+
+test('touch: a tap on a graph creates a point; a swipe pans without creating one', { skip: !pw }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 900, height: 760 }, hasTouch: true });
+  const page = await ctx.newPage();
+  await page.goto(new URL('e2e/harness/index.html', url).href);
+  await page.getByRole('region', { name: 'Calculator' }).first().waitFor();
+  await setExprs(page, ['y=2x+1', 'y=-x+7']);
+  const q = await wpx(page, 2, 5);
+  await page.touchscreen.tap(q.x, q.y);
+  await page.waitForTimeout(250);
+  assert.deepEqual((await pointRows(page)).map(parsePoint), [[2, 5]], 'tap on the intersection snaps exactly');
+  // swipe
+  const s = await wpx(page, 0, 1);
+  await page.evaluate(`(() => {
+    const c = document.querySelector('canvas');
+    const x = ${s.x}, y = ${s.y};
+    const fire = (type, cx, cy) => c.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', clientX: cx, clientY: cy, bubbles: true, isPrimary: true }));
+    fire('pointerdown', x, y);
+    for (let i = 1; i <= 6; i++) fire('pointermove', x - i * 12, y + i * 4);
+    fire('pointerup', x - 72, y + 24);
+  })()`);
+  await page.waitForTimeout(250);
+  assert.equal((await pointRows(page)).length, 1, 'a swipe did not add a point');
+  await ctx.close();
+});
+
+test('zoom: tooltip, click-snap and rounding follow the zoom level', { skip: !pw }, async () => {
+  const page = await open(1000, 760);
+  await setExprs(page, ['y=x^2', 'y=4']);
+  const c = (await page.locator('canvas').first().boundingBox())!;
+  const q = await wpx(page, 2, 4);
+  await page.mouse.move(q.x, q.y);
+  for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, -300); await page.waitForTimeout(120); }
+  await page.waitForTimeout(400);
+  assert.ok(c.width > 0);
+  // after zooming in the intersection is still exactly (2, 4)
+  await clickAt(page, 2, 4, 2, 2);
+  assert.deepEqual((await pointRows(page)).map(parsePoint), [[2, 4]]);
+  // and hovering a plain spot reports a finer rounding than before
+  await hoverAt(page, 1.2, 1.44, 2, 2);
+  const h = (await readProbe(page))!;
+  assert.equal(h[0], 'curve');
+  closeTo(h[2], h[1] * h[1], 1e-9);
+  assert.ok(String(h[1]).replace('-', '').replace('.', '').length >= 3, 'more digits when zoomed in');
+  await page.close();
+});
+
+test('hover works on curves, circles and implicit graphs', { skip: !pw }, async () => {
+  const page = await open(1000, 760);
+  await setExprs(page, ['x^2+y^2=25', 'y=sin(x)', 'x*y=6']);
+  // circle at 45°
+  const r = 5 / Math.SQRT2;
+  await hoverAt(page, r, -r, 2, 2);
+  let h = (await readProbe(page))!;
+  closeTo(Math.hypot(h[1], h[2]), 5, 1e-6);
+  // sine
+  await hoverAt(page, 1, Math.sin(1), 0, -3);
+  h = (await readProbe(page))!;
+  closeTo(h[2], Math.sin(h[1]), 1e-9);
+  // hyperbola
+  await hoverAt(page, 3, 2, 3, 3);
+  h = (await readProbe(page))!;
+  closeTo(h[1] * h[2], 6, 1e-9);
+  await page.close();
+});
+
+test('points: colour, visibility, delete, select, and edit-converts-to-plain-point', { skip: !pw }, async () => {
+  const page = await open(1000, 760);
+  await setExprs(page, ['x+y=6', 'x=4']);
+  await clickAt(page, 4, 2, 3, 2);
+  await clickAt(page, 6, 0, 2, 2);
+  const rows = list(page).locator('li[data-row-id]');
+  assert.equal(await rows.count(), 4);
+  // distinct colours: the two point icons differ
+  const fills = await list(page).locator('li[data-row-id] svg circle').evaluateAll((els) => els.map((e) => e.getAttribute('fill')));
+  assert.ok(new Set(fills.filter((f) => f && f !== '#ffffff')).size >= 3, 'points get different colours');
+  // hide / show
+  const ink0 = await ink(page);
+  await list(page).getByRole('button', { name: 'Hide from graph' }).nth(3).click();
+  await page.waitForTimeout(200);
+  assert.ok((await ink(page)) < ink0, 'a hidden point disappears from the graph');
+  await list(page).getByRole('button', { name: 'Show on graph' }).first().click();
+  // typing in an anchored point row detaches it (it becomes an ordinary point)
+  const input = list(page).locator('ol input[aria-label^="Expression"]').nth(2);
+  await input.click();
+  await input.fill('(1, 1)');
+  await page.waitForTimeout(250);
+  assert.deepEqual((await pointRows(page)).map(parsePoint)[0], [1, 1]);
+  // delete
+  await list(page).getByRole('button', { name: /Delete item 3/ }).click();
+  assert.equal((await pointRows(page)).length, 1);
+  await page.close();
+});
+
+test('regression: every model in the dropdown fits, shows an equation, R², and residuals', { skip: !pw }, async () => {
+  const page = await open(1100, 820);
+  await page.getByRole('button', { name: 'Add item' }).first().click();
+  await page.getByRole('menuitem', { name: /table/i }).click();
+  await page.waitForTimeout(200);
+  const cells = list(page).locator('ol input[inputmode="decimal"]');
+  const data = [[1, 2.1], [2, 2.9], [3, 5.2], [4, 7.8], [5, 12.1], [6, 17.9], [7, 26.0], [8, 38.2], [9, 55.0], [10, 80.3]];
+  let k = 0;
+  for (const [x, y] of data) {
+    await cells.nth(k++).fill(String(x)); await cells.nth(k - 1).press('Tab');
+    await cells.nth(k++).fill(String(y)); await cells.nth(k - 1).press('Tab');
+  }
+  await page.waitForTimeout(250);
+  await list(page).getByRole('button', { name: /Add regression/i }).click();
+  const labels = ['Linear', 'Quadratic', 'Cubic', 'Quartic', 'Exponential', 'Logarithmic', 'Power', 'Logistic', 'Sinusoidal'];
+  const seen: string[] = [];
+  for (const label of labels) {
+    await list(page).getByRole('button', { name: /Regression$/ }).first().click();
+    await page.getByRole('option', { name: new RegExp(`^${label} Regression`) }).or(page.getByText(`${label} Regression`, { exact: true })).last().click();
+    await page.waitForTimeout(250);
+    const text = await list(page).innerText();
+    assert.match(text, /EQUATION/, `${label}: equation shown`);
+    assert.match(text, /STATISTICS/, `${label}: statistics shown`);
+    assert.match(text, /R\s*2?\s*=/, `${label}: R² shown`);
+    assert.match(text, /RESIDUALS/, `${label}: residuals shown`);
+    seen.push(label);
+  }
+  assert.equal(seen.length, 9);
   await page.close();
 });

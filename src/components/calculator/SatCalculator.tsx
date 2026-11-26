@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { buildModel, type ModelItem } from '../../lib/calc/model.ts';
 import { curvesFrom, findIntersections } from '../../lib/calc/intersect.ts';
+import { applyPointAnchors, dragOnCurve, formatPoint, roundToPixel, type PointAnchor } from '../../lib/calc/points.ts';
 import { compile, formatComplex, formatNumber, groupDigits, toFraction } from '../../lib/calc/evaluate.ts';
 import { parseExpression } from '../../lib/calc/parser.ts';
 import {
@@ -28,7 +29,7 @@ import { GraphCanvas, type ExtraCurve, type View } from './GraphCanvas.tsx';
 import { Keypad, type KeypadTab } from './Keypad.tsx';
 import { MathRow, type MathRowHandle } from './MathRow.tsx';
 import { TableCard } from './TableCard.tsx';
-import { ColorDot, SliderLoopIcon, SliderPlayIcon, TableGlyph, WarningIcon, WaveIcon, ZoomFitIcon, type SliderAnimMode } from './icons.tsx';
+import { ColorDot, PointDotIcon, SliderLoopIcon, SliderPlayIcon, TableGlyph, WarningIcon, WaveIcon, ZoomFitIcon, type SliderAnimMode } from './icons.tsx';
 import { PALETTE, newId, type ExprRow, type Row, type TableRowData } from './types.ts';
 import { useHistory } from './useHistory.ts';
 
@@ -548,33 +549,7 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
     return l;
   }, [tableData]);
 
-  const model = useMemo(() => buildModel(exprRows, angleMode, lists, complexMode), [exprRows, angleMode, lists, complexMode]);
-  const itemById = useMemo(() => new Map(model.items.map((i) => [i.id, i])), [model]);
-  const userFunctions = useMemo(() => {
-    const set = new Set<string>();
-    for (const r of exprRows) {
-      const m = FUNC_DEF_RE.exec(r.text);
-      if (m) set.add(m[1]);
-    }
-    return set;
-  }, [exprRows]);
-
-  const solutions = useMemo(() => {
-    const out = new Map<string, number[]>();
-    for (const it of model.items) {
-      if (it.solveFor === 'x' && it.hxy) out.set(it.id, solveEquation((x) => it.hxy!(x, 0)).slice(0, 8));
-    }
-    return out;
-  }, [model]);
-
-  const keyPts = useMemo(() => {
-    const sel = selectedId ? itemById.get(selectedId) : undefined;
-    if (scientific || !sel || sel.hidden || !sel.fx || !['explicit-y', 'funcdef'].includes(sel.kind)) return [];
-    const pts = computeKeyPoints(sel.fx, view.xmin, view.xmax).map((p) => ({ ...p, color: sel.color }));
-    // Intersections of graphs are detected for all plotted pairs (see `isectPoints`), not just here.
-    return pts.slice(0, 40);
-  }, [scientific, selectedId, itemById, model, view.xmin, view.xmax]);
-
+  const baseModel = useMemo(() => buildModel(exprRows, angleMode, lists, complexMode), [exprRows, angleMode, lists, complexMode]);
   const extras: ExtraCurve[] = useMemo(() => {
     const list: ExtraCurve[] = [];
     for (const t of tableRows) {
@@ -606,9 +581,44 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
     return () => window.clearTimeout(t);
   }, [view, isectWin]);
   const isectPoints = useMemo(
-    () => (scientific ? [] : findIntersections(curvesFrom(model.items, extras), isectWin).points),
-    [scientific, model, extras, isectWin]
+    () => (scientific ? [] : findIntersections(curvesFrom(baseModel.items, extras), isectWin).points),
+    [scientific, baseModel, extras, isectWin]
   );
+
+  // Curves by id (row ids; table fits use `<row>-fit`): what clicked points are attached to.
+  const curveById = useMemo(() => new Map(curvesFrom(baseModel.items, extras).map((c) => [c.id, c])), [baseModel, extras]);
+  // Points made by clicking a graph are re-resolved against the CURRENT graphs on every change, so
+  // they stay on their parent graph (and at their intersection) as expressions and sliders change.
+  const model = useMemo(
+    () => (scientific ? baseModel : applyPointAnchors(baseModel, exprRows, curveById, isectWin)),
+    [scientific, baseModel, exprRows, curveById, isectWin]
+  );
+  const itemById = useMemo(() => new Map(model.items.map((i) => [i.id, i])), [model]);
+  const userFunctions = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of exprRows) {
+      const m = FUNC_DEF_RE.exec(r.text);
+      if (m) set.add(m[1]);
+    }
+    return set;
+  }, [exprRows]);
+
+  const solutions = useMemo(() => {
+    const out = new Map<string, number[]>();
+    for (const it of model.items) {
+      if (it.solveFor === 'x' && it.hxy) out.set(it.id, solveEquation((x) => it.hxy!(x, 0)).slice(0, 8));
+    }
+    return out;
+  }, [model]);
+
+  const keyPts = useMemo(() => {
+    const sel = selectedId ? itemById.get(selectedId) : undefined;
+    if (scientific || !sel || sel.hidden || !sel.fx || !['explicit-y', 'funcdef'].includes(sel.kind)) return [];
+    const pts = computeKeyPoints(sel.fx, view.xmin, view.xmax).map((p) => ({ ...p, color: sel.color }));
+    // Intersections of graphs are detected for all plotted pairs (see `isectPoints`), not just here.
+    return pts.slice(0, 40);
+  }, [scientific, selectedId, itemById, model, view.xmin, view.xmax]);
+
 
   const playingRef = useRef(playingSliders);
   playingRef.current = playingSliders;
@@ -774,6 +784,54 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
       },
     ]);
     setSelectedId(id);
+  };
+
+  /** The palette colour used by the fewest rows so far (new points look distinct). */
+  const freshColor = (list: Row[]) => {
+    const used = new Map<string, number>();
+    for (const r of list) used.set(r.color, (used.get(r.color) ?? 0) + 1);
+    return [...PALETTE].sort((a, b) => (used.get(a) ?? 0) - (used.get(b) ?? 0) || PALETTE.indexOf(a) - PALETTE.indexOf(b))[0];
+  };
+
+  /**
+   * Clicking a graph makes a real point expression like "(6, 0)" in the list. If a point already
+   * sits at exactly those coordinates it is selected instead (no duplicates).
+   */
+  const createPoint = (spec: { anchor?: PointAnchor; x: number; y: number }) => {
+    const close = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
+    const same = model.items.find((it) => it.pointRow && !it.unresolved && it.points?.length === 1 && close(it.points[0][0], spec.x) && close(it.points[0][1], spec.y));
+    if (same) {
+      setSelectedId(same.id);
+      return same.id;
+    }
+    const id = newId();
+    history.set((prev) => {
+      const row: ExprRow = { type: 'expr', id, text: formatPoint(spec.x, spec.y), color: freshColor(prev), point: spec.anchor };
+      const last = prev[prev.length - 1];
+      // an empty trailing row is reused, like Desmos
+      if (last && last.type === 'expr' && !last.text.trim() && !last.point) return [...prev.slice(0, -1), { ...row, color: freshColor(prev.slice(0, -1)) }];
+      return [...prev, row];
+    });
+    setSelectedId(id);
+    return id;
+  };
+
+  /** Dragging a point: stays on its parent graph (or moves freely if it is a plain literal point). */
+  const dragPoint = (id: string, wx: number, wy: number, ux: number, uy: number) => {
+    const row = rows.find((r): r is ExprRow => r.type === 'expr' && r.id === id);
+    if (!row) return;
+    if (row.point?.kind === 'curve') {
+      const c = curveById.get(row.point.curveId);
+      const at = c && dragOnCurve(c, wx, wy, ux, uy);
+      if (at) updateRow(id, { text: formatPoint(at.x, at.y), point: { ...row.point, x: at.x, y: at.y } }, `drag-${id}`);
+    } else if (!row.point) {
+      updateRow(id, { text: formatPoint(roundToPixel(wx, ux), roundToPixel(wy, uy)) }, `drag-${id}`);
+    }
+  };
+
+  const toggleLabel = (id: string) => {
+    const row = rows.find((r): r is ExprRow => r.type === 'expr' && r.id === id);
+    if (row) updateRow(id, { label: !row.label });
   };
 
   const removeRow = (id: string) => {
@@ -1311,6 +1369,22 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
                 </div>
               );
             }
+            if (row.type === 'expr' && (item?.pointRow || (row.point && item?.kind === 'points'))) {
+              return (
+                <button
+                  type="button"
+                  aria-label={row.hidden ? 'Show on graph' : 'Hide from graph'}
+                  aria-pressed={!row.hidden}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    updateRow(row.id, { hidden: !row.hidden });
+                  }}
+                  disabled={scientific}
+                >
+                  <PointDotIcon color={row.color} hidden={row.hidden} />
+                </button>
+              );
+            }
             if (!graphable) return null;
             return (
               <button
@@ -1375,7 +1449,7 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
                   <>
                     <div className="pr-7">
                       <MathRow
-                        value={row.text}
+                        value={row.point && item?.points?.[0] ? formatPoint(item.points[0][0], item.points[0][1]) : row.text}
                         userFunctions={userFunctions}
                         focused={focusedId === row.id}
                         ariaLabel={`Expression ${idx + 1}`}
@@ -1396,7 +1470,7 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
                           }
                         }}
                         onBlur={() => setFocusedId((f) => (f === row.id ? null : f))}
-                        onChange={(text) => updateRow(row.id, { text }, `expr-${row.id}`)}
+                        onChange={(text) => updateRow(row.id, { text, point: undefined }, `expr-${row.id}`)}
                         onEnter={() => {
                           if (!row.text.trim() && idx === rows.length - 1) return;
                           addExpression(row.id);
@@ -1417,6 +1491,26 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
                         }}
                       />
                     </div>
+                    {!scientific && item?.pointRow && (
+                      <label
+                        className="mb-1 mt-0.5 inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-[#6b6b6b]"
+                        style={{ fontFamily: 'Arial, "DM Sans", sans-serif' }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={Boolean(row.label)}
+                          onChange={() => toggleLabel(row.id)}
+                          className="h-[14px] w-[14px] accent-[#3e73cc]"
+                        />
+                        Label
+                      </label>
+                    )}
+                    {item?.unresolved && (
+                      <p role="status" className="pb-1.5 text-[12px] italic text-[#8a6d1f]" style={{ fontFamily: 'Arial, sans-serif' }}>
+                        This point is hidden: its graph no longer passes through here.
+                      </p>
+                    )}
                     {item && renderResult(item, row)}
                   </>
                 ) : (
@@ -1682,6 +1776,9 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
         onSelect={setSelectedId}
         keyPoints={keyPts}
         intersections={isectPoints}
+        onCreatePoint={createPoint}
+        onDragPoint={dragPoint}
+        onToggleLabel={toggleLabel}
         squareUnits={squareUnits}
         showGrid={showGrid}
         showNumbers={showNumbers}
