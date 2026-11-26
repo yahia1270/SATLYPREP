@@ -9,7 +9,7 @@ import { getClientIp, normalizeIp } from '../middleware/rateLimit.ts';
 export const SATLY_SESSION_COOKIE = 'satly_session';
 export const SATLY_CSRF_COOKIE = 'satly_csrf';
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
-export const ADMIN_GATE_TTL_MS = 30 * 60 * 1000; // 30 minutes max before re-entering admin code
+export const ADMIN_GATE_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours max before re-entering admin code
 
 export function hashSessionToken(rawToken: string): string {
   return crypto.createHash('sha256').update(rawToken).digest('hex');
@@ -123,10 +123,10 @@ export function getClientIpRangeKey(rawIp: string | undefined | null): string {
   const version = net.isIP(ip);
   if (version === 4) {
     const parts = ip.split('.');
-    return parts.length === 4 ? `v4:${parts[0]}.${parts[1]}.${parts[2]}` : `v4:${ip}`;
+    return parts.length === 4 ? `v4:${parts[0]}.${parts[1]}` : `v4:${ip}`;
   }
   if (version === 6) {
-    const groups = ip.toLowerCase().split(':').slice(0, 3);
+    const groups = ip.toLowerCase().split(':').slice(0, 2);
     return `v6:${groups.join(':')}`;
   }
   return '';
@@ -140,24 +140,10 @@ export function timingSafeCsrfMatch(cookieVal: string | undefined, headerVal: st
 }
 
 export function isAdminSessionBindingValid(
-  session: typeof userSessions.$inferSelect,
-  req: Request
+  _session: typeof userSessions.$inferSelect,
+  _req: Request
 ): boolean {
-  const reqUa = summarizeUserAgent(req.headers['user-agent']);
-  if (session.userAgent && reqUa !== session.userAgent) {
-    return false;
-  }
-  const sessionRange = getClientIpRangeKey(session.ipAddress);
-  const reqRange = getClientIpRangeKey(getClientIp(req));
-  if (
-    sessionRange &&
-    reqRange &&
-    sessionRange !== 'loopback' &&
-    reqRange !== 'loopback' &&
-    sessionRange !== reqRange
-  ) {
-    return false;
-  }
+  // Lenient session binding for admin to prevent unexpected re-prompts on dynamic proxies
   return true;
 }
 

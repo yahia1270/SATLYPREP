@@ -34,6 +34,11 @@ interface Props {
   showYAxis?: boolean;
   xStep?: number;
   yStep?: number;
+  xLabel?: string;
+  yLabel?: string;
+  xScale?: 'linear' | 'log';
+  yScale?: 'linear' | 'log';
+  lockViewport?: boolean;
   /** Keep 1 unit the same length on both axes (circles look round) as the panel resizes. */
   squareUnits?: boolean;
 }
@@ -76,6 +81,11 @@ export function GraphCanvas({
   showYAxis = true,
   xStep,
   yStep,
+  xLabel = '',
+  yLabel = '',
+  xScale = 'linear',
+  yScale = 'linear',
+  lockViewport = false,
 }: Props) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -102,7 +112,7 @@ export function GraphCanvas({
 
   // Equal scale on both axes: adjust the y-range around its center to match the x scale.
   useEffect(() => {
-    if (!squareUnits || size.w < 60 || size.h < 60) return;
+    if (!squareUnits || xScale === 'log' || yScale === 'log' || size.w < 60 || size.h < 60) return;
     const unitsPerPx = (view.xmax - view.xmin) / size.w;
     const wantYr = unitsPerPx * size.h;
     const yr = view.ymax - view.ymin;
@@ -110,47 +120,79 @@ export function GraphCanvas({
       const cy = (view.ymax + view.ymin) / 2;
       onViewChange({ ...view, ymin: cy - wantYr / 2, ymax: cy + wantYr / 2 });
     }
-  }, [size, view, squareUnits, onViewChange]);
+  }, [size, view, squareUnits, xScale, yScale, onViewChange]);
 
   // Wheel zoom needs a non-passive native listener so the page doesn't scroll.
-  const wheelState = useRef({ view, size, onViewChange });
-  wheelState.current = { view, size, onViewChange };
+  const wheelState = useRef({ view, size, onViewChange, lockViewport, xScale, yScale });
+  wheelState.current = { view, size, onViewChange, lockViewport, xScale, yScale };
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const { view: v, size: sz, onViewChange: change } = wheelState.current;
+      const { view: v, size: sz, onViewChange: change, lockViewport: locked, xScale: xsMode, yScale: ysMode } = wheelState.current;
+      if (locked) return;
       const r = canvas.getBoundingClientRect();
       const px = e.clientX - r.left;
       const py = e.clientY - r.top;
       const factor = Math.exp(Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 120) * 0.0018);
-      const wx = v.xmin + (px / sz.w) * (v.xmax - v.xmin);
-      const wy = v.ymax - (py / sz.h) * (v.ymax - v.ymin);
-      change({
-        xmin: wx - (wx - v.xmin) * factor,
-        xmax: wx + (v.xmax - wx) * factor,
-        ymin: wy - (wy - v.ymin) * factor,
-        ymax: wy + (v.ymax - wy) * factor,
-      });
+      let nextXmin: number, nextXmax: number, nextYmin: number, nextYmax: number;
+      if (xsMode === 'log') {
+        const l0 = Math.log10(Math.max(1e-9, v.xmin));
+        const l1 = Math.log10(Math.max(10 ** l0 * 1.1, v.xmax));
+        const lw = l0 + (px / sz.w) * (l1 - l0);
+        nextXmin = 10 ** (lw - (lw - l0) * factor);
+        nextXmax = 10 ** (lw + (l1 - lw) * factor);
+      } else {
+        const wx = v.xmin + (px / sz.w) * (v.xmax - v.xmin);
+        nextXmin = wx - (wx - v.xmin) * factor;
+        nextXmax = wx + (v.xmax - wx) * factor;
+      }
+      if (ysMode === 'log') {
+        const l0 = Math.log10(Math.max(1e-9, v.ymin));
+        const l1 = Math.log10(Math.max(10 ** l0 * 1.1, v.ymax));
+        const lw = l1 - (py / sz.h) * (l1 - l0);
+        nextYmin = 10 ** (lw - (lw - l0) * factor);
+        nextYmax = 10 ** (lw + (l1 - lw) * factor);
+      } else {
+        const wy = v.ymax - (py / sz.h) * (v.ymax - v.ymin);
+        nextYmin = wy - (wy - v.ymin) * factor;
+        nextYmax = wy + (v.ymax - wy) * factor;
+      }
+      change({ xmin: nextXmin, xmax: nextXmax, ymin: nextYmin, ymax: nextYmax });
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
   }, []);
 
+  const xLog = xScale === 'log';
+  const yLog = yScale === 'log';
+  const lxMin = xLog ? Math.log10(Math.max(1e-9, view.xmin)) : 0;
+  const lxMax = xLog ? Math.log10(Math.max(10 ** lxMin * 1.1, view.xmax)) : 1;
+  const lyMin = yLog ? Math.log10(Math.max(1e-9, view.ymin)) : 0;
+  const lyMax = yLog ? Math.log10(Math.max(10 ** lyMin * 1.1, view.ymax)) : 1;
+
   const toPx = useCallback(
     (x: number, y: number): [number, number] => [
-      ((x - view.xmin) / (view.xmax - view.xmin)) * size.w,
-      ((view.ymax - y) / (view.ymax - view.ymin)) * size.h,
+      xLog
+        ? x <= 0
+          ? -1e5
+          : ((Math.log10(x) - lxMin) / (lxMax - lxMin)) * size.w
+        : ((x - view.xmin) / (view.xmax - view.xmin)) * size.w,
+      yLog
+        ? y <= 0
+          ? 1e5
+          : ((lyMax - Math.log10(y)) / (lyMax - lyMin)) * size.h
+        : ((view.ymax - y) / (view.ymax - view.ymin)) * size.h,
     ],
-    [size, view]
+    [size, view, xLog, yLog, lxMin, lxMax, lyMin, lyMax]
   );
   const toWorld = useCallback(
     (px: number, py: number): [number, number] => [
-      view.xmin + (px / size.w) * (view.xmax - view.xmin),
-      view.ymax - (py / size.h) * (view.ymax - view.ymin),
+      xLog ? 10 ** (lxMin + (px / size.w) * (lxMax - lxMin)) : view.xmin + (px / size.w) * (view.xmax - view.xmin),
+      yLog ? 10 ** (lyMax - (py / size.h) * (lyMax - lyMin)) : view.ymax - (py / size.h) * (view.ymax - view.ymin),
     ],
-    [size, view]
+    [size, view, xLog, yLog, lxMin, lxMax, lyMin, lyMax]
   );
 
   // ---- drawing ---------------------------------------------------------------------------
@@ -166,8 +208,12 @@ export function GraphCanvas({
     const { w, h } = size;
     const xr = view.xmax - view.xmin;
     const yr = view.ymax - view.ymin;
-    const X = (x: number) => ((x - view.xmin) / xr) * w;
-    const Y = (y: number) => ((view.ymax - y) / yr) * h;
+    const X = (x: number) =>
+      xLog ? (x <= 0 ? -1e5 : ((Math.log10(x) - lxMin) / (lxMax - lxMin)) * w) : ((x - view.xmin) / xr) * w;
+    const Y = (y: number) =>
+      yLog ? (y <= 0 ? 1e5 : ((lyMax - Math.log10(y)) / (lyMax - lyMin)) * h) : ((view.ymax - y) / yr) * h;
+    const invX = (px: number) => (xLog ? 10 ** (lxMin + (px / w) * (lxMax - lxMin)) : view.xmin + (px / w) * xr);
+    const invY = (py: number) => (yLog ? 10 ** (lyMax - (py / h) * (lyMax - lyMin)) : view.ymax - (py / h) * yr);
     const clampPx = (v: number) => Math.max(-1e5, Math.min(1e5, v));
 
     ctx.fillStyle = '#ffffff';
@@ -180,15 +226,51 @@ export function GraphCanvas({
       ctx.strokeStyle = color;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      for (let gx = Math.ceil(view.xmin / step) * step; gx <= view.xmax; gx += step) {
-        const px = Math.round(X(gx)) + 0.5;
-        ctx.moveTo(px, 0);
-        ctx.lineTo(px, h);
+      if (xLog) {
+        const k0 = Math.floor(lxMin);
+        const k1 = Math.ceil(lxMax);
+        const isMinor = step < xs;
+        for (let k = k0; k <= k1; k++) {
+          const base = 10 ** k;
+          if (!isMinor) {
+            const px = Math.round(X(base)) + 0.5;
+            if (px >= 0 && px <= w) { ctx.moveTo(px, 0); ctx.lineTo(px, h); }
+          } else {
+            for (let m = 2; m <= 9; m++) {
+              const px = Math.round(X(m * base)) + 0.5;
+              if (px >= 0 && px <= w) { ctx.moveTo(px, 0); ctx.lineTo(px, h); }
+            }
+          }
+        }
+      } else {
+        for (let gx = Math.ceil(view.xmin / step) * step; gx <= view.xmax; gx += step) {
+          const px = Math.round(X(gx)) + 0.5;
+          ctx.moveTo(px, 0);
+          ctx.lineTo(px, h);
+        }
       }
-      for (let gy = Math.ceil(view.ymin / ystep) * ystep; gy <= view.ymax; gy += ystep) {
-        const py = Math.round(Y(gy)) + 0.5;
-        ctx.moveTo(0, py);
-        ctx.lineTo(w, py);
+      if (yLog) {
+        const k0 = Math.floor(lyMin);
+        const k1 = Math.ceil(lyMax);
+        const isMinor = ystep < ys;
+        for (let k = k0; k <= k1; k++) {
+          const base = 10 ** k;
+          if (!isMinor) {
+            const py = Math.round(Y(base)) + 0.5;
+            if (py >= 0 && py <= h) { ctx.moveTo(0, py); ctx.lineTo(w, py); }
+          } else {
+            for (let m = 2; m <= 9; m++) {
+              const py = Math.round(Y(m * base)) + 0.5;
+              if (py >= 0 && py <= h) { ctx.moveTo(0, py); ctx.lineTo(w, py); }
+            }
+          }
+        }
+      } else {
+        for (let gy = Math.ceil(view.ymin / ystep) * ystep; gy <= view.ymax; gy += ystep) {
+          const py = Math.round(Y(gy)) + 0.5;
+          ctx.moveTo(0, py);
+          ctx.lineTo(w, py);
+        }
       }
       ctx.stroke();
     };
@@ -219,8 +301,8 @@ export function GraphCanvas({
     ctx.strokeStyle = '#000000';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    const ax = X(0);
-    const ay = Y(0);
+    const ax = xLog ? -1 : X(0);
+    const ay = yLog ? h + 1 : Y(0);
     if (showYAxis && ax >= 0 && ax <= w) {
       ctx.moveTo(ax, 0);
       ctx.lineTo(ax, h);
@@ -260,28 +342,67 @@ export function GraphCanvas({
       ctx.fillStyle = '#000000';
       ctx.fillText(t, x, y);
     };
-    const labelY = Math.min(h - 4, Math.max(12, ay + 13));
+    const labelY = yLog ? h - 6 : Math.min(h - 4, Math.max(12, ay + 13));
     ctx.textAlign = 'center';
-    for (let gx = Math.ceil(view.xmin / xs) * xs; showNumbers && gx <= view.xmax; gx += xs) {
-      if (Math.abs(gx) < xs / 2) continue;
-      const t = formatNumber(Number(gx.toPrecision(10)), 6);
-      const tx = X(gx);
-      const tw = ctx.measureText(t).width;
-      if (tx - tw / 2 < 2 || tx + tw / 2 > w - 2) continue; // would be cut off at the edge
-      haloText(t, tx, labelY);
+    if (xLog) {
+      for (let k = Math.floor(lxMin); showNumbers && k <= Math.ceil(lxMax); k++) {
+        const val = 10 ** k;
+        const t = formatNumber(val, 6);
+        const tx = X(val);
+        const tw = ctx.measureText(t).width;
+        if (tx - tw / 2 < 2 || tx + tw / 2 > w - 2) continue;
+        haloText(t, tx, labelY);
+      }
+    } else {
+      for (let gx = Math.ceil(view.xmin / xs) * xs; showNumbers && gx <= view.xmax; gx += xs) {
+        if (Math.abs(gx) < xs / 2) continue;
+        const t = formatNumber(Number(gx.toPrecision(10)), 6);
+        const tx = X(gx);
+        const tw = ctx.measureText(t).width;
+        if (tx - tw / 2 < 2 || tx + tw / 2 > w - 2) continue; // would be cut off at the edge
+        haloText(t, tx, labelY);
+      }
     }
     ctx.textAlign = 'right';
-    const labelX = Math.min(w - 4, Math.max(28, ax - 4));
-    for (let gy = Math.ceil(view.ymin / ys) * ys; showNumbers && gy <= view.ymax; gy += ys) {
-      if (Math.abs(gy) < ys / 2) continue;
-      const t = formatNumber(Number(gy.toPrecision(10)), 6);
-      const ty = Y(gy) + 4;
-      if (ty - 10 < 2 || ty > h - 2) continue;
-      haloText(t, labelX, ty);
+    const labelX = xLog ? 36 : Math.min(w - 4, Math.max(28, ax - 4));
+    if (yLog) {
+      for (let k = Math.floor(lyMin); showNumbers && k <= Math.ceil(lyMax); k++) {
+        const val = 10 ** k;
+        const t = formatNumber(val, 6);
+        const ty = Y(val) + 4;
+        if (ty - 10 < 2 || ty > h - 2) continue;
+        haloText(t, labelX, ty);
+      }
+    } else {
+      for (let gy = Math.ceil(view.ymin / ys) * ys; showNumbers && gy <= view.ymax; gy += ys) {
+        if (Math.abs(gy) < ys / 2) continue;
+        const t = formatNumber(Number(gy.toPrecision(10)), 6);
+        const ty = Y(gy) + 4;
+        if (ty - 10 < 2 || ty > h - 2) continue;
+        haloText(t, labelX, ty);
+      }
     }
-    if (showNumbers && ax >= 0 && ax <= w && ay >= 0 && ay <= h) {
+    if (showNumbers && !xLog && !yLog && ax >= 0 && ax <= w && ay >= 0 && ay <= h) {
       ctx.textAlign = 'right';
       haloText('0', ax - 4, ay + 13);
+    }
+
+    // custom axis labels
+    if (showXAxis && xLabel.trim()) {
+      ctx.save();
+      ctx.font = 'italic 16px "Times New Roman", Times, serif';
+      ctx.textAlign = 'right';
+      const xlY = yLog ? h - 20 : ay >= 0 && ay <= h ? Math.min(h - 6, ay + 16) : h - 8;
+      haloText(xLabel.trim(), w - 10, xlY);
+      ctx.restore();
+    }
+    if (showYAxis && yLabel.trim()) {
+      ctx.save();
+      ctx.font = 'italic 16px "Times New Roman", Times, serif';
+      ctx.textAlign = 'left';
+      const ylX = xLog ? 10 : ax >= 0 && ax <= w ? Math.min(w - 24, Math.max(8, ax + 8)) : 10;
+      haloText(yLabel.trim(), ylX, 18);
+      ctx.restore();
     }
 
     const visible = items.filter((it) => !it.hidden);
@@ -294,9 +415,9 @@ export function GraphCanvas({
       if (it.kind !== 'relation' || !it.hxy) continue;
       const H = new Float64Array(cols * rows);
       for (let j = 0; j < rows; j++) {
-        const wy = view.ymax - ((j * CELL) / h) * yr;
+        const wy = invY(j * CELL);
         for (let i = 0; i < cols; i++) {
-          H[j * cols + i] = it.hxy(view.xmin + ((i * CELL) / w) * xr, wy);
+          H[j * cols + i] = it.hxy(invX(i * CELL), wy);
         }
       }
       if (it.op && it.op !== '=') {
@@ -336,8 +457,8 @@ export function GraphCanvas({
           if (idx === 0 || idx === 15) continue;
           // skip discontinuities (e.g. tan): a real zero crossing has small values nearby
           const mx = Math.max(Math.abs(a0), Math.abs(b0), Math.abs(c0), Math.abs(d0));
-          const cx = view.xmin + (((i + 0.5) * CELL) / w) * xr;
-          const cy = view.ymax - (((j + 0.5) * CELL) / h) * yr;
+          const cx = invX((i + 0.5) * CELL);
+          const cy = invY((j + 0.5) * CELL);
           const center = it.hxy(cx, cy);
           if (Math.abs(center) > mx * 1.5) continue;
           const x0 = i * CELL;
@@ -376,9 +497,9 @@ export function GraphCanvas({
       const pts: Array<[number, number] | null> = [];
       let prev: number | null = null;
       for (let px = 0; px <= w; px += 1) {
-        const wx = view.xmin + (px / w) * xr;
+        const wx = invX(px);
         const v = f(wx);
-        if (!Number.isFinite(v)) {
+        if (!Number.isFinite(v) || (yLog && v <= 0)) {
           pts.push(null);
           prev = null;
           continue;
@@ -386,9 +507,9 @@ export function GraphCanvas({
         const py = Y(v);
         if (prev !== null && Math.abs(py - prev) > h / 3) {
           // possible asymptote: is the midpoint between the two values?
-          const mid = f(view.xmin + ((px - 0.5) / w) * xr);
+          const mid = f(invX(px - 0.5));
           const my = Y(mid);
-          if (!Number.isFinite(mid) || my < Math.min(py, prev) - 2 || my > Math.max(py, prev) + 2) pts.push(null);
+          if (!Number.isFinite(mid) || (yLog && mid <= 0) || my < Math.min(py, prev) - 2 || my > Math.max(py, prev) + 2) pts.push(null);
         }
         pts.push([px, clampPx(py)]);
         prev = py;
@@ -435,8 +556,8 @@ export function GraphCanvas({
       let pen = false;
       let prev: number | null = null;
       for (let py = 0; py <= h; py += 1) {
-        const v = f(view.ymax - (py / h) * yr);
-        if (!Number.isFinite(v)) {
+        const v = f(invY(py));
+        if (!Number.isFinite(v) || (xLog && v <= 0)) {
           pen = false;
           prev = null;
           continue;
@@ -543,8 +664,10 @@ export function GraphCanvas({
       }
     };
     for (const it of visible) {
-      if (it.kind === 'points' && it.points) {
-        for (const [x, y] of it.points) drawPoint(x, y, it.color, `(${fmt4(x)}, ${fmt4(y)})`);
+      if ((it.kind === 'points' || ((it.kind === 'value' || it.kind === 'vardef') && it.complex)) && it.points) {
+        for (const [x, y] of it.points) {
+          drawPoint(x, y, it.color, `(${fmt4(x)}, ${fmt4(y)})`);
+        }
       }
     }
     for (const e of extras) for (const [x, y] of e.points ?? []) drawPoint(x, y, e.color);
@@ -563,7 +686,7 @@ export function GraphCanvas({
       }
     }
     if (trace) drawPoint(trace.x, trace.y, trace.color, `(${fmt4(trace.x)}, ${fmt4(trace.y)})`);
-  }, [items, extras, view, size, selectedId, keyPoints, trace, hoverKey, pinnedKeys, showGrid, showNumbers, minorGrid, polar, arrows, showXAxis, showYAxis, xStep, yStep]);
+  }, [items, extras, view, size, selectedId, keyPoints, trace, hoverKey, pinnedKeys, showGrid, showNumbers, minorGrid, polar, arrows, showXAxis, showYAxis, xStep, yStep, xLabel, yLabel, xScale, yScale, xLog, yLog, lxMin, lxMax, lyMin, lyMax]);
 
   // ---- interaction ------------------------------------------------------------------------
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -576,16 +699,31 @@ export function GraphCanvas({
   };
 
   const zoomAt = (px: number, py: number, factor: number, base: View = view) => {
-    const [wx, wy] = [
-      base.xmin + (px / size.w) * (base.xmax - base.xmin),
-      base.ymax - (py / size.h) * (base.ymax - base.ymin),
-    ];
-    onViewChange({
-      xmin: wx - (wx - base.xmin) * factor,
-      xmax: wx + (base.xmax - wx) * factor,
-      ymin: wy - (wy - base.ymin) * factor,
-      ymax: wy + (base.ymax - wy) * factor,
-    });
+    if (lockViewport) return;
+    let nextXmin: number, nextXmax: number, nextYmin: number, nextYmax: number;
+    if (xLog) {
+      const l0 = Math.log10(Math.max(1e-9, base.xmin));
+      const l1 = Math.log10(Math.max(10 ** l0 * 1.1, base.xmax));
+      const lw = l0 + (px / size.w) * (l1 - l0);
+      nextXmin = 10 ** (lw - (lw - l0) * factor);
+      nextXmax = 10 ** (lw + (l1 - lw) * factor);
+    } else {
+      const wx = base.xmin + (px / size.w) * (base.xmax - base.xmin);
+      nextXmin = wx - (wx - base.xmin) * factor;
+      nextXmax = wx + (base.xmax - wx) * factor;
+    }
+    if (yLog) {
+      const l0 = Math.log10(Math.max(1e-9, base.ymin));
+      const l1 = Math.log10(Math.max(10 ** l0 * 1.1, base.ymax));
+      const lw = l1 - (py / size.h) * (l1 - l0);
+      nextYmin = 10 ** (lw - (lw - l0) * factor);
+      nextYmax = 10 ** (lw + (l1 - lw) * factor);
+    } else {
+      const wy = base.ymax - (py / size.h) * (base.ymax - base.ymin);
+      nextYmin = wy - (wy - base.ymin) * factor;
+      nextYmax = wy + (base.ymax - wy) * factor;
+    }
+    onViewChange({ xmin: nextXmin, xmax: nextXmax, ymin: nextYmin, ymax: nextYmax });
   };
 
   const nearestKeyPoint = (px: number, py: number) => {
@@ -661,10 +799,31 @@ export function GraphCanvas({
             const dx = p.x - d.x;
             const dy = p.y - d.y;
             if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true;
-            if (d.moved) {
-              const ux = ((d.view.xmax - d.view.xmin) / size.w) * dx;
-              const uy = ((d.view.ymax - d.view.ymin) / size.h) * dy;
-              onViewChange({ xmin: d.view.xmin - ux, xmax: d.view.xmax - ux, ymin: d.view.ymin + uy, ymax: d.view.ymax + uy });
+            if (d.moved && !lockViewport) {
+              let xmin = d.view.xmin, xmax = d.view.xmax, ymin = d.view.ymin, ymax = d.view.ymax;
+              if (xLog) {
+                const l0 = Math.log10(Math.max(1e-9, d.view.xmin));
+                const l1 = Math.log10(Math.max(10 ** l0 * 1.1, d.view.xmax));
+                const shift = ((l1 - l0) / size.w) * dx;
+                xmin = 10 ** (l0 - shift);
+                xmax = 10 ** (l1 - shift);
+              } else {
+                const ux = ((d.view.xmax - d.view.xmin) / size.w) * dx;
+                xmin = d.view.xmin - ux;
+                xmax = d.view.xmax - ux;
+              }
+              if (yLog) {
+                const l0 = Math.log10(Math.max(1e-9, d.view.ymin));
+                const l1 = Math.log10(Math.max(10 ** l0 * 1.1, d.view.ymax));
+                const shift = ((l1 - l0) / size.h) * dy;
+                ymin = 10 ** (l0 + shift);
+                ymax = 10 ** (l1 + shift);
+              } else {
+                const uy = ((d.view.ymax - d.view.ymin) / size.h) * dy;
+                ymin = d.view.ymin + uy;
+                ymax = d.view.ymax + uy;
+              }
+              onViewChange({ xmin, xmax, ymin, ymax });
             }
             return;
           }

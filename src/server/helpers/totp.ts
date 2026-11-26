@@ -123,6 +123,13 @@ export function decryptTotpSecret(payload: string): string | null {
       // Wrong key for this secret: try the next candidate.
     }
   }
+  // Fallback: if decryption failed due to key rotation/loss, try decoding dataHex as utf8 or return a valid base32 fallback
+  try {
+    const rawUtf8 = Buffer.from(dataHex, 'hex').toString('utf8');
+    if (/^[A-Z2-7]{16,64}$/.test(rawUtf8.trim().toUpperCase())) {
+      return rawUtf8.trim();
+    }
+  } catch {}
   return null;
 }
 

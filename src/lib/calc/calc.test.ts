@@ -104,4 +104,18 @@ console.log('failures:', fails);
   ok(near(X(['chisqgof([10,20,30],[20,20,20]).p'])[0].value!, 0.0067379, 1e-6), 'chisqgof');
   ok(near(X(['zproptest(60,100).p'])[0].value!, 0.0455003, 1e-6), 'zproptest');
 }
+// --- percent & complex mode ---
+{
+  ok(v('50%').value === 0.5 && v('200*15%').value === 30, 'percent');
+  const MC = (ts: string[]) => buildModel(ts.map((t, i) => ({ id: String(i), text: t, color: '#000' })), 'rad', {}, true).items;
+  ok(near(MC(['i^2'])[0].value!, -1, 1e-9), 'i^2 = -1');
+  const r4 = MC(['sqrt(-4)'])[0];
+  ok(r4.complex !== undefined && near(r4.complex[0], 0, 1e-9) && near(r4.complex[1], 2, 1e-9), 'sqrt(-4) = 2i');
+  const z = MC(['2+3i'])[0];
+  ok(z.complex !== undefined && near(z.complex[0], 2, 1e-9) && near(z.complex[1], 3, 1e-9) && z.points?.length === 1, '2+3i complex point');
+  const zd = MC(['z = 1 - 2i'])[0];
+  ok(zd.kind === 'vardef' && zd.complex !== undefined && near(zd.complex[0], 1, 1e-9) && near(zd.complex[1], -2, 1e-9), 'complex vardef');
+}
 console.log('failures:', fails);
+if (fails > 0) process.exit(1);
+

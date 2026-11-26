@@ -31,7 +31,7 @@ function wrap(n: Node, min: number): string {
 function startsWithNumber(n: Node): boolean {
   if (n.type === 'num') return true;
   if (n.type === 'bin' && n.op !== '/') return startsWithNumber(n.left);
-  if (n.type === 'fact') return startsWithNumber(n.arg);
+  if (n.type === 'fact' || n.type === 'pct') return startsWithNumber(n.arg);
   return false;
 }
 
@@ -59,13 +59,17 @@ function toLatexCore(n: Node): string {
       if (n.name === 'infinity') return '\\infty ';
       if (n.name === PLACEHOLDER) return '{\\color{#c4c4c4}\\blacksquare}';
       if (n.name === CARET) return '{\\color{#2f6fb5}\\rule[-0.25em]{0.07em}{1.15em}}';
+      if (TRIG_LIKE.has(n.name)) return `\\${n.name}\\ `;
       const sub = /^([A-Za-z])_(.+)$/.exec(n.name);
-      return sub ? `${sub[1]}_{${sub[2]}}` : n.name;
+      if (sub) return `${sub[1]}_{${sub[2]}}`;
+      return n.name.length > 1 ? `\\operatorname{${n.name}}\\ ` : n.name;
     }
     case 'neg':
       return `-${wrap(n.arg, PREC.neg)}`;
     case 'fact':
       return `${wrap(n.arg, PREC.atom)}!`;
+    case 'pct':
+      return `${wrap(n.arg, PREC.atom)}\\%`;
     case 'tuple':
       return paren(n.items.map(toLatex).join(',\\ '));
     case 'list':

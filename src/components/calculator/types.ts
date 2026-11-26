@@ -31,7 +31,7 @@ export interface TableRowData {
 
 export type Row = ExprRow | TableRowData;
 
-export type CalculatorMode = 'graphing' | 'scientific' | 'four-function';
+export type CalculatorMode = 'graphing' | 'scientific';
 
 let counter = 0;
 export const newId = () => `e${Date.now().toString(36)}${(counter++).toString(36)}`;

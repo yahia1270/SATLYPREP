@@ -9,7 +9,7 @@ import {
 } from './parser.ts';
 import { DIST_NAMES } from './dist.ts';
 import { TEST_NAMES } from './infer.ts';
-import { compile, compileList, compileMatrix, compilePoint, compileStats, compileTestLabels, type EvalEnv, type NumFn, type Scope, type UserFunction } from './evaluate.ts';
+import { compile, compileComplex, compileList, compileMatrix, compilePoint, compileStats, compileTestLabels, type Complex, type EvalEnv, type NumFn, type Scope, type UserFunction } from './evaluate.ts';
 import { levenbergMarquardt } from './analysis.ts';
 import { splitIdentifier } from './parser.ts';
 
@@ -19,7 +19,7 @@ export interface ExpressionInput {
   color: string;
   hidden?: boolean;
   /** Slider range for variable definitions like "a = 2". */
-  slider?: { min: number; max: number; step: number };
+  slider?: { min: number; max: number; step?: number };
 }
 
 export type ItemKind =
@@ -46,6 +46,7 @@ export interface ModelItem {
   /** Undefined variables the user could create sliders for. */
   missing: string[];
   value?: number;
+  complex?: [number, number];
   /** A list result like sort([3,1,2]). */
   list?: number[];
   /** stats(L): named results. */
@@ -93,7 +94,8 @@ function flipOp(op: RelOp): RelOp {
 export function buildModel(
   inputs: ExpressionInput[],
   angleMode: 'rad' | 'deg',
-  lists: Record<string, number[]> = {}
+  lists: Record<string, number[]> = {},
+  complexMode = false
 ): Model {
   // 1. Which single letters are user functions (f(x) = …)?
   const userFunctionNames = new Set<string>();
@@ -139,6 +141,7 @@ export function buildModel(
     }
   }
   const scope: Scope = {};
+  const complexScope: Record<string, Complex> = {};
   const points: Record<string, [number, number]> = {};
   const matrices: Record<string, number[][]> = {};
   const tests: Record<string, Node> = {};
@@ -158,9 +161,9 @@ export function buildModel(
   for (let pass = 0; pass < varDefs.size + 1; pass++) {
     let progressed = false;
     for (const [name, rhs] of varDefs) {
-      if (name in scope || name in points || name in dists || name in tests || name in matrices || name in userLists) continue;
-      const deps = [...freeVariables(rhs)].filter((v) => !GRAPH_VARS.has(v));
-      if (deps.every((d) => d in scope || d in points || d in dists || d in tests || d in matrices || d in userLists || d in lists)) {
+      if (name in scope || name in complexScope || name in points || name in dists || name in tests || name in matrices || name in userLists) continue;
+      const deps = [...freeVariables(rhs)].filter((v) => !GRAPH_VARS.has(v) && !(complexMode && v === 'i'));
+      if (deps.every((d) => d in scope || d in complexScope || d in points || d in dists || d in tests || d in matrices || d in userLists || d in lists)) {
         const pf = compilePoint(rhs, env);
         const mf = pf ? null : compileMatrix(rhs, env);
         const lf = pf || mf ? null : compileList(rhs, env);
@@ -169,6 +172,13 @@ export function buildModel(
         else if (lf) {
           userLists[name] = lf(scope);
           allLists[name] = userLists[name];
+        } else if (complexMode) {
+          const z = compileComplex(rhs, env)(scope, complexScope);
+          if (Math.abs(z[1]) >= 1e-12) {
+            complexScope[name] = z;
+          } else {
+            scope[name] = z[0];
+          }
         } else scope[name] = compile(rhs, env)(scope);
         progressed = true;
       }
@@ -180,7 +190,7 @@ export function buildModel(
   const missingIn = (nodes: Node[], extra: string[] = []) => {
     const vars = new Set<string>();
     nodes.forEach((n) => freeVariables(n, vars));
-    const known = new Set([...GRAPH_VARS, ...Object.keys(scope), ...Object.keys(points), ...Object.keys(dists), ...Object.keys(tests), ...Object.keys(matrices), ...Object.keys(userLists), 'ans', ...extra]);
+    const known = new Set([...GRAPH_VARS, ...Object.keys(scope), ...Object.keys(complexScope), ...Object.keys(points), ...Object.keys(dists), ...Object.keys(tests), ...Object.keys(matrices), ...Object.keys(userLists), 'ans', ...(complexMode ? ['i'] : []), ...extra]);
     // variables used inside called user functions are bound by their params
     // in order of first appearance, like the slider suggestions students see
     return [...vars].filter((v) => !known.has(v) && !(v in functions) && !(v in lists));
@@ -274,11 +284,14 @@ export function buildModel(
     // Variable definition
     if (op === '=' && rhs && isVar(lhs) && !GRAPH_VARS.has(lhs.name) && varDefs.get(lhs.name) === rhs) {
       const missing = missingIn([rhs]);
+      const cz = complexScope[lhs.name];
       return {
         ...base,
         kind: 'vardef',
         varName: lhs.name,
-        value: scope[lhs.name],
+        value: cz ? undefined : scope[lhs.name],
+        complex: cz,
+        points: cz ? [cz] : undefined,
         isSlider: rhs.type === 'num' || (rhs.type === 'neg' && rhs.arg.type === 'num'),
         missing,
       };
@@ -333,6 +346,18 @@ export function buildModel(
       if (vars.has('x') || vars.has('y')) {
         if (vars.has('y')) return { ...base, kind: 'error', error: 'Add “= …” or “< …” to graph an expression in x and y' };
         return { ...base, kind: 'explicit-y', fx: withX(compile(lhs, env)) };
+      }
+      if (complexMode) {
+        const z = compileComplex(lhs, env)(scope, complexScope);
+        if (Math.abs(z[1]) >= 1e-12) {
+          return {
+            ...base,
+            kind: 'value',
+            complex: z,
+            points: Number.isFinite(z[0]) && Number.isFinite(z[1]) ? [z] : undefined,
+          };
+        }
+        return { ...base, kind: 'value', value: z[0] };
       }
       return { ...base, kind: 'value', value: compile(lhs, env)(scope) };
     }

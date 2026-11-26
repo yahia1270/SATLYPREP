@@ -49,6 +49,8 @@ interface Props {
   registerHandle: (h: MathRowHandle | null) => void;
   /** Smaller type for the scientific calculator's single line. */
   large?: boolean;
+  /** Slightly tighter height for slider rows. */
+  compact?: boolean;
 }
 
 /**
@@ -69,8 +71,18 @@ export function MathRow({
   onArrowVertical,
   registerHandle,
   large,
+  compact,
 }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startScroll: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
   const [caret, setCaret] = useState(value.length);
   const [blink, setBlink] = useState(true);
 
@@ -157,6 +169,26 @@ export function MathRow({
     return () => clearInterval(t);
   }, [focused, value, caret]);
 
+  // Keep the KaTeX caret visible inside the overflow container when moving with the keyboard or typing
+  useLayoutEffect(() => {
+    const container = scrollRef.current;
+    if (!container || !focused) return;
+    if (container.scrollWidth <= container.clientWidth) {
+      if (container.scrollLeft !== 0) container.scrollLeft = 0;
+      return;
+    }
+    const caretEl = container.querySelector('.rule') as HTMLElement | null;
+    if (!caretEl) return;
+    const cRect = container.getBoundingClientRect();
+    const kRect = caretEl.getBoundingClientRect();
+    const pad = 10;
+    if (kRect.right > cRect.right - pad) {
+      container.scrollLeft += kRect.right - (cRect.right - pad);
+    } else if (kRect.left < cRect.left + pad) {
+      container.scrollLeft -= cRect.left + pad - kRect.left;
+    }
+  }, [value, caret, focused]);
+
   const html = useMemo(() => {
     if (!value) return '';
     const tex = focused
@@ -167,10 +199,69 @@ export function MathRow({
 
   const fallbackText = value && !html ? value : '';
 
+  const heightCls = large
+    ? 'min-h-[44px] leading-[44px] text-[22px]'
+    : compact
+    ? 'min-h-[34px] leading-[34px] text-[19px]'
+    : 'min-h-[40px] leading-[40px] text-[19px]';
+
   return (
     <div
-      className={`relative w-full ${large ? 'min-h-[44px] text-[22px]' : 'min-h-[40px] text-[19px]'} leading-[40px] cursor-text`}
+      className={`relative w-full ${heightCls} cursor-text touch-pan-y select-none`}
       style={{ fontFamily: '"Times New Roman", Times, serif' }}
+      onWheel={(e) => {
+        const container = scrollRef.current;
+        if (!container || container.scrollWidth <= container.clientWidth) return;
+        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0;
+        if (delta !== 0) {
+          container.scrollLeft += delta;
+          e.preventDefault();
+        }
+      }}
+      onPointerDown={(e) => {
+        const container = scrollRef.current;
+        if (!container || container.scrollWidth <= container.clientWidth) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        dragRef.current = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          startScroll: container.scrollLeft,
+          moved: false,
+        };
+      }}
+      onPointerMove={(e) => {
+        const drag = dragRef.current;
+        const container = scrollRef.current;
+        if (!drag || drag.pointerId !== e.pointerId || !container) return;
+        const dx = e.clientX - drag.startX;
+        const dy = e.clientY - drag.startY;
+        if (!drag.moved && Math.abs(dx) > 4 && Math.abs(dx) >= Math.abs(dy)) {
+          drag.moved = true;
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore synthetic events
+          }
+        }
+        if (drag.moved) {
+          container.scrollLeft = drag.startScroll - dx;
+        }
+      }}
+      onPointerUp={(e) => {
+        const drag = dragRef.current;
+        if (!drag || drag.pointerId !== e.pointerId) return;
+        if (drag.moved) {
+          suppressClickRef.current = true;
+          setTimeout(() => {
+            suppressClickRef.current = false;
+          }, 50);
+        }
+        dragRef.current = null;
+      }}
+      onPointerCancel={() => {
+        dragRef.current = null;
+      }}
       onMouseDown={(e) => {
         // Clicking the typeset math focuses the row and puts the cursor at the end.
         if (e.target !== inputRef.current) {
@@ -180,7 +271,8 @@ export function MathRow({
       }}
     >
       <div
-        className={`calc-math ${blink ? '' : 'calc-math-nocaret'} overflow-x-auto overflow-y-hidden whitespace-nowrap`}
+        ref={scrollRef}
+        className={`calc-math ${blink ? '' : 'calc-math-nocaret'} no-scrollbar overflow-x-auto overflow-y-hidden whitespace-nowrap`}
         aria-hidden="true"
       >
         {html ? (
@@ -200,13 +292,23 @@ export function MathRow({
         autoCapitalize="off"
         autoCorrect="off"
         inputMode="text"
-        onFocus={() => {
+        onFocus={(e) => {
+          if (suppressClickRef.current) {
+            e.currentTarget.blur();
+            return;
+          }
           onFocus();
           syncCaret();
         }}
         onBlur={onBlur}
         onSelect={syncCaret}
-        onClick={syncCaret}
+        onClick={(e) => {
+          if (suppressClickRef.current) {
+            e.preventDefault();
+            return;
+          }
+          syncCaret();
+        }}
         onKeyUp={syncCaret}
         onChange={(e) => {
           onChange(e.target.value);

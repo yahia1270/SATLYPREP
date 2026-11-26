@@ -59,9 +59,91 @@ export function TableGlyph({ color = '#6b7280' }: { color?: string }) {
 export function WarningIcon({ size = 24 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" role="img" aria-label="This expression has a problem">
-      <path d="M12 2.5 L22.5 20.5 H1.5 Z" fill="#d9472b" stroke="#d9472b" strokeWidth="1.5" strokeLinejoin="round" />
-      <rect x="11" y="8.5" width="2" height="6" rx="1" fill="#fff" />
-      <circle cx="12" cy="17.2" r="1.2" fill="#fff" />
+      <path d="M12 3.2 L22 20.2 H2 Z" fill="#df5b26" stroke="#df5b26" strokeWidth="1.8" strokeLinejoin="round" />
+      <rect x="11" y="9" width="2" height="5.8" rx="0.9" fill="#fff" />
+      <circle cx="12" cy="17.2" r="1.15" fill="#fff" />
+    </svg>
+  );
+}
+
+/** Circular play / pause button in the gutter of a slider row. */
+export function SliderPlayIcon({
+  playing = false,
+  color = '#7e7e7e',
+  size = 28,
+}: {
+  playing?: boolean;
+  color?: string;
+  size?: number;
+}) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden="true">
+      <circle cx="14" cy="14" r="11.5" fill="none" stroke={color} strokeWidth="1.75" />
+      {playing ? (
+        <>
+          <rect x="10.3" y="9.3" width="2.4" height="9.4" rx="0.6" fill={color} />
+          <rect x="15.3" y="9.3" width="2.4" height="9.4" rx="0.6" fill={color} />
+        </>
+      ) : (
+        <path d="M11.3 8.8 L20.2 14 L11.3 19.2 Z" fill={color} stroke={color} strokeWidth="0.8" strokeLinejoin="round" />
+      )}
+    </svg>
+  );
+}
+
+export type SliderAnimMode = 'bounce' | 'repeat' | 'once' | 'infinite';
+
+/** Animation mode icon in the slider gutter and Animation Mode segmented control. */
+export function SliderLoopIcon({
+  mode = 'bounce',
+  color = '#7e7e7e',
+  size = 18,
+}: {
+  mode?: SliderAnimMode;
+  color?: string;
+  size?: number;
+}) {
+  if (mode === 'repeat') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 20 16" aria-hidden="true">
+        <path d="M2.5 4.8 H13.5" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
+        <path d="M12.5 2.1 L17 4.8 L12.5 7.5 Z" fill={color} />
+        <path d="M2.5 11.2 H13.5" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
+        <path d="M12.5 8.5 L17 11.2 L12.5 13.9 Z" fill={color} />
+      </svg>
+    );
+  }
+  if (mode === 'once') {
+    const badgeText = color.toLowerCase() === '#fff' || color.toLowerCase() === '#ffffff' ? '#3370d4' : '#ffffff';
+    return (
+      <svg width={size} height={size} viewBox="0 0 20 16" aria-hidden="true">
+        <path
+          d="M3 5.5 H6.2 C7.4 5.5 8.2 6.3 8.2 7.5 V9.5 C8.2 10.7 9 11.5 10.2 11.5 H14"
+          fill="none"
+          stroke={color}
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+        <path d="M13 8.7 L17.4 11.5 L13 14.3 Z" fill={color} />
+        <circle cx="8" cy="11.3" r="3.9" fill={color} />
+        <path d="M7.3 9.7 L8.3 9.2 V13.1" fill="none" stroke={badgeText} strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (mode === 'infinite') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 20 16" aria-hidden="true">
+        <path d="M2 8 H12" stroke={color} strokeWidth="1.8" strokeDasharray="2.2 2" strokeLinecap="butt" />
+        <path d="M12.5 4.8 L17.5 8 L12.5 11.2 Z" fill={color} />
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 20 16" aria-hidden="true">
+      <path d="M2.5 4.8 H13.5" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M12.5 2.1 L17 4.8 L12.5 7.5 Z" fill={color} />
+      <path d="M17.5 11.2 H6.5" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M7.5 8.5 L3 11.2 L7.5 13.9 Z" fill={color} />
     </svg>
   );
 }

@@ -20,6 +20,7 @@ export type Node = (
   | { type: 'range'; first: Node; second?: Node; end: Node }
   | { type: 'index'; obj: Node; idx: Node }
   | { type: 'fact'; arg: Node }
+  | { type: 'pct'; arg: Node }
   | { type: 'tuple'; items: Node[] }
   | { type: 'list'; items: Node[] }
 ) & { paren?: boolean };
@@ -221,7 +222,7 @@ export function tokenize(src: string): Tok[] {
       i = j;
       continue;
     }
-    if ("+-*/^()[],|!=<>~{}'".includes(c)) {
+    if ("+-*/^()[],|!=<>~{}'%".includes(c)) {
       toks.push({ t: 'op', v: c });
       i++;
       continue;
@@ -400,6 +401,9 @@ class Parser {
       } else if (this.isOp('!')) {
         this.pos++;
         node = { type: 'fact', arg: node };
+      } else if (this.isOp('%')) {
+        this.pos++;
+        node = { type: 'pct', arg: node };
       } else if (this.isOp('.') && this.toks[this.pos + 1]?.t === 'id') {
         this.pos++;
         const name = (this.toks[this.pos++] as { v: string }).v;
@@ -497,9 +501,13 @@ class Parser {
           this.pos++;
           return { type: 'call', name, args: this.parseArgs(')') };
         }
-        if (isBuiltin) {
+        if (isBuiltin && (BUILTIN_FUNCTIONS[name] === 1 || name === 'log')) {
           // sin x, sqrt 2, ln x^2 → function of the next power term
           return { type: 'call', name, args: [this.parsePower()] };
+        }
+        if (isBuiltin) {
+          if (this.lenient) return { type: 'var', name };
+          throw new ParseError(`Function “${name}” requires parentheses`);
         }
       }
       return { type: 'var', name };
@@ -572,6 +580,7 @@ export function freeVariables(node: Node, out = new Set<string>()): Set<string> 
       break;
     case 'neg':
     case 'fact':
+    case 'pct':
       freeVariables(node.arg, out);
       break;
     case 'bin':
@@ -622,6 +631,7 @@ export function calledFunctions(node: Node, out = new Set<string>()): Set<string
       break;
     case 'neg':
     case 'fact':
+    case 'pct':
       calledFunctions(node.arg, out);
       break;
     case 'bin':
@@ -666,6 +676,7 @@ export function substitute(node: Node, map: Map<string, Node>): Node {
     case 'var': out = map.get(node.name) ?? node; break;
     case 'neg': out = { ...node, arg: sub(node.arg) }; break;
     case 'fact': out = { ...node, arg: sub(node.arg) }; break;
+    case 'pct': out = { ...node, arg: sub(node.arg) }; break;
     case 'bin': out = { ...node, left: sub(node.left), right: sub(node.right) }; break;
     case 'call': out = { ...node, args: node.args.map(sub) }; break;
     case 'tuple': case 'list': out = { ...node, items: node.items.map(sub) }; break;

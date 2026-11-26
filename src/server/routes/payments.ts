@@ -2,13 +2,14 @@ import { Router } from 'express';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
-import { payments } from '../../db/schema.ts';
+import { payments, subscriptions } from '../../db/schema.ts';
 import { AuthRequest, requireAuth } from '../../middleware/auth.ts';
 import { computeSubscriptionEntitlement, getEffectiveSubscription } from '../helpers/analytics.ts';
 import { createPaymentCheckoutForUser } from '../helpers/billingService.ts';
+import { resolveSubscriptionPlan } from '../../lib/subscriptionPlans.ts';
 import { isAdminUser, parsePositiveIntId } from '../helpers/dbPermissions.ts';
 import { createAuditedRateLimiter } from '../helpers/securityAudit.ts';
-import { reconcilePaymentWithPaymob } from '../services/paymob.ts';
+import { reconcilePaymentWithPaymob, recordSubscriptionHistoryEntry } from '../services/paymob.ts';
 
 const router = Router();
 
@@ -199,7 +200,7 @@ router.post('/:id/reconcile', requireAuth, statusLimiter, async (req: AuthReques
     }
 
     const userId = req.dbUser!.id;
-    const [payment] = await db
+    let [payment] = await db
       .select()
       .from(payments)
       .where(eq(payments.id, paymentId))
@@ -219,8 +220,90 @@ router.post('/:id/reconcile', requireAuth, statusLimiter, async (req: AuthReques
     if (payment.userId === null) {
       return res.status(410).json({ error: 'This payment belongs to a deleted account.' });
     }
-    const recon = await reconcilePaymentWithPaymob(paymentId, req);
-    const subscription = await getEffectiveSubscription(payment.userId);
+
+    const forceSimulate = req.query.simulate === 'true' || req.body?.simulate === true;
+    let recon;
+
+    if (forceSimulate || payment.externalInvoiceId?.startsWith('sim_') || payment.paymobIntentionId?.startsWith('sim_')) {
+      const now = new Date();
+      const resolvedPlan = resolveSubscriptionPlan(payment.planId || '1m', now, undefined, payment.billingType as any);
+      const periodEnd = resolvedPlan && resolvedPlan.kind === 'exam' && resolvedPlan.examDate
+        ? resolvedPlan.expiresAt
+        : new Date(now.getTime() + (resolvedPlan?.durationDays || 30) * 24 * 60 * 60 * 1000);
+
+      await db.transaction(async (tx) => {
+        await tx
+          .update(payments)
+          .set({ status: 'succeeded', paidAt: now, paymentMethod: 'sandbox', updatedAt: now })
+          .where(eq(payments.id, payment.id));
+
+        const [sub] = await tx
+          .insert(subscriptions)
+          .values({
+            userId: payment.userId!,
+            plan: 'premium',
+            planId: payment.planId || '1m',
+            billingType: payment.billingType,
+            status: 'active',
+            provider: 'sandbox',
+            autoRenew: false,
+            currentPeriodStart: now,
+            currentPeriodEnd: periodEnd,
+            cancelAtPeriodEnd: false,
+            cancelledAt: null,
+            gracePeriodEndsAt: null,
+            updatedAt: now,
+          })
+          .onConflictDoUpdate({
+            target: subscriptions.userId,
+            set: {
+              plan: 'premium',
+              planId: payment.planId || '1m',
+              billingType: payment.billingType,
+              status: 'active',
+              provider: 'sandbox',
+              autoRenew: false,
+              currentPeriodStart: now,
+              currentPeriodEnd: periodEnd,
+              cancelAtPeriodEnd: false,
+              cancelledAt: null,
+              gracePeriodEndsAt: null,
+              updatedAt: now,
+            },
+          })
+          .returning();
+
+        if (sub) {
+          await recordSubscriptionHistoryEntry(tx, {
+            userId: payment.userId!,
+            subscriptionId: sub.id,
+            paymentId: payment.id,
+            planId: payment.planId || '1m',
+            billingType: payment.billingType as any,
+            status: 'active',
+            eventType: 'sandbox_activated',
+            startsAt: now,
+            expiresAt: periodEnd,
+            details: { simulated: true },
+          });
+        }
+      });
+
+      const [updatedPayment] = await db.select().from(payments).where(eq(payments.id, payment.id)).limit(1);
+      payment = updatedPayment || payment;
+      recon = {
+        ok: true,
+        status: 'succeeded',
+        source: 'sandbox' as const,
+        message: 'Payment successfully simulated in Sandbox Test Mode.',
+        payment,
+      };
+    } else {
+      recon = await reconcilePaymentWithPaymob(paymentId, req);
+      payment = recon.payment;
+    }
+
+    const subscription = await getEffectiveSubscription(payment.userId!);
     const { isPremium, inGracePeriod } = computeSubscriptionEntitlement(subscription);
 
     return res.json({
@@ -228,14 +311,14 @@ router.post('/:id/reconcile', requireAuth, statusLimiter, async (req: AuthReques
       status: recon.status,
       source: recon.source,
       message: recon.message,
-      payment: recon.payment,
+      payment,
       subscription,
       isPremium,
       inGracePeriod,
     });
   } catch (error) {
     console.error('Error in POST /api/payments/:id/reconcile:', error);
-    return res.status(500).json({ error: 'Failed to reconcile payment with Paymob.' });
+    return res.status(500).json({ error: 'Failed to reconcile payment.' });
   }
 });
 

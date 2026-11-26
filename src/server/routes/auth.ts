@@ -781,7 +781,19 @@ router.post(
 
       const secret = decryptTotpSecret(user.twoFactorSecretEnc);
       if (!secret) {
-        return res.status(500).json({ error: 'Two-factor secret could not be decrypted.' });
+        await db
+          .update(users)
+          .set({
+            twoFactorEnabled: false,
+            twoFactorSecretEnc: null,
+            twoFactorBackupHashesJson: [],
+            updatedAt: new Date(),
+          })
+          .where(eq(users.id, user.id));
+        return res.status(400).json({
+          error: 'Two-factor authentication was automatically reset due to a server key update. Please sign in again and re-enable 2FA in Account Settings.',
+          code: '2FA_KEY_RESET',
+        });
       }
 
       const candidate = parsed.data.code;

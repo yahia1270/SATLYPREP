@@ -2,7 +2,6 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ExternalLink, X } from 'lucide-react';
 import { SatCalculator } from './calculator/SatCalculator.tsx';
-import { FourFunction } from './calculator/FourFunction.tsx';
 import type { CalculatorMode } from './calculator/types.ts';
 
 interface GraphingCalculatorPanelProps {
@@ -15,13 +14,12 @@ const MODE_KEY = 'satly-calculator-mode';
 const MODE_LABELS: Record<CalculatorMode, string> = {
   graphing: 'Graphing',
   scientific: 'Scientific',
-  'four-function': 'Four-function',
 };
 
 function loadMode(): CalculatorMode {
   try {
     const m = window.sessionStorage.getItem(MODE_KEY);
-    if (m === 'graphing' || m === 'scientific' || m === 'four-function') return m;
+    if (m === 'graphing' || m === 'scientific') return m;
   } catch {
     // ignore
   }
@@ -165,7 +163,7 @@ export function GraphingCalculatorPanel({ isOpen, onClose, className = '' }: Gra
     },
   };
 
-  const body = mode === 'four-function' ? <FourFunction /> : <SatCalculator key={mode} variant={mode === 'scientific' ? 'scientific' : 'graphing'} stacked={popped} />;
+  const body = <SatCalculator key={mode} variant={mode} stacked={popped} />;
   const headerProps = { mode, onMode: setMode, onTogglePop: () => setPopped((p) => !p), onClose };
 
   return (

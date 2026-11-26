@@ -185,6 +185,10 @@ export function compile(node: Node, env: EvalEnv, active: ReadonlySet<string> = 
       const a = compile(node.arg, env, active);
       return (s) => factorial(a(s));
     }
+    case 'pct': {
+      const a = compile(node.arg, env, active);
+      return (s) => a(s) / 100;
+    }
     case 'bin': {
       const l = compile(node.left, env, active);
       const r = compile(node.right, env, active);
@@ -417,6 +421,135 @@ export function formatNumber(v: number, maxDigits = 10): string {
     return `${String(Number(m))} × 10^${Number(e)}`;
   }
   return String(Number(v.toPrecision(maxDigits)));
+}
+
+export type Complex = [number, number];
+export type ComplexFn = (scope: Scope, complexVars?: Record<string, Complex>) => Complex;
+
+const cAdd = (a: Complex, b: Complex): Complex => [a[0] + b[0], a[1] + b[1]];
+const cSub = (a: Complex, b: Complex): Complex => [a[0] - b[0], a[1] - b[1]];
+const cMul = (a: Complex, b: Complex): Complex => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+const cDiv = (a: Complex, b: Complex): Complex => {
+  const d = b[0] * b[0] + b[1] * b[1];
+  return d === 0 ? [NaN, NaN] : [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d];
+};
+const cExp = (a: Complex): Complex => {
+  const r = Math.exp(a[0]);
+  return [r * Math.cos(a[1]), r * Math.sin(a[1])];
+};
+const cLn = (a: Complex): Complex => [Math.log(Math.hypot(a[0], a[1])), Math.atan2(a[1], a[0])];
+const cPow = (a: Complex, b: Complex): Complex => {
+  if (a[0] === 0 && a[1] === 0) {
+    if (b[1] !== 0 || b[0] < 0) return [NaN, NaN];
+    return b[0] === 0 ? [1, 0] : [0, 0];
+  }
+  if (Math.abs(a[1]) < 1e-13 && Math.abs(b[1]) < 1e-13 && a[0] >= 0) {
+    return [Math.pow(a[0], b[0]), 0];
+  }
+  return cExp(cMul(b, cLn(a)));
+};
+const cSqrt = (a: Complex): Complex => {
+  const r = Math.hypot(a[0], a[1]);
+  if (r === 0) return [0, 0];
+  const re = Math.sqrt((r + a[0]) / 2);
+  const im = (a[1] < 0 ? -1 : 1) * Math.sqrt(Math.max(0, (r - a[0]) / 2));
+  return [re, im];
+};
+const cSin = (a: Complex): Complex => [Math.sin(a[0]) * Math.cosh(a[1]), Math.cos(a[0]) * Math.sinh(a[1])];
+const cCos = (a: Complex): Complex => [Math.cos(a[0]) * Math.cosh(a[1]), -Math.sin(a[0]) * Math.sinh(a[1])];
+
+export function formatComplex(re: number, im: number, maxDigits = 10): string {
+  if (!Number.isFinite(re) || !Number.isFinite(im)) return 'undefined';
+  const r = Math.abs(re) < 1e-12 ? 0 : re;
+  const m = Math.abs(im) < 1e-12 ? 0 : im;
+  if (m === 0) return formatNumber(r, maxDigits);
+  const imAbs = Math.abs(m);
+  const imPart = Math.abs(imAbs - 1) < 1e-12 ? 'i' : `${formatNumber(imAbs, maxDigits)}i`;
+  if (r === 0) return m < 0 ? `-${imPart}` : imPart;
+  return `${formatNumber(r, maxDigits)} ${m < 0 ? '−' : '+'} ${imPart}`;
+}
+
+export function compileComplex(node: Node, env: EvalEnv, active: ReadonlySet<string> = new Set()): ComplexFn {
+  const toRad = env.angleMode === 'deg' ? Math.PI / 180 : 1;
+  switch (node.type) {
+    case 'num': {
+      const v = node.value;
+      return () => [v, 0];
+    }
+    case 'var': {
+      const name = node.name;
+      if (name === 'i') {
+        return (s, cv) => (cv && 'i' in cv ? cv.i : 'i' in s ? [s.i, 0] : [0, 1]);
+      }
+      if (name in CONSTANTS) {
+        const v = CONSTANTS[name];
+        return (s, cv) => (cv && name in cv ? cv[name] : name in s ? [s[name], 0] : [v, 0]);
+      }
+      return (s, cv) => (cv && name in cv ? cv[name] : name in s ? [s[name], 0] : [NaN, NaN]);
+    }
+    case 'neg': {
+      const a = compileComplex(node.arg, env, active);
+      return (s, cv) => { const v = a(s, cv); return [-v[0], -v[1]]; };
+    }
+    case 'pct': {
+      const a = compileComplex(node.arg, env, active);
+      return (s, cv) => { const v = a(s, cv); return [v[0] / 100, v[1] / 100]; };
+    }
+    case 'fact': {
+      const a = compileComplex(node.arg, env, active);
+      return (s, cv) => {
+        const v = a(s, cv);
+        return Math.abs(v[1]) < 1e-12 ? [factorial(v[0]), 0] : [NaN, NaN];
+      };
+    }
+    case 'bin': {
+      const l = compileComplex(node.left, env, active);
+      const r = compileComplex(node.right, env, active);
+      switch (node.op) {
+        case '+': return (s, cv) => cAdd(l(s, cv), r(s, cv));
+        case '-': return (s, cv) => cSub(l(s, cv), r(s, cv));
+        case '*': return (s, cv) => cMul(l(s, cv), r(s, cv));
+        case '/': return (s, cv) => cDiv(l(s, cv), r(s, cv));
+        case '^': return (s, cv) => cPow(l(s, cv), r(s, cv));
+      }
+      break;
+    }
+    case 'call': {
+      const user = env.functions[node.name];
+      if (user && !active.has(node.name) && active.size <= MAX_CALL_DEPTH) {
+        const argFns = node.args.map((a) => compileComplex(a, env, active));
+        const body = compileComplex(user.body, env, new Set([...active, node.name]));
+        const params = user.params;
+        return (s, cv) => {
+          const nextCv: Record<string, Complex> = { ...(cv ?? {}) };
+          for (let k = 0; k < params.length; k++) nextCv[params[k]] = argFns[k] ? argFns[k](s, cv) : [NaN, NaN];
+          return body(s, nextCv);
+        };
+      }
+      const a0 = node.args[0] ? compileComplex(node.args[0], env, active) : () => [NaN, NaN] as Complex;
+      const a1 = node.args[1] ? compileComplex(node.args[1], env, active) : () => [NaN, NaN] as Complex;
+      switch (node.name) {
+        case 'sqrt': return (s, cv) => cSqrt(a0(s, cv));
+        case 'cbrt': return (s, cv) => cPow(a0(s, cv), [1 / 3, 0]);
+        case 'nthroot': return (s, cv) => cPow(a0(s, cv), cDiv([1, 0], a1(s, cv)));
+        case 'abs': return (s, cv) => { const v = a0(s, cv); return [Math.hypot(v[0], v[1]), 0]; };
+        case 'exp': return (s, cv) => cExp(a0(s, cv));
+        case 'ln': return (s, cv) => cLn(a0(s, cv));
+        case 'log':
+          return (s, cv) =>
+            node.args.length > 1
+              ? cDiv(cLn(a0(s, cv)), cLn(a1(s, cv)))
+              : cDiv(cLn(a0(s, cv)), [Math.LN10, 0]);
+        case 'sin': return (s, cv) => { const v = a0(s, cv); return cSin([v[0] * toRad, v[1] * toRad]); };
+        case 'cos': return (s, cv) => { const v = a0(s, cv); return cCos([v[0] * toRad, v[1] * toRad]); };
+        case 'tan': return (s, cv) => { const v = a0(s, cv); const z: Complex = [v[0] * toRad, v[1] * toRad]; return cDiv(cSin(z), cCos(z)); };
+      }
+      const realFn = compile(node, env, active);
+      return (s) => [realFn(s), 0];
+    }
+  }
+  const realFn = compile(node, env, active);
+  return (s) => [realFn(s), 0];
 }
 
 /** Simple fraction for a decimal when one exists with a small denominator (0.6666… → "2/3"). */
