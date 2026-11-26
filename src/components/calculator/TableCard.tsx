@@ -140,7 +140,7 @@ export function TableCard({
   const stat = (label: string, value: number) => `${label}=${Number(value.toPrecision(4))}`;
 
   const headerCell = 'border-b border-[#9a9a9a] px-2 py-1.5 text-center font-normal text-[19px]';
-  const serif = { fontFamily: '"Times New Roman", Times, serif' } as const;
+  const serif = { fontFamily: '"STIX Two Text", "Times New Roman", Times, serif' } as const;
 
   return (
     <div className="space-y-3" onFocusCapture={onFocusCell}>

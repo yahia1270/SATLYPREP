@@ -63,8 +63,23 @@ summary:focus-visible,
   outline-offset: 2px;
 }
 
+/* Calculator: Desmos-style Times-like math face (STIX Two, SIL OFL) */
+@font-face { font-family: 'STIX Two Text'; font-style: normal; font-weight: 400; font-display: swap;
+  src: url('/fonts/stix-two-text-latin-400-normal.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'STIX Two Text'; font-style: italic; font-weight: 400; font-display: swap;
+  src: url('/fonts/stix-two-text-latin-400-italic.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'STIX Two Text'; font-style: normal; font-weight: 400; font-display: swap;
+  src: url('/fonts/stix-two-text-greek-400-normal.woff2') format('woff2'); unicode-range: U+0370-03FF; }
+@font-face { font-family: 'STIX Two Text'; font-style: italic; font-weight: 400; font-display: swap;
+  src: url('/fonts/stix-two-text-greek-400-italic.woff2') format('woff2'); unicode-range: U+0370-03FF; }
+
 /* Calculator: typeset expressions */
-.calc-math .katex { font-size: 1em; }
+.calc-math .katex,
+.calc-math .katex .mathrm,
+.calc-math .katex .mathbf { font-family: 'STIX Two Text', 'Times New Roman', Times, 'Liberation Serif', serif; }
+.calc-math .katex .mathnormal,
+.calc-math .katex .mathit { font-family: 'STIX Two Text', 'Times New Roman', Times, 'Liberation Serif', serif; font-style: italic; }
+.calc-math .katex { font-size: 1.05em; }
 .calc-math .katex .rule { border-color: #2f6fb5; }
 /* blink: hide the text cursor (our only \rule) on alternate beats */
 .calc-math-nocaret .katex .rule { visibility: hidden; }

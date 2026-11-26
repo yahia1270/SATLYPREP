@@ -211,7 +211,7 @@ export function MathRow({
   return (
     <div
       className={`relative w-full ${heightCls} cursor-text touch-pan-y select-none`}
-      style={{ fontFamily: '"Times New Roman", Times, serif' }}
+      style={{ fontFamily: '"STIX Two Text", "Times New Roman", Times, serif' }}
       onWheel={(e) => {
         const container = scrollRef.current;
         if (!container || container.scrollWidth <= container.clientWidth) return;

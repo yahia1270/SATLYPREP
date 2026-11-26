@@ -390,7 +390,7 @@ export function GraphCanvas({
     // custom axis labels
     if (showXAxis && xLabel.trim()) {
       ctx.save();
-      ctx.font = 'italic 16px "Times New Roman", Times, serif';
+      ctx.font = 'italic 16px "STIX Two Text", "Times New Roman", Times, serif';
       ctx.textAlign = 'right';
       const xlY = yLog ? h - 20 : ay >= 0 && ay <= h ? Math.min(h - 6, ay + 16) : h - 8;
       haloText(xLabel.trim(), w - 10, xlY);
@@ -398,7 +398,7 @@ export function GraphCanvas({
     }
     if (showYAxis && yLabel.trim()) {
       ctx.save();
-      ctx.font = 'italic 16px "Times New Roman", Times, serif';
+      ctx.font = 'italic 16px "STIX Two Text", "Times New Roman", Times, serif';
       ctx.textAlign = 'left';
       const ylX = xLog ? 10 : ax >= 0 && ax <= w ? Math.min(w - 24, Math.max(8, ax + 8)) : 10;
       haloText(yLabel.trim(), ylX, 18);
