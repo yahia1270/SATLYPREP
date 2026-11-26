@@ -35,7 +35,7 @@ import { useHistory } from './useHistory.ts';
 const HOME_VIEW: View = { xmin: -10, xmax: 10, ymin: -7, ymax: 7 };
 const FUNC_DEF_RE = /^\s*([A-Za-wz])\s*\(\s*[A-Za-z](?:\s*,\s*[A-Za-z])*\s*\)\s*=/;
 const BLUE = '#3370d4';
-const MATH_FONT = '"Times New Roman", Times, "Liberation Serif", serif';
+const MATH_FONT = '"STIX Two Text", "Times New Roman", Times, "Liberation Serif", serif';
 const SLIDER_SPEEDS = [0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 4, 8] as const;
 
 function formatBoundDisplay(v: number): string {
@@ -919,7 +919,7 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
     if (item.kind === 'value' && item.matrix) {
       const m = item.matrix;
       return resultBox(
-        <span className="inline-block align-middle" style={{ fontFamily: '"Times New Roman", Times, serif' }}>
+        <span className="inline-block align-middle" style={{ fontFamily: '"STIX Two Text", "Times New Roman", Times, serif' }}>
           <table className="border-collapse border-x-2 border-[#555] px-1 text-[16px]">
             <tbody>
               {m.map((r, i) => (

@@ -25,7 +25,7 @@ interface Props {
   wrenchPopover?: React.ReactNode;
 }
 
-const MATH = '"Times New Roman", Times, "Liberation Serif", serif';
+const MATH = '"STIX Two Text", "Times New Roman", Times, "Liberation Serif", serif';
 const UI_FONT = 'Arial, "Liberation Sans", Helvetica, sans-serif';
 
 type KeyDef = [insert: string, label: React.ReactNode, cls?: string];
