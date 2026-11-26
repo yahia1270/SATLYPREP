@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { buildModel, type ModelItem } from '../../lib/calc/model.ts';
-import { compile, formatComplex, formatNumber, groupDigits, toFraction } from '../../lib/calc/evaluate.ts';
+import { compile, formatComplex, formatNumber, toFraction } from '../../lib/calc/evaluate.ts';
 import { parseExpression } from '../../lib/calc/parser.ts';
 import {
   intersections,
@@ -606,9 +606,6 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
   itemByIdRef.current = itemById;
 
   const hasPlayingSliders = Object.keys(playingSliders).length > 0;
-  // `history` is a new object every render; only its stable `set` may be an effect dependency,
-  // otherwise the animation loop restarts every frame and the slider crawls.
-  const historySet = history.set;
   useEffect(() => {
     if (!hasPlayingSliders) return;
     let raf = 0;
@@ -687,7 +684,7 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
         setPlayingSliders(dirs);
       }
       if (updates.size > 0) {
-        historySet(
+        history.set(
           (prev) =>
             prev.map((r) => {
               const nextText = updates.get(r.id);
@@ -703,7 +700,7 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [hasPlayingSliders, historySet]);
+  }, [hasPlayingSliders, history]);
 
   const toggleSliderPlay = (id: string) => {
     const mode = sliderModes[id] ?? 'bounce';
@@ -1038,9 +1035,6 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
   const activeAnimSpeed = animMenu ? sliderSpeeds[animMenu.rowId] ?? 1 : 1;
   const speedIdx = SLIDER_SPEEDS.indexOf(activeAnimSpeed as (typeof SLIDER_SPEEDS)[number]);
 
-  /** Scientific answers read like Desmos: thin-space digit groups (5 588) and a true minus sign. */
-  const sciNumber = (v: number) => groupDigits(formatNumber(v, 12)).replace(/^-/, '−');
-
   const formatScientificAnswer = (item?: ModelItem): string | null => {
     if (!item || item.kind === 'empty' || item.kind === 'error') return null;
     if (item.kind === 'value' && item.complex) return formatComplex(item.complex[0], item.complex[1], 12);
@@ -1051,10 +1045,10 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
           item.op === '=' ? Math.abs(v) < 1e-9 : item.op === '<' ? v < 0 : item.op === '>' ? v > 0 : item.op === '<=' ? v <= 1e-9 : v >= -1e-9;
         return truth ? 'true' : 'false';
       }
-      return Number.isNaN(item.value) ? null : sciNumber(item.value);
+      return Number.isNaN(item.value) ? null : formatNumber(item.value, 12);
     }
     if (item.kind === 'vardef' && item.complex) return formatComplex(item.complex[0], item.complex[1], 12);
-    if (item.kind === 'vardef' && item.value !== undefined) return sciNumber(item.value);
+    if (item.kind === 'vardef' && item.value !== undefined) return formatNumber(item.value, 12);
     if (item.kind === 'value' && item.list) return `[${item.list.slice(0, 10).map((v) => formatNumber(v, 8)).join(', ')}]`;
     return null;
   };
@@ -1107,7 +1101,6 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
                     focused={focusedId === row.id}
                     ariaLabel={`Expression ${idx + 1}`}
                     large
-                    groupDigits
                     registerHandle={(h) => {
                       if (h) handles.current.set(row.id, h);
                       else handles.current.delete(row.id);

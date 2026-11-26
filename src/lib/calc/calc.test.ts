@@ -1,7 +1,7 @@
 // Run with: npx tsx src/lib/calc/calc.test.ts
 import { buildModel } from './model.ts';
 import { solveEquation, keyPoints, intersections, regress } from './analysis.ts';
-import { formatNumber, toFraction, groupDigits } from './evaluate.ts';
+import { formatNumber, toFraction } from './evaluate.ts';
 let fails = 0;
 const ok = (c: boolean, m: string) => { if (!c) { fails++; console.log('FAIL', m); } };
 const near = (a: number, b: number, t = 1e-6) => Math.abs(a - b) < t;
@@ -18,8 +18,6 @@ ok(v('√9').value === 3, '√9');
 ok(near(v('sin(30)', 'deg').value!, 0.5), 'sin deg');
 ok(near(v('sin(pi/6)').value!, 0.5), 'sin rad');
 ok(near(v('2pi').value!, 2*Math.PI), '2pi');
-ok(near(v('nthroot(3,27)').value!, 3) && near(v('nthroot(2,16)').value!, 4) && v('nthroot(3,-8)').value === -2, 'nthroot(n,x) index first');
-ok(groupDigits('5588') === '5\u2009588' && groupDigits('-1234567.891') === '-1\u2009234\u2009567.891' && groupDigits('999') === '999' && groupDigits('1 × 10^18') === '1 × 10^18', 'groupDigits');
 ok(v('(-8)^(1/3)').value === -2, 'cube root neg');
 ok(v('mean(1,2,3,4)').value === 2.5, 'mean');
 ok(v('median([5,1,3])').value === 3, 'median list');

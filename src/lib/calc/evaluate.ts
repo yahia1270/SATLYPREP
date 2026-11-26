@@ -375,7 +375,7 @@ export function compile(node: Node, env: EvalEnv, active: ReadonlySet<string> = 
         case 'random': return () => Math.random();
         case 'sqrt': return (s) => Math.sqrt(one(s));
         case 'cbrt': return (s) => Math.cbrt(one(s));
-        case 'nthroot': return (s) => realPow(two(s), 1 / one(s)); // nthroot(n, x), index first like Desmos
+        case 'nthroot': return (s) => realPow(one(s), 1 / two(s));
         case 'abs': return (s) => Math.abs(one(s));
         case 'ln': return (s) => Math.log(one(s));
         case 'log':
@@ -421,13 +421,6 @@ export function formatNumber(v: number, maxDigits = 10): string {
     return `${String(Number(m))} × 10^${Number(e)}`;
   }
   return String(Number(v.toPrecision(maxDigits)));
-}
-
-/** Desmos Scientific groups the integer part of long numbers with thin spaces: 5588 -> "5 588". */
-export function groupDigits(s: string, sep = '\u2009'): string {
-  const m = /^(-?)(\d{4,})(\.\d+)?$/.exec(s);
-  if (!m) return s;
-  return m[1] + m[2].replace(/\B(?=(\d{3})+(?!\d))/g, sep) + (m[3] ?? '');
 }
 
 export type Complex = [number, number];
@@ -538,7 +531,7 @@ export function compileComplex(node: Node, env: EvalEnv, active: ReadonlySet<str
       switch (node.name) {
         case 'sqrt': return (s, cv) => cSqrt(a0(s, cv));
         case 'cbrt': return (s, cv) => cPow(a0(s, cv), [1 / 3, 0]);
-        case 'nthroot': return (s, cv) => cPow(a1(s, cv), cDiv([1, 0], a0(s, cv)));
+        case 'nthroot': return (s, cv) => cPow(a0(s, cv), cDiv([1, 0], a1(s, cv)));
         case 'abs': return (s, cv) => { const v = a0(s, cv); return [Math.hypot(v[0], v[1]), 0]; };
         case 'exp': return (s, cv) => cExp(a0(s, cv));
         case 'ln': return (s, cv) => cLn(a0(s, cv));

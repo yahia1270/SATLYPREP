@@ -1,5 +1,4 @@
 import { CARET, PLACEHOLDER, parseLine, type Condition, type Node, type RelOp } from './parser.ts';
-import { groupDigits } from './evaluate.ts';
 
 /** Precedence used to decide where parentheses are needed when printing. */
 const PREC = { add: 1, mul: 2, neg: 3, pow: 4, atom: 5 } as const;
@@ -36,21 +35,8 @@ function startsWithNumber(n: Node): boolean {
   return false;
 }
 
-/** Set while rendering a Scientific row so long numbers read "5 555" like Desmos Scientific. */
-let groupNumbers = false;
-function withGrouping<T>(group: boolean, fn: () => T): T {
-  const prev = groupNumbers;
-  groupNumbers = group;
-  try {
-    return fn();
-  } finally {
-    groupNumbers = prev;
-  }
-}
-
 function formatNum(v: number): string {
-  const s = String(v);
-  return groupNumbers ? groupDigits(s, '\\,') : s;
+  return String(v);
 }
 
 /** LaTeX for n without the parentheses the user typed around it (inside fractions, roots, …). */
@@ -127,7 +113,7 @@ function toLatexCore(n: Node): string {
         case 'cbrt':
           return `\\sqrt[3]{${args[0] ?? ''}}`;
         case 'nthroot':
-          return `\\sqrt[${args[0] ?? 'n'}]{${args[1] ?? ''}}`;
+          return `\\sqrt[${args[1] ?? 'n'}]{${args[0] ?? ''}}`;
         case 'abs':
           return `\\left|${n.args[0] ? inner(n.args[0]) : ''}\\right|`;
         case 'log':
@@ -156,13 +142,11 @@ function restrictLatex(r?: Condition[]): string {
 const REL_LATEX: Record<RelOp, string> = { '=': '=', '<': '<', '>': '>', '<=': '\\le ', '>=': '\\ge ', '~': '\\sim ' };
 
 /** LaTeX for a whole calculator line, or null if it can't be parsed (show the raw text then). */
-export function lineToLatex(text: string, userFunctions: Set<string>, group = false): string | null {
+export function lineToLatex(text: string, userFunctions: Set<string>): string | null {
   try {
-    return withGrouping(group, () => {
-      const line = parseLine(text, userFunctions);
-      const lhs = toLatex(line.lhs);
-      return (line.op && line.rhs ? `${lhs}${REL_LATEX[line.op]}${toLatex(line.rhs)}` : lhs) + restrictLatex(line.restrict);
-    });
+    const line = parseLine(text, userFunctions);
+    const lhs = toLatex(line.lhs);
+    return (line.op && line.rhs ? `${lhs}${REL_LATEX[line.op]}${toLatex(line.rhs)}` : lhs) + restrictLatex(line.restrict);
   } catch {
     return null;
   }
@@ -173,28 +157,24 @@ export function lineToLatex(text: string, userFunctions: Set<string>, group = fa
  * become gray boxes) and the text cursor is drawn at its position inside the math.
  * Returns null if even the lenient parse fails (the raw text is shown instead).
  */
-export function editingLatex(text: string, caret: number, userFunctions: Set<string>, group = false): string | null {
+export function editingLatex(text: string, caret: number, userFunctions: Set<string>): string | null {
   const at = Math.max(0, Math.min(text.length, caret));
   const withCaret = text.slice(0, at) + CARET + text.slice(at);
   try {
-    return withGrouping(group, () => {
-      const line = parseLine(withCaret, userFunctions, true);
-      const lhs = toLatex(line.lhs);
-      return (line.op && line.rhs ? `${lhs}${REL_LATEX[line.op]}${toLatex(line.rhs)}` : lhs) + restrictLatex(line.restrict);
-    });
+    const line = parseLine(withCaret, userFunctions, true);
+    const lhs = toLatex(line.lhs);
+    return (line.op && line.rhs ? `${lhs}${REL_LATEX[line.op]}${toLatex(line.rhs)}` : lhs) + restrictLatex(line.restrict);
   } catch {
     return null;
   }
 }
 
 /** Lenient version of lineToLatex for rows that are only partly valid (shows gray boxes). */
-export function lenientLatex(text: string, userFunctions: Set<string>, group = false): string | null {
+export function lenientLatex(text: string, userFunctions: Set<string>): string | null {
   try {
-    return withGrouping(group, () => {
-      const line = parseLine(text, userFunctions, true);
-      const lhs = toLatex(line.lhs);
-      return (line.op && line.rhs ? `${lhs}${REL_LATEX[line.op]}${toLatex(line.rhs)}` : lhs) + restrictLatex(line.restrict);
-    });
+    const line = parseLine(text, userFunctions, true);
+    const lhs = toLatex(line.lhs);
+    return (line.op && line.rhs ? `${lhs}${REL_LATEX[line.op]}${toLatex(line.rhs)}` : lhs) + restrictLatex(line.restrict);
   } catch {
     return null;
   }
