@@ -1583,33 +1583,35 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
                           className="inline-flex shrink-0 cursor-pointer items-center gap-2 text-[13.5px] text-[#666666] select-none"
                           style={{ fontFamily: 'Arial, "DM Sans", sans-serif' }}
                         >
-                          <input
-                            type="checkbox"
-                            aria-label="Label"
-                            checked={Boolean(row.label)}
-                            onChange={() => {
-                              const next = !row.label;
-                              toggleLabel(row.id);
-                              if (next) {
-                                setSelectedId((s) => (s === row.id ? null : s));
-                                requestAnimationFrame(() => labelInputRefs.current.get(row.id)?.focus());
-                              }
-                            }}
-                            className="peer sr-only"
-                          />
-                          <span
-                            aria-hidden="true"
-                            className={`flex h-[16px] w-[16px] items-center justify-center rounded-[3px] border transition-colors ${
-                              row.label
-                                ? 'border-[#2563c9] bg-[#2f72dc] text-white'
-                                : 'border-[#a6a6a6] bg-white text-transparent hover:border-[#888888]'
-                            } peer-focus-visible:ring-2 peer-focus-visible:ring-[#2f72dc]/40`}
-                          >
+                          <span className="relative inline-flex items-center justify-center shrink-0">
+                            <input
+                              type="checkbox"
+                              aria-label="Label"
+                              checked={Boolean(row.label)}
+                              onChange={() => {
+                                const next = !row.label;
+                                toggleLabel(row.id);
+                                if (next) {
+                                  setSelectedId((s) => (s === row.id ? null : s));
+                                  requestAnimationFrame(() => labelInputRefs.current.get(row.id)?.focus());
+                                }
+                              }}
+                              className="absolute inset-0 cursor-pointer"
+                            />
+                            <span
+                              aria-hidden="true"
+                              className={`pointer-events-none flex h-[16px] w-[16px] items-center justify-center rounded-[3px] border transition-colors ${
+                                row.label
+                                  ? 'border-[#2563c9] bg-[#2f72dc] text-white'
+                                  : 'border-[#a6a6a6] bg-white text-transparent hover:border-[#888888]'
+                              } peer-focus-visible:ring-2 peer-focus-visible:ring-[#2f72dc]/40`}
+                            >
                             {row.label && (
                               <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                                 <path d="M2.2 6.3 L4.8 9 L9.8 3.2" />
                               </svg>
                             )}
+                          </span>
                           </span>
                           <span>{row.label ? 'Label:' : 'Label'}</span>
                         </label>

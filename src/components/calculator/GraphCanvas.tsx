@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelItem } from '../../lib/calc/model.ts';
 import type { KeyPoint } from '../../lib/calc/analysis.ts';
 import { formatNumber } from '../../lib/calc/evaluate.ts';
-import { curvesFrom, intersectionKeys, snapValue, type Curve, type Intersection } from '../../lib/calc/intersect.ts';
+import { curvesFrom, intersectionKeys, isectIdsKey, snapValue, type Curve, type Intersection } from '../../lib/calc/intersect.ts';
 import { intersectionAnchor, nearestOnCurve, roundedCurvePoint, specialPointsOn, type PointAnchor, type Probe } from '../../lib/calc/points.ts';
 
 export interface View {
@@ -97,7 +97,7 @@ function drawCoordBox(
   ctx: CanvasRenderingContext2D,
   r: Box,
   text: string,
-  o: { selected: boolean; color: string; icon: 'import' | 'label' | null; checked?: boolean }
+  o: { selected: boolean; color: string; icon: 'add' | 'label' | null; checked?: boolean }
 ): Box {
   const [x0, y0, x1, y1] = r;
   ctx.save();
@@ -121,43 +121,22 @@ function drawCoordBox(
   ctx.fillText(text, x0 + 8, (y0 + y1) / 2 + 1);
   ctx.textBaseline = 'alphabetic';
   if (!o.icon) return [0, 0, 0, 0];
+  // small square glyph at the right: "add to list" (hover) / "label" toggle (selected point)
   const ix = x1 - 22, iy = (y0 + y1) / 2 - 7;
-  if (o.icon === 'import') {
-    // Desmos "edit / import as equation" box with pencil entering top-right
-    ctx.fillStyle = '#8b8b8b';
-    ctx.beginPath();
-    ctx.roundRect(ix, iy + 1.5, 12.5, 12.5, 1.5);
-    ctx.fill();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(ix + 2.5, iy + 5.8); ctx.lineTo(ix + 7.2, iy + 5.8);
-    ctx.moveTo(ix + 2.5, iy + 8.8); ctx.lineTo(ix + 7.2, iy + 8.8);
-    ctx.moveTo(ix + 2.5, iy + 11.4); ctx.lineTo(ix + 9.2, iy + 11.4);
-    ctx.stroke();
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.moveTo(ix + 14.5, iy - 0.5); ctx.lineTo(ix + 7.5, iy + 6.5);
-    ctx.stroke();
-    ctx.strokeStyle = '#8b8b8b';
-    ctx.lineWidth = 1.7;
-    ctx.beginPath();
-    ctx.moveTo(ix + 14.5, iy - 0.5); ctx.lineTo(ix + 7.5, iy + 6.5);
-    ctx.stroke();
-    ctx.lineCap = 'butt';
-    return [ix - 4, iy - 4, ix + 18, iy + 18];
-  }
-  // small square glyph at the right: "label" toggle (selected point row)
   ctx.lineWidth = 1.4;
   ctx.strokeStyle = '#7a7a7a';
   ctx.beginPath();
   ctx.roundRect(ix, iy, 14, 14, 2);
   ctx.stroke();
   ctx.beginPath();
-  ctx.moveTo(ix + 3.5, iy + 5); ctx.lineTo(ix + 10.5, iy + 5);
-  ctx.moveTo(ix + 3.5, iy + 9); ctx.lineTo(ix + 8.5, iy + 9);
+  if (o.icon === 'add') {
+    ctx.moveTo(ix + 7, iy + 3.5); ctx.lineTo(ix + 7, iy + 10.5);
+    ctx.moveTo(ix + 3.5, iy + 7); ctx.lineTo(ix + 10.5, iy + 7);
+  } else {
+    // a tag-like "Aa" hint: two short lines
+    ctx.moveTo(ix + 3.5, iy + 5); ctx.lineTo(ix + 10.5, iy + 5);
+    ctx.moveTo(ix + 3.5, iy + 9); ctx.lineTo(ix + 8.5, iy + 9);
+  }
   ctx.stroke();
   return [ix - 3, iy - 3, ix + 17, iy + 17];
 }
@@ -190,20 +169,13 @@ export function GraphCanvas({
   yScale = 'linear',
   lockViewport = false,
 }: Props) {
-  type PinnedPoi = { x: number; y: number; curveId: string; anchor?: PointAnchor };
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState({ w: 400, h: 300 });
-  // Active trace readout along a curve (shown ONLY while holding click / dragging along a curve).
-  const [trace, setTrace] = useState<Probe | null>(null);
-  // Clicked intersection / key-point dots on the currently selected curve (multiple can stay visible).
-  const [pinnedPois, setPinnedPois] = useState<PinnedPoi[]>([]);
-  // Hovered intersection / key-point dot on the currently selected curve.
-  const [hoverPoi, setHoverPoi] = useState<PinnedPoi | null>(null);
-  const [hoverInteractive, setHoverInteractive] = useState(false);
+  // Hover probe (what a click would create), computed from math, never from pixels alone.
+  const [probe, setProbe] = useState<Probe | null>(null);
   const hoverRef = useRef<HTMLCanvasElement | null>(null);
   const tipIconRef = useRef<{ id: string; rect: [number, number, number, number] } | null>(null);
-  const poiIconRefs = useRef<Array<{ poi: PinnedPoi; rect: Box }>>([]);
   const pointDrag = useRef<{ id: string; x: number; y: number; moved: boolean } | null>(null);
   const specialsCache = useRef(new WeakMap<Curve, { view: View; pts: Array<{ x: number; y: number }> }>());
   const touchRef = useRef(false);
@@ -212,16 +184,6 @@ export function GraphCanvas({
   const isectKeys = useMemo(() => intersectionKeys(intersections), [intersections]);
   /** Every plotted graph as a curve (hidden ones are skipped): what the pointer can land on. */
   const curves = useMemo(() => curvesFrom(items, extras), [items, extras]);
-  const selectedCurve = useMemo(
-    () => (selectedId ? curves.find((c) => c.id === selectedId || c.id === `${selectedId}-fit`) ?? null : null),
-    [curves, selectedId]
-  );
-  const curveRowId = (curveId: string) => (curveId.endsWith('-fit') ? curveId.slice(0, -4) : curveId);
-
-  useEffect(() => {
-    setPinnedPois((cur) => (selectedCurve ? cur.filter((p) => p.curveId === selectedCurve.id) : []));
-    setHoverPoi((cur) => (cur && selectedCurve && cur.curveId === selectedCurve.id ? cur : null));
-  }, [selectedCurve]);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -770,51 +732,18 @@ export function GraphCanvas({
       }
     }
 
-    // ---- intersection markers & key points: shown ONLY for the currently selected curve ----
-    const activeIsects = selectedCurve
-      ? intersections
-          .map((p, i) => ({ p, key: isectKeys[i], px: X(p.x), py: Y(p.y) }))
-          .filter(
-            (m) =>
-              m.p.ids.includes(selectedCurve.id) &&
-              Number.isFinite(m.px) &&
-              Number.isFinite(m.py) &&
-              m.px > -20 &&
-              m.px < w + 20 &&
-              m.py > -20 &&
-              m.py < h + 20
-          )
-      : [];
-    const hasActiveIsectAt = (x: number, y: number) =>
-      activeIsects.some(
-        (m) => Math.abs(m.p.x - x) < 1e-7 * Math.max(1, Math.abs(x)) && Math.abs(m.p.y - y) < 1e-7 * Math.max(1, Math.abs(y))
-      );
-
-    // key points of the selected graph (grey dots: axis crossings, vertices)
-    if (selectedCurve) {
-      for (const k of keyPoints) {
-        if (hasActiveIsectAt(k.x, k.y)) continue;
-        const [px, py] = [X(k.x), Y(k.y)];
-        if (px < -10 || px > w + 10 || py < -10 || py > h + 10) continue;
-        ctx.beginPath();
-        ctx.arc(px, py, 6.5, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffffff';
-        ctx.fill();
-        ctx.fillStyle = '#9b9b9b';
-        ctx.beginPath();
-        ctx.arc(px, py, 4.75, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    for (const m of activeIsects) {
+    // ---- intersection markers (under the point rows, so a created point stays visible) ----
+    const marks = intersections
+      .map((p, i) => ({ p, key: isectKeys[i], px: X(p.x), py: Y(p.y) }))
+      .filter((m) => Number.isFinite(m.px) && Number.isFinite(m.py) && m.px > -20 && m.px < w + 20 && m.py > -20 && m.py < h + 20);
+    for (const m of marks) {
       ctx.beginPath();
-      ctx.arc(m.px, m.py, 7, 0, Math.PI * 2);
+      ctx.arc(m.px, m.py, 7.5, 0, Math.PI * 2);
       ctx.fillStyle = '#ffffff';
       ctx.fill();
       ctx.beginPath();
       ctx.arc(m.px, m.py, 5, 0, Math.PI * 2);
-      ctx.fillStyle = '#6b6b6b';
+      ctx.fillStyle = '#5a5a5a';
       ctx.fill();
     }
 
@@ -854,7 +783,7 @@ export function GraphCanvas({
       ctx.stroke();
     };
     /** Boxes/labels to lay out after everything else so they never hide each other. */
-    const coordLabels: Array<{ x: number; y: number; color: string; selected: boolean; id?: string; boxed: boolean; labelText?: string }> = [];
+    const coordLabels: Array<{ x: number; y: number; color: string; selected: boolean; id?: string; boxed: boolean }> = [];
     for (const it of visible) {
       if (it.kind === 'points' && it.points && it.showLabel !== undefined) {
         // point rows (Desmos style): dot only; coordinates appear when selected or Label is on
@@ -862,8 +791,8 @@ export function GraphCanvas({
           if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
           const sel = selectedId === it.id;
           drawDot(x, y, it.color, sel);
-          if (sel) coordLabels.push({ x, y, color: it.color, selected: true, id: it.id, boxed: true, labelText: it.labelText });
-          else if (it.showLabel) coordLabels.push({ x, y, color: it.color, selected: false, id: it.id, boxed: false, labelText: it.labelText });
+          if (sel) coordLabels.push({ x, y, color: it.color, selected: true, id: it.id, boxed: true });
+          else if (it.showLabel) coordLabels.push({ x, y, color: it.color, selected: false, id: it.id, boxed: false });
         }
       } else if ((it.kind === 'points' || ((it.kind === 'value' || it.kind === 'vardef') && it.complex)) && it.points) {
         for (const [x, y] of it.points) {
@@ -873,10 +802,23 @@ export function GraphCanvas({
     }
     for (const e of extras) for (const [x, y] of e.points ?? []) drawPoint(x, y, e.color);
 
+    // key points of the selected graph (grey dots: axis crossings, vertices — click one to snap to it)
+    for (const k of keyPoints) {
+      const [px, py] = [X(k.x), Y(k.y)];
+      if (px < -10 || px > w + 10 || py < -10 || py > h + 10) continue;
+      ctx.fillStyle = '#9b9b9b';
+      ctx.beginPath();
+      ctx.arc(px, py, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     // ---- coordinate labels and tooltips: one layout pass, no overlaps where avoidable ----
     tipIconRef.current = null;
-    poiIconRefs.current = [];
-    const markerBoxes = activeIsects.map((m) => [m.px - 9, m.py - 9, m.px + 9, m.py + 9] as Box);
+    const hasPointAt = (x: number, y: number) =>
+      coordLabels.some((c) => Math.abs(c.x - x) < 1e-9 * Math.max(1, Math.abs(x)) && Math.abs(c.y - y) < 1e-9 * Math.max(1, Math.abs(y)));
+    const autoLabels = marks.length <= 6;
+    const wantsIsect = autoLabels ? marks.filter((m) => !hasPointAt(m.p.x, m.p.y)) : [];
+    const markerBoxes = marks.map((m) => [m.px - 9, m.py - 9, m.px + 9, m.py + 9] as Box);
     const placed: Box[] = [];
     const layout = (px: number, py: number, bw: number, bh: number, order: 'below' | 'above'): Box => {
       const below: Array<[number, number]> = [[-bw - 8, 10], [10, 10], [-bw - 8, -10 - bh], [10, -10 - bh], [-bw / 2, 16], [-bw / 2, -16 - bh], [14, -bh / 2], [-14 - bw, -bh / 2]];
@@ -892,13 +834,12 @@ export function GraphCanvas({
       }
       return fallback ?? [Math.min(Math.max(4, px + 10), Math.max(4, w - bw - 4)), Math.min(Math.max(4, py - 10 - bh), Math.max(4, h - bh - 4)), 0, 0].map((v, i, arr) => (i === 2 ? arr[0] + bw : i === 3 ? arr[1] + bh : v)) as Box;
     };
-    // selected points first (their tooltip must be readable), then permanent labels
+    // selected points first (their tooltip must be readable), then permanent labels, then intersections
     const ordered = [...coordLabels].sort((a, b) => Number(b.selected) - Number(a.selected));
     for (const c of ordered) {
       const px = X(c.x), py = Y(c.y);
       if (px < -20 || px > w + 20 || py < -20 || py > h + 20) continue;
-      const customLabel = c.labelText?.trim();
-      const text = c.boxed ? coordText(c.x, c.y) : customLabel || coordText(c.x, c.y);
+      const text = coordText(c.x, c.y);
       if (c.boxed) {
         const { w: bw, h: bh } = boxSize(ctx, text, true);
         const r = layout(px, py, bw, bh, 'below');
@@ -906,8 +847,8 @@ export function GraphCanvas({
         const iconRect = drawCoordBox(ctx, r, text, { selected: true, color: c.color, icon: 'label' });
         if (c.id) tipIconRef.current = { id: c.id, rect: iconRect };
       } else {
-        // a permanent label: plain text with a white halo in the point's color, like Desmos
-        ctx.font = customLabel ? '15px Arial, "DM Sans", ui-sans-serif, system-ui, sans-serif' : LABEL_FONT;
+        // a permanent label: plain text with a halo, like Desmos
+        ctx.font = LABEL_FONT;
         const tw = ctx.measureText(text).width;
         const r = layout(px, py, tw + 4, 20, 'above');
         placed.push(r);
@@ -916,35 +857,20 @@ export function GraphCanvas({
         ctx.lineWidth = 4;
         ctx.strokeStyle = '#ffffff';
         ctx.strokeText(text, r[0] + 2, r[1] + 15);
-        ctx.fillStyle = c.color;
+        ctx.fillStyle = '#222222';
         ctx.fillText(text, r[0] + 2, r[1] + 15);
       }
     }
-    if (selectedCurve) {
-      for (const poi of pinnedPois) {
-        if (poi.curveId !== selectedCurve.id) continue;
-        const px = X(poi.x);
-        const py = Y(poi.y);
-        if (px < -20 || px > w + 20 || py < -20 || py > h + 20) continue;
-        ctx.beginPath();
-        ctx.arc(px, py, 7, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffffff';
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(px, py, 5, 0, Math.PI * 2);
-        ctx.fillStyle = '#000000';
-        ctx.fill();
-        const text = coordText(poi.x, poi.y);
-        const { w: bw, h: bh } = boxSize(ctx, text, true);
-        const r = layout(px, py, bw, bh, 'above');
-        placed.push(r);
-        const iconRect = drawCoordBox(ctx, r, text, { selected: false, color: '#cfcfcf', icon: 'import' });
-        poiIconRefs.current.push({ poi, rect: iconRect });
-      }
+    for (const m of wantsIsect) {
+      const text = coordText(m.p.x, m.p.y);
+      const { w: bw, h: bh } = boxSize(ctx, text, false);
+      const r = layout(m.px, m.py, bw, bh, 'above');
+      placed.push(r);
+      drawCoordBox(ctx, r, text, { selected: false, color: '#5a5a5a', icon: null });
     }
-  }, [intersections, isectKeys, items, extras, view, size, selectedId, selectedCurve, pinnedPois, keyPoints, showGrid, showNumbers, minorGrid, polar, arrows, showXAxis, showYAxis, xStep, yStep, xLabel, yLabel, xScale, yScale, xLog, yLog, lxMin, lxMax, lyMin, lyMax]);
+  }, [intersections, isectKeys, items, extras, view, size, selectedId, keyPoints, showGrid, showNumbers, minorGrid, polar, arrows, showXAxis, showYAxis, xStep, yStep, xLabel, yLabel, xScale, yScale, xLog, yLog, lxMin, lxMax, lyMin, lyMax]);
 
-  // ---- active hold-trace & POI-hover overlay ----------------------------------------------------
+  // ---- hover overlay: a light second canvas, so moving the mouse never redraws the graph ----------
   useEffect(() => {
     const canvas = hoverRef.current;
     if (!canvas) return;
@@ -955,47 +881,33 @@ export function GraphCanvas({
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size.w, size.h);
-    const hoveredDot =
-      hoverPoi &&
-      !pinnedPois.some((p) => p.curveId === hoverPoi.curveId && Math.abs(p.x - hoverPoi.x) < 1e-9 && Math.abs(p.y - hoverPoi.y) < 1e-9)
-        ? hoverPoi
-        : null;
-    const active = trace ?? hoveredDot;
-    if (!active) return;
-    const [px, py] = toPx(active.x, active.y);
+    if (!probe) return;
+    const [px, py] = toPx(probe.x, probe.y);
     if (!Number.isFinite(px) || !Number.isFinite(py)) return;
+    // the nearest point, drawn black like the reference
     ctx.beginPath();
     ctx.arc(px, py, 6.5, 0, Math.PI * 2);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
     ctx.beginPath();
     ctx.arc(px, py, 4.5, 0, Math.PI * 2);
-    ctx.fillStyle = trace ? '#000000' : '#4a4a4a';
+    ctx.fillStyle = '#000000';
     ctx.fill();
-    const text = coordText(active.x, active.y);
-    const { w: bw, h: bh } = boxSize(ctx, text, false);
-    const cands: Array<[number, number]> = [[10, -10 - bh], [-bw - 10, -10 - bh], [10, 10], [-bw - 10, 10]];
+    const text = coordText(probe.x, probe.y);
+    const { w: bw, h: bh } = boxSize(ctx, text, true);
+    const cands: Array<[number, number]> = [[-bw - 8, 10], [10, 10], [-bw - 8, -10 - bh], [10, -10 - bh]];
     let r: Box = [px + cands[0][0], py + cands[0][1], px + cands[0][0] + bw, py + cands[0][1] + bh];
     for (const [ox, oy] of cands) {
       const q: Box = [px + ox, py + oy, px + ox + bw, py + oy + bh];
       if (q[0] >= 4 && q[1] >= 4 && q[2] <= size.w - 4 && q[3] <= size.h - 4) { r = q; break; }
     }
-    drawCoordBox(ctx, r, text, { selected: false, color: '#000000', icon: null });
-  }, [trace, hoverPoi, pinnedPois, size, view, toPx]);
+    drawCoordBox(ctx, r, text, { selected: false, color: '#000000', icon: probe.kind === 'point' ? null : 'add' });
+  }, [probe, size, view, toPx]);
 
   // ---- interaction ------------------------------------------------------------------------
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const dragStart = useRef<{ x: number; y: number; view: View; moved: boolean } | null>(null);
   const pinchStart = useRef<{ dist: number; view: View; cx: number; cy: number } | null>(null);
-  const traceSession = useRef<{
-    curve: Curve;
-    timer: number | null;
-    startX: number;
-    startY: number;
-    curX: number;
-    curY: number;
-    active: boolean;
-  } | null>(null);
 
   const localXY = (e: React.PointerEvent) => {
     const r = canvasRef.current!.getBoundingClientRect();
@@ -1045,116 +957,62 @@ export function GraphCanvas({
     return pts;
   };
 
-  /** Existing explicit point row near (px, py). */
-  const findPointRowUnder = (px: number, py: number): { id: string; x: number; y: number; draggable: boolean } | null => {
-    let best: { id: string; x: number; y: number; draggable: boolean; dist: number } | null = null;
+  /**
+   * What is under the pointer, from the mathematics: an existing point row, an exact intersection,
+   * a snapped special point (like the axis crossing (6, 0)), or the nearest spot on a graph rounded
+   * to the precision the screen can show. The tooltip and a click use this same answer.
+   */
+  const probeAt = (px: number, py: number): Probe | null => {
+    if (xLog || yLog || size.w < 10 || size.h < 10) return null;
+    const [wx, wy] = toWorld(px, py);
+    const ux = (view.xmax - view.xmin) / size.w, uy = (view.ymax - view.ymin) / size.h;
+    // 1. an existing point
+    let pt: Probe | null = null;
     for (const it of items) {
       if (it.hidden || it.kind !== 'points' || !it.pointRow || it.unresolved || it.points?.length !== 1) continue;
       const [x, y] = it.points[0];
       const [qx, qy] = toPx(x, y);
       const d = Math.hypot(qx - px, qy - py);
-      if (d <= 12 && (!best || d < best.dist)) best = { id: it.id, x, y, draggable: Boolean(it.draggable), dist: d };
+      if (d <= 12 && (!pt || d < pt.distPx)) pt = { kind: 'point', x, y, distPx: d, rowId: it.id };
     }
-    return best;
-  };
-
-  /** Grey intersection / key-point dot on the currently selected curve near (px, py). */
-  const findPoiUnder = (px: number, py: number): PinnedPoi | null => {
-    if (!selectedCurve) return null;
-    let bestIsect: { item: Intersection; dist: number } | null = null;
-    for (const p of intersections) {
-      if (!p.ids.includes(selectedCurve.id)) continue;
-      const [qx, qy] = toPx(p.x, p.y);
-      const d = Math.hypot(qx - px, qy - py);
-      if (d <= 12 && (!bestIsect || d < bestIsect.dist)) bestIsect = { item: p, dist: d };
-    }
-    if (bestIsect) {
-      return {
-        x: bestIsect.item.x,
-        y: bestIsect.item.y,
-        curveId: selectedCurve.id,
-        anchor: intersectionAnchor(bestIsect.item, intersections),
-      };
-    }
-    let bestKey: { x: number; y: number; dist: number } | null = null;
-    for (const k of keyPoints) {
-      const [qx, qy] = toPx(k.x, k.y);
-      const d = Math.hypot(qx - px, qy - py);
-      if (d <= 12 && (!bestKey || d < bestKey.dist)) bestKey = { x: k.x, y: k.y, dist: d };
-    }
-    return bestKey
-      ? {
-          x: bestKey.x,
-          y: bestKey.y,
-          curveId: selectedCurve.id,
-          anchor: { kind: 'curve', curveId: selectedCurve.id, x: bestKey.x, y: bestKey.y },
-        }
-      : null;
-  };
-
-  /** Nearest graphed curve within reachPx (prefers the already-selected curve near crossings). */
-  const findCurveUnder = (px: number, py: number, reachPx = 12): Curve | null => {
-    if (xLog || yLog || size.w < 10 || size.h < 10) return null;
-    const [wx, wy] = toWorld(px, py);
-    const ux = (view.xmax - view.xmin) / size.w;
-    const uy = (view.ymax - view.ymin) / size.h;
-    let hit: { c: Curve; distPx: number } | null = null;
-    let selectedHitDist = Infinity;
-    for (const c of curves) {
-      const r = nearestOnCurve(c, wx, wy, ux, uy, reachPx);
-      if (!r) continue;
-      if (selectedCurve && c.id === selectedCurve.id) selectedHitDist = r.distPx;
-      if (!hit || r.distPx < hit.distPx) hit = { c, distPx: r.distPx };
-    }
-    if (selectedCurve && selectedHitDist <= reachPx && (!hit || selectedHitDist <= hit.distPx + 3)) {
-      return selectedCurve;
-    }
-    return hit ? hit.c : null;
-  };
-
-  /** Nearest point along a specific curve while holding click (snapping onto intersections & key points). */
-  const tracePointOnCurve = (c: Curve, px: number, py: number): Probe | null => {
-    if (xLog || yLog || size.w < 10 || size.h < 10) return null;
-    const [wx, wy] = toWorld(px, py);
-    const ux = (view.xmax - view.xmin) / size.w;
-    const uy = (view.ymax - view.ymin) / size.h;
-    const hit = nearestOnCurve(c, wx, wy, ux, uy, 36);
-    if (!hit) return null;
-
-    let bi = -1;
-    let bd = 11;
+    if (pt) return pt;
+    // 2. an exact intersection of two or more graphs
+    let bi = -1, bd = 11;
     intersections.forEach((p, i) => {
-      if (!p.ids.includes(c.id)) return;
       const [qx, qy] = toPx(p.x, p.y);
       const d = Math.hypot(qx - px, qy - py);
       if (d < bd) { bd = d; bi = i; }
     });
     if (bi >= 0) {
       const p = intersections[bi];
-      return { kind: 'intersection', x: p.x, y: p.y, distPx: bd };
+      return { kind: 'intersection', x: p.x, y: p.y, distPx: bd, anchor: intersectionAnchor(p, intersections) };
     }
-
+    // 3. the nearest graph
+    let hit: { c: Curve; x: number; y: number; distPx: number } | null = null;
+    for (const c of curves) {
+      const r = nearestOnCurve(c, wx, wy, ux, uy, 12);
+      if (r && (!hit || r.distPx < hit.distPx)) hit = { c, ...r };
+    }
+    if (!hit) return null;
+    // snap to a special point of that graph when the pointer is close to one
     let sp: { x: number; y: number } | null = null;
     let sd = 11;
-    for (const s of specialsFor(c)) {
+    for (const s of specialsFor(hit.c)) {
       const [qx, qy] = toPx(s.x, s.y);
       const d = Math.hypot(qx - px, qy - py);
       if (d < sd) { sd = d; sp = s; }
     }
     if (sp) {
       const ref = Math.max(1, Math.abs(sp.x), Math.abs(sp.y));
-      return { kind: 'special', x: snapValue(sp.x, ref), y: snapValue(sp.y, ref), distPx: sd };
+      const x = snapValue(sp.x, ref), y = snapValue(sp.y, ref);
+      return { kind: 'special', x, y, distPx: sd, anchor: { kind: 'curve', curveId: hit.c.id, x, y } };
     }
-
-    const r = roundedCurvePoint(c, hit.x, hit.y, ux, uy);
-    return { kind: 'curve', x: r.x, y: r.y, distPx: hit.distPx };
+    const r = roundedCurvePoint(hit.c, hit.x, hit.y, ux, uy);
+    return { kind: 'curve', x: r.x, y: r.y, distPx: hit.distPx, anchor: { kind: 'curve', curveId: hit.c.id, x: r.x, y: r.y } };
   };
 
   const sameProbe = (a: Probe | null, b: Probe | null) =>
     a === b || (!!a && !!b && a.kind === b.kind && a.x === b.x && a.y === b.y && a.rowId === b.rowId);
-
-  const findPoiIconUnder = (px: number, py: number) =>
-    poiIconRefs.current.find(({ rect }) => px >= rect[0] && px <= rect[2] && py >= rect[1] && py <= rect[3]);
 
   const handleClick = (px: number, py: number) => {
     // the little icon on the selected point's tooltip turns its permanent label on/off
@@ -1163,38 +1021,16 @@ export function GraphCanvas({
       onToggleLabel?.(tip.id);
       return;
     }
-    const poiIcon = findPoiIconUnder(px, py);
-    if (poiIcon) {
-      const { poi } = poiIcon;
-      setPinnedPois((cur) => cur.filter((p) => !(p.curveId === poi.curveId && Math.abs(p.x - poi.x) < 1e-9 && Math.abs(p.y - poi.y) < 1e-9)));
-      setHoverPoi(null);
-      onCreatePoint?.({ anchor: poi.anchor, x: poi.x, y: poi.y });
+    const p = probeAt(px, py);
+    if (!p) {
+      onSelect(null); // clicking empty graph deselects
       return;
     }
-    const pt = findPointRowUnder(px, py);
-    if (pt) {
-      setPinnedPois([]);
-      onSelect(pt.id);
+    if (p.kind === 'point' && p.rowId) {
+      onSelect(p.rowId);
       return;
     }
-    const poi = findPoiUnder(px, py);
-    if (poi) {
-      setPinnedPois((cur) => {
-        const exists = cur.some((p) => p.curveId === poi.curveId && Math.abs(p.x - poi.x) < 1e-9 && Math.abs(p.y - poi.y) < 1e-9);
-        return exists
-          ? cur.filter((p) => !(p.curveId === poi.curveId && Math.abs(p.x - poi.x) < 1e-9 && Math.abs(p.y - poi.y) < 1e-9))
-          : [...cur, poi];
-      });
-      return;
-    }
-    const curve = findCurveUnder(px, py);
-    if (curve) {
-      setPinnedPois([]);
-      onSelect(curveRowId(curve.id));
-      return;
-    }
-    setPinnedPois([]);
-    onSelect(null); // clicking empty graph deselects
+    onCreatePoint?.({ anchor: p.anchor, x: p.x, y: p.y });
   };
 
   return (
@@ -1203,19 +1039,11 @@ export function GraphCanvas({
       className="relative w-full h-full overflow-hidden touch-none select-none"
       data-intersections={JSON.stringify(intersections.map((p) => [p.x, p.y, p.ids.length, p.tangent]))}
       data-view={JSON.stringify([view.xmin, view.xmax, view.ymin, view.ymax])}
-      data-probe={
-        trace
-          ? JSON.stringify([trace.kind, trace.x, trace.y])
-          : pinnedPois.length
-            ? JSON.stringify(['poi', pinnedPois[pinnedPois.length - 1].x, pinnedPois[pinnedPois.length - 1].y])
-            : hoverPoi
-              ? JSON.stringify(['poi', hoverPoi.x, hoverPoi.y])
-              : ''
-      }
+      data-probe={probe ? JSON.stringify([probe.kind, probe.x, probe.y]) : ''}
     >
       <canvas
         ref={canvasRef}
-        style={{ width: size.w, height: size.h, cursor: hoverInteractive ? 'pointer' : undefined }}
+        style={{ width: size.w, height: size.h, cursor: probe ? 'pointer' : undefined }}
         className="block cursor-grab active:cursor-grabbing"
         role="img"
         aria-label="Graph"
@@ -1223,55 +1051,18 @@ export function GraphCanvas({
           try { (e.target as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic / non-active pointer */ }
           const p = localXY(e);
           pointers.current.set(e.pointerId, p);
-          touchRef.current = e.pointerType === 'touch';
           if (pointers.current.size === 1) {
-            if (traceSession.current?.timer !== null && traceSession.current?.timer !== undefined) {
-              window.clearTimeout(traceSession.current.timer);
-            }
-            traceSession.current = null;
-            const tip = tipIconRef.current;
-            const onTipIcon = tip && p.x >= tip.rect[0] && p.x <= tip.rect[2] && p.y >= tip.rect[1] && p.y <= tip.rect[3];
-            if (onTipIcon || findPoiIconUnder(p.x, p.y)) {
-              dragStart.current = { ...p, view, moved: false };
-              pointDrag.current = null;
-              return;
-            }
-            const pt = findPointRowUnder(p.x, p.y);
-            if (pt?.draggable) {
-              pointDrag.current = { id: pt.id, x: p.x, y: p.y, moved: false };
+            // pressing a draggable point drags the point; anywhere else pans the graph
+            const under = probeAt(p.x, p.y);
+            const row = under?.kind === 'point' ? items.find((it) => it.id === under.rowId) : undefined;
+            if (row?.draggable && under?.rowId) {
+              pointDrag.current = { id: under.rowId, x: p.x, y: p.y, moved: false };
               dragStart.current = null;
-              return;
-            }
-            if (pt) {
-              dragStart.current = { ...p, view, moved: false };
-              pointDrag.current = null;
-              return;
-            }
-            const poi = findPoiUnder(p.x, p.y);
-            const hitCurve = (poi ? selectedCurve : null) ?? findCurveUnder(p.x, p.y);
-            if (hitCurve) {
-              const timer = window.setTimeout(() => {
-                const ts = traceSession.current;
-                if (!ts || ts.curve.id !== hitCurve.id) return;
-                ts.active = true;
-                ts.timer = null;
-                setHoverPoi(null);
-                const next = tracePointOnCurve(ts.curve, ts.curX, ts.curY);
-                if (next) setTrace(next);
-              }, 180);
-              traceSession.current = { curve: hitCurve, timer, startX: p.x, startY: p.y, curX: p.x, curY: p.y, active: false };
-              dragStart.current = null;
-              pointDrag.current = null;
             } else {
               dragStart.current = { ...p, view, moved: false };
-              pointDrag.current = null;
             }
+            touchRef.current = e.pointerType === 'touch';
           } else if (pointers.current.size === 2) {
-            if (traceSession.current?.timer !== null && traceSession.current?.timer !== undefined) {
-              window.clearTimeout(traceSession.current.timer);
-            }
-            traceSession.current = null;
-            setTrace(null);
             const [a, b] = [...pointers.current.values()];
             pinchStart.current = { dist: Math.hypot(a.x - b.x, a.y - b.y), view, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
             dragStart.current = null;
@@ -1293,24 +1084,6 @@ export function GraphCanvas({
             if (pd.moved && onDragPoint) {
               const [wx, wy] = toWorld(p.x, p.y);
               onDragPoint(pd.id, wx, wy, (view.xmax - view.xmin) / size.w, (view.ymax - view.ymin) / size.h);
-            }
-            return;
-          }
-          const ts = traceSession.current;
-          if (ts) {
-            ts.curX = p.x;
-            ts.curY = p.y;
-            if (!ts.active && Math.hypot(p.x - ts.startX, p.y - ts.startY) > (touchRef.current ? 8 : 4)) {
-              if (ts.timer !== null) {
-                window.clearTimeout(ts.timer);
-                ts.timer = null;
-              }
-              ts.active = true;
-            }
-            if (ts.active) {
-              setHoverPoi(null);
-              const next = tracePointOnCurve(ts.curve, p.x, p.y);
-              setTrace((cur) => (sameProbe(cur, next) ? cur : next));
             }
             return;
           }
@@ -1345,19 +1118,13 @@ export function GraphCanvas({
               }
               onViewChange({ xmin, xmax, ymin, ymax });
             }
+            if (d.moved) setProbe(null); // no tooltip while panning
             return;
           }
-          // Plain hover: show coordinates only when hovering an intersection/key-point dot of the selected curve.
+          // plain hover (mouse / pen): show the nearest point and its coordinates
           if (e.pointerType !== 'touch') {
-            const poi = findPoiUnder(p.x, p.y);
-            setHoverPoi((cur) =>
-              cur === poi ||
-              (!!cur && !!poi && cur.curveId === poi.curveId && Math.abs(cur.x - poi.x) < 1e-9 && Math.abs(cur.y - poi.y) < 1e-9)
-                ? cur
-                : poi
-            );
-            const interactive = Boolean(poi || findPoiIconUnder(p.x, p.y) || findPointRowUnder(p.x, p.y) || findCurveUnder(p.x, p.y, 10));
-            setHoverInteractive((cur) => (cur === interactive ? cur : interactive));
+            const next = probeAt(p.x, p.y);
+            setProbe((cur) => (sameProbe(cur, next) ? cur : next));
           }
         }}
         onPointerUp={(e) => {
@@ -1370,54 +1137,23 @@ export function GraphCanvas({
             if (!pd.moved) onSelect(pd.id); // a press without movement just selects the point
             return;
           }
-          const ts = traceSession.current;
-          if (ts) {
-            if (ts.timer !== null) window.clearTimeout(ts.timer);
-            const wasActive = ts.active;
-            const curve = ts.curve;
-            traceSession.current = null;
-            setTrace(null);
-            if (wasActive) {
-              onSelect(curveRowId(curve.id));
-            } else {
-              handleClick(p.x, p.y);
-            }
-            return;
-          }
           const d = dragStart.current;
           dragStart.current = null;
           // only a press that did not move is a click; a pan never creates a point
           if (d && !d.moved) handleClick(p.x, p.y);
         }}
-        onPointerLeave={() => {
-          setHoverInteractive(false);
-          setHoverPoi(null);
-        }}
+        onPointerLeave={() => setProbe(null)}
         onPointerCancel={(e) => {
           pointers.current.delete(e.pointerId);
-          if (traceSession.current?.timer !== null && traceSession.current?.timer !== undefined) {
-            window.clearTimeout(traceSession.current.timer);
-          }
-          traceSession.current = null;
-          setTrace(null);
-          setHoverPoi(null);
           dragStart.current = null;
           pinchStart.current = null;
           pointDrag.current = null;
         }}
       />
       <canvas ref={hoverRef} style={{ width: size.w, height: size.h }} className="pointer-events-none absolute left-0 top-0" aria-hidden="true" />
-      {(trace || pinnedPois.length > 0 || hoverPoi || selectedPointText) && (
+      {(probe || selectedPointText) && (
         <div className="sr-only" aria-live="polite">
-          {selectedPointText
-            ? `Point ${selectedPointText}`
-            : trace
-              ? `${trace.kind === 'intersection' ? 'Intersection' : 'Point'} (${fmtCoordLong(trace.x)}, ${fmtCoordLong(trace.y)})`
-              : pinnedPois.length > 0
-                ? `Point (${fmtCoordLong(pinnedPois[pinnedPois.length - 1].x)}, ${fmtCoordLong(pinnedPois[pinnedPois.length - 1].y)})`
-                : hoverPoi
-                  ? `Point (${fmtCoordLong(hoverPoi.x)}, ${fmtCoordLong(hoverPoi.y)})`
-                  : ''}
+          {selectedPointText ? `Point ${selectedPointText}` : probe ? `${probe.kind === 'intersection' ? 'Intersection' : 'Point'} (${fmtCoordLong(probe.x)}, ${fmtCoordLong(probe.y)})` : ''}
         </div>
       )}
     </div>
