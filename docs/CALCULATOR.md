@@ -23,7 +23,14 @@ found, and added the missing test infrastructure**. No new runtime dependencies 
 - `e2e/` — **new**: Playwright integration tests on the real UI via a no-auth harness (render, wheel-zoom, drag-pan, hide/show, undo/redo, invalid input, scientific mode, full screen, 390 px mobile overflow).
 - `package.json` — `npm test`, `npm run test:e2e`.
 
-## Requirement coverage (existing + this work)
+## Input-engine fixes (second pass)
+- `src/lib/calc/diagnose.ts` (new): friendly parse errors, argument-count checks, and `explainNonFinite`, which finds the innermost operation that produced NaN/∞ and explains it (division by zero, negative square root, even root of a negative, log ≤ 0, bad factorial, …).
+- `model.ts`: lone words of 4+ letters (e.g. `table`) no longer become `t·a·b·l·e` sliders; `table` offers an **Add table** button. Incomplete errors carry `incomplete: true`.
+- `SatCalculator.tsx`: incomplete-expression messages appear only after leaving the row; other errors stay visible.
+- `latex.ts`: empty radical slots show a gray placeholder box.
+- `nthroot(n, x)` keeps the **index-first** order (Desmos-compatible, already in the parser and its tests): `nthroot(3,8)` = 2.
+
+ (existing + this work)
 Covered by the existing engine: arithmetic, fractions, powers, roots, abs, logs, trig/inverse trig, factorials, constants, variables, function definitions, lists, scientific notation, deg/rad; multiple simultaneous graphs, colours, visibility, sliders, piecewise/domain restrictions (`{x<0}`), circles/implicit relations, inequalities, zoom/pan/axis bounds, point plotting; intersections, roots, intercepts, vertex/max/min, distance, midpoint, trace, value tables; editable tables; linear/quadratic/cubic/quartic/exponential/logarithmic/power/logistic/sinusoidal regression; mean/median/stdev/min/max (+ t/χ² tests); keypad; Graphing/Scientific switch; undo/redo; keyboard support; pop-out window. Added here: full screen.
 
 ## Dependencies / licences

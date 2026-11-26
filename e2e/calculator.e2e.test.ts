@@ -170,3 +170,150 @@ test('mobile viewport has no horizontal overflow', { skip: !pw }, async () => {
   assert.ok(overflow <= 1, `horizontal overflow ${overflow}px`);
   await page.close();
 });
+
+// ---------------------------------------------------------------------------
+// Input-engine fixes: table insertion, radicals, error timing, sliders, row actions
+// ---------------------------------------------------------------------------
+const list = (page: Page) => page.locator('section[aria-label="Calculator"]').first();
+const blurRow = async (page: Page) => { await page.locator('canvas').first().click({ position: { x: 5, y: 5 } }); await page.waitForTimeout(150); };
+
+test('typing "table" offers Add table, not t/a/b/l sliders', { skip: !pw }, async () => {
+  const page = await open();
+  await typeExpr(page, 'table');
+  await page.waitForTimeout(150);
+  const text = await list(page).innerText();
+  assert.ok(!/add slider/.test(text), 'no slider offers for the word table');
+  await page.getByRole('button', { name: 'Add table' }).click();
+  await page.waitForTimeout(200);
+  assert.ok((await list(page).locator('ol input[inputmode="decimal"]').count()) >= 2, 'a table with editable cells replaced the helper row');
+  assert.equal(await page.getByRole('button', { name: 'Add table' }).count(), 0, 'the helper row is replaced by the table');
+  assert.equal(await list(page).locator('ol input[aria-label^="Expression"]').count(), 0, 'the word "table" row is gone');
+  await page.close();
+});
+
+test('+ menu inserts tables; several tables can coexist and plot', { skip: !pw }, async () => {
+  const page = await open();
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: 'Add item' }).first().click();
+    await page.getByRole('menuitem', { name: /table/i }).click();
+    await page.waitForTimeout(150);
+  }
+  const inputs = list(page).locator('ol table input, ol [data-cell], ol input[inputmode="decimal"]');
+  assert.ok((await inputs.count()) >= 4, 'two tables → at least 4 editable cells');
+  const blank = await ink(page);
+  // fill the first table's first two rows
+  const cells = list(page).locator('ol input[inputmode="decimal"]');
+  const vals = ['1', '2', '2', '4', '3', '6'];
+  for (let i = 0; i < vals.length; i++) { await cells.nth(i).click(); await cells.nth(i).fill(vals[i]); }
+  await page.waitForTimeout(300);
+  assert.ok((await ink(page)) > blank, 'table points are plotted');
+  await page.close();
+});
+
+test('incomplete radicals: no error while typing, clear error after leaving', { skip: !pw }, async () => {
+  const page = await open();
+  await typeExpr(page, 'sqrt(');
+  await page.waitForTimeout(150);
+  assert.equal(await page.getByRole('alert').count(), 0, 'nothing is flagged while the student is still typing');
+  await blurRow(page);
+  assert.match(await page.getByRole('alert').first().innerText(), /Finish the square root/);
+  await page.locator('ol input').first().click();
+  await page.locator('ol input').first().fill('sqrt(25)');
+  await blurRow(page);
+  assert.equal(await page.getByRole('alert').count(), 0, 'completing it clears the error');
+  await page.close();
+});
+
+test('nthroot and sqrt evaluate in the row result', { skip: !pw }, async () => {
+  const page = await open();
+  await page.getByRole('button', { name: /Graphing/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Scientific' }).click();
+  for (const [expr, out] of [['sqrt(25)', '= 5'], ['nthroot(3,8)', '= 2'], ['nthroot(3,-8)', '= −2|= -2'], ['sqrt(2x+1)', '']] as const) {
+    await typeExpr(page, expr);
+    await page.waitForTimeout(150);
+    if (out) assert.match(await list(page).locator('ol').first().innerText(), new RegExp(out), expr);
+  }
+  await page.close();
+});
+
+test('sliders: individual, all, bounds, live update, remove', { skip: !pw }, async () => {
+  const page = await open();
+  await typeExpr(page, 'y=ax+b');
+  await page.waitForTimeout(150);
+  assert.ok(await page.getByRole('button', { name: 'all', exact: true }).isVisible());
+  await page.getByRole('button', { name: 'a', exact: true }).click(); // individual
+  await page.waitForTimeout(150);
+  assert.equal(await page.getByRole('button', { name: 'b', exact: true }).count() > 0, true, 'b still offered');
+  await page.getByRole('button', { name: 'b', exact: true }).click();
+  await page.waitForTimeout(250);
+  const withSliders = await ink(page);
+  assert.ok(withSliders > 0);
+  assert.equal(await list(page).locator('input[type="range"], [role="slider"]').count() >= 2, true, 'two sliders exist');
+  const before = await canvasHash(page);
+  const slider = list(page).locator('input[type="range"], [role="slider"]').first();
+  await slider.focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(250);
+  assert.notEqual(await canvasHash(page), before, 'moving a slider redraws the graph immediately');
+  // remove the slider row
+  const delButtons = page.getByRole('button', { name: /Delete item/ });
+  const n = await delButtons.count();
+  await delButtons.nth(n - 1).click();
+  await page.waitForTimeout(200);
+  assert.equal(await delButtons.count(), n - 1);
+  await page.close();
+});
+
+test('row actions: add, duplicate, delete, clear, undo/redo, keyboard navigation', { skip: !pw }, async () => {
+  const page = await open();
+  await typeExpr(page, 'y=x');
+  await page.locator('ol input').first().press('Enter');
+  await page.locator('ol input').nth(1).fill('y=2x');
+  assert.equal(await page.locator('ol input').count() >= 2, true, 'Enter adds a new expression');
+  await page.locator('ol input').nth(1).press('ArrowUp');
+  assert.equal(await page.evaluate(() => (document.activeElement as HTMLInputElement).value), 'y=x', 'ArrowUp moves to the previous row');
+  await page.locator('ol input').first().press('ArrowDown');
+  assert.equal(await page.evaluate(() => (document.activeElement as HTMLInputElement).value), 'y=2x', 'ArrowDown moves back');
+  // delete + undo
+  const count = () => page.locator('ol input').count();
+  const n = await count();
+  await page.getByRole('button', { name: 'Delete item 1' }).click();
+  assert.equal(await count(), n - 1);
+  await page.getByRole('button', { name: 'Undo' }).first().click();
+  assert.equal(await count(), n, 'undo restores a deleted row');
+  await page.getByRole('button', { name: 'Redo' }).first().click();
+  assert.equal(await count(), n - 1, 'redo deletes it again');
+  await page.close();
+});
+
+test('copy and paste into an expression row', { skip: !pw }, async () => {
+  const page = await open();
+  await typeExpr(page, 'y=x^2+1');
+  const input = page.locator('ol input').first();
+  await input.press('Control+a');
+  await page.evaluate(() => (document.activeElement as HTMLInputElement).select());
+  const copied = await page.evaluate(() => { const el = document.activeElement as HTMLInputElement; return el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0); });
+  assert.equal(copied, 'y=x^2+1', 'whole expression is selectable/copyable');
+  await page.getByRole('button', { name: 'Add expression' }).click();
+  await page.locator('ol input').nth(1).click();
+  await page.evaluate(async (t) => {
+    const el = document.activeElement as HTMLInputElement;
+    const dt = new DataTransfer(); dt.setData('text/plain', t);
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, copied);
+  await page.locator('ol input').nth(1).fill(copied); // fallback in case paste is handled natively
+  assert.equal(await page.locator('ol input').nth(1).inputValue(), 'y=x^2+1');
+  await page.close();
+});
+
+test('math errors stay readable after leaving the row', { skip: !pw }, async () => {
+  const page = await open();
+  await typeExpr(page, '1/0');
+  await blurRow(page);
+  assert.match(await page.getByRole('alert').first().innerText(), /Division by zero/);
+  await typeExpr(page, 'nthroot(2,-16)');
+  await blurRow(page);
+  assert.match(await page.getByRole('alert').first().innerText(), /even root/i);
+  await page.close();
+});

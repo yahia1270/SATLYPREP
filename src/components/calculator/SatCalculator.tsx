@@ -910,8 +910,23 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
               )}
             </div>
           )}
-          {focusedId === row.id && item.missing.length === 0 && item.error && (
-            <p className="text-[12px] text-[#b4472f]" style={{ fontFamily: 'Arial, sans-serif' }}>{item.error}</p>
+          {/* Errors stay visible; "incomplete" ones wait until the student leaves the row (they're still typing). */}
+          {item.missing.length === 0 && item.error && !(item.incomplete && focusedId === row.id) && (
+            <p role="alert" className="text-[12px] text-[#b4472f]" style={{ fontFamily: 'Arial, sans-serif' }}>{item.error}</p>
+          )}
+          {item.hint === 'table' && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation();
+                addTable();
+                removeRow(row.id);
+              }}
+              className="h-[27px] px-3 rounded-[3px] bg-[#2f6fb5] hover:bg-[#275e9c] text-white text-[13px] font-medium leading-none"
+            >
+              Add table
+            </button>
           )}
         </div>
       );
