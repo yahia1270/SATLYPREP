@@ -70,12 +70,27 @@ function toLatexCore(n: Node): string {
     case 'var': {
       if (n.name === 'pi') return '\\pi ';
       if (n.name === 'tau') return '\\tau ';
+      if (n.name === 'theta') return '\\theta ';
       if (n.name === 'infinity') return '\\infty ';
       if (n.name === PLACEHOLDER) return '{\\color{#c4c4c4}\\blacksquare}';
       if (n.name === CARET) return '{\\color{#2f6fb5}\\rule[-0.25em]{0.07em}{1.15em}}';
       if (TRIG_LIKE.has(n.name)) return `\\${n.name}\\ `;
-      const sub = /^([A-Za-z])_(.+)$/.exec(n.name);
-      if (sub) return `${sub[1]}_{${sub[2]}}`;
+      const sub = /^([A-Za-zπθτ]|pi|tau|theta)_(.+)$/.exec(n.name);
+      if (sub) {
+        const base =
+          sub[1] === 'pi' || sub[1] === 'π'
+            ? '\\pi '
+            : sub[1] === 'theta' || sub[1] === 'θ'
+            ? '\\theta '
+            : sub[1] === 'tau' || sub[1] === 'τ'
+            ? '\\tau '
+            : sub[1];
+        const body = sub[2].replace(
+          new RegExp(CARET, 'g'),
+          '{\\color{#2f6fb5}\\rule[-0.18em]{0.06em}{0.95em}}'
+        );
+        return `${base}_{${body}}`;
+      }
       return n.name.length > 1 ? `\\operatorname{${n.name}}\\ ` : n.name;
     }
     case 'neg':
@@ -125,11 +140,11 @@ function toLatexCore(n: Node): string {
         case 'sqrt':
           return `\\sqrt{${n.args[0] ? inner(n.args[0]) : '{\\color{#c4c4c4}\\blacksquare}'}}`;
         case 'cbrt':
-          return `\\sqrt[3]{${args[0] ?? ''}}`;
+          return `\\sqrt[3]{${n.args[0] ? inner(n.args[0]) : '{\\color{#c4c4c4}\\blacksquare}'}}`;
         case 'nthroot':
-          return `\\sqrt[${args[0] ?? 'n'}]{${args[1] ?? '{\\color{#c4c4c4}\\blacksquare}'}}`;
+          return `\\sqrt[${n.args[0] ? inner(n.args[0]) : '{\\color{#c4c4c4}\\blacksquare}'}]{${n.args[1] ? inner(n.args[1]) : '{\\color{#c4c4c4}\\blacksquare}'}}`;
         case 'abs':
-          return `\\left|${n.args[0] ? inner(n.args[0]) : ''}\\right|`;
+          return `\\left|${n.args[0] ? inner(n.args[0]) : '{\\color{#c4c4c4}\\blacksquare}'}\\right|`;
         case 'log':
           return args.length > 1 ? `\\log_{${args[1]}}${paren(args[0])}` : `\\log${paren(args[0] ?? '')}`;
       }

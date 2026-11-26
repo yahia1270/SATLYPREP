@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { buildModel } from './model.ts';
 import { curvesFrom, findIntersections, type Window } from './intersect.ts';
 import { applyPointAnchors, formatPoint, intersectionAnchor, nearestOnCurve, resolveAnchor, roundToPixel, roundedCurvePoint, specialPointsOn, type PointAnchor } from './points.ts';
+import { PALETTE } from '../../components/calculator/types.ts';
 
 const WIN: Window = { xmin: -10, xmax: 10, ymin: -10, ymax: 10 };
 const U = 20 / 600; // world units per pixel for a 600 px wide view
@@ -166,6 +167,24 @@ test('applyPointAnchors: flags labels, draggability, and resolves coordinates fo
   assert.equal(out[4].draggable, true, 'a literal point can be dragged freely');
   assert.equal(formatPoint(6, 0), '(6, 0)');
   assert.equal(formatPoint(4.38, 1.62), '(4.38, 1.62)');
+});
+
+test('applyPointAnchors preserves custom labelText', () => {
+  const model = build(['(0, 4)', '(4, 0)']);
+  const rows = [
+    { id: 'r0', text: '(0, 4)', label: true, labelText: 'yhaia' },
+    { id: 'r1', text: '(4, 0)', label: false },
+  ];
+  const out = applyPointAnchors(model, rows, new Map(), WIN).items;
+  assert.equal(out[0].showLabel, true);
+  assert.equal(out[0].labelText, 'yhaia');
+  assert.equal(out[1].showLabel, false);
+  assert.equal(out[1].labelText, undefined);
+});
+
+test('PALETTE has exactly the 5 Desmos colors and repeats after 5 points', () => {
+  assert.deepEqual(PALETTE, ['#c74440', '#2d70b3', '#388c46', '#6042a6', '#000000']);
+  assert.equal(PALETTE[5 % PALETTE.length], '#c74440');
 });
 
 test('performance: probing ten mixed graphs stays well under a frame', () => {

@@ -15,21 +15,22 @@ import {
 } from 'lucide-react';
 import { buildModel, type ModelItem } from '../../lib/calc/model.ts';
 import { curvesFrom, findIntersections } from '../../lib/calc/intersect.ts';
-import { applyPointAnchors, dragOnCurve, formatPoint, roundToPixel, type PointAnchor } from '../../lib/calc/points.ts';
+import { applyPointAnchors, dragOnCurve, formatPoint, roundToPixel, specialPointsOn, type PointAnchor } from '../../lib/calc/points.ts';
 import { compile, formatComplex, formatNumber, groupDigits, toFraction } from '../../lib/calc/evaluate.ts';
 import { parseExpression } from '../../lib/calc/parser.ts';
 import {
   keyPoints as computeKeyPoints,
   regress,
   solveEquation,
+  type KeyPoint,
   type RegressionKind,
   type RegressionResult,
 } from '../../lib/calc/analysis.ts';
 import { GraphCanvas, type ExtraCurve, type View } from './GraphCanvas.tsx';
 import { Keypad, type KeypadTab } from './Keypad.tsx';
 import { MathRow, type MathRowHandle } from './MathRow.tsx';
-import { TableCard } from './TableCard.tsx';
-import { ColorDot, PointDotIcon, SliderLoopIcon, SliderPlayIcon, TableGlyph, WarningIcon, WaveIcon, ZoomFitIcon, type SliderAnimMode } from './icons.tsx';
+import { TableCard, type TableCardHandle } from './TableCard.tsx';
+import { ColorDot, PointDotIcon, RegressionIcon, SliderLoopIcon, SliderPlayIcon, WarningIcon, WaveIcon, ZoomFitIcon, type SliderAnimMode } from './icons.tsx';
 import { PALETTE, newId, type ExprRow, type Row, type TableRowData } from './types.ts';
 import { useHistory } from './useHistory.ts';
 
@@ -432,10 +433,13 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
   const [boundsEditing, setBoundsEditing] = useState<{ rowId: string; field: 'min' | 'max' | 'step' | null } | null>(null);
   const [animMenu, setAnimMenu] = useState<{ rowId: string; top: number; arrowTop: number } | null>(null);
   const handles = useRef(new Map<string, MathRowHandle>());
+  const tableHandles = useRef(new Map<string, TableCardHandle>());
+  const labelInputRefs = useRef(new Map<string, HTMLInputElement>());
   const wrenchPopoverRef = useRef<HTMLDivElement | null>(null);
   const wrenchBtnRef = useRef<HTMLButtonElement | null>(null);
   const lastFocused = useRef<string | null>(null);
   const pendingFocus = useRef<string | null>(null);
+  const pendingTableFocus = useRef<string | null>(null);
   const addMenuRef = useRef<HTMLDivElement | null>(null);
   const asideRef = useRef<HTMLElement | null>(null);
   const animPopoverRef = useRef<HTMLDivElement | null>(null);
@@ -612,12 +616,25 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
   }, [model]);
 
   const keyPts = useMemo(() => {
-    const sel = selectedId ? itemById.get(selectedId) : undefined;
-    if (scientific || !sel || sel.hidden || !sel.fx || !['explicit-y', 'funcdef'].includes(sel.kind)) return [];
-    const pts = computeKeyPoints(sel.fx, view.xmin, view.xmax).map((p) => ({ ...p, color: sel.color }));
-    // Intersections of graphs are detected for all plotted pairs (see `isectPoints`), not just here.
-    return pts.slice(0, 40);
-  }, [scientific, selectedId, itemById, model, view.xmin, view.xmax]);
+    if (scientific || !selectedId) return [];
+    const sel = itemById.get(selectedId);
+    if (sel?.hidden) return [];
+    if (sel?.fx && ['explicit-y', 'funcdef', 'fit'].includes(sel.kind)) {
+      return computeKeyPoints(sel.fx, view.xmin, view.xmax)
+        .map((p) => ({ ...p, color: sel.color }))
+        .slice(0, 40);
+    }
+    const curve = curveById.get(selectedId) ?? curveById.get(`${selectedId}-fit`);
+    if (!curve) return [];
+    return specialPointsOn(curve, view)
+      .map((p) => ({
+        x: p.x,
+        y: p.y,
+        kind: (Math.abs(p.y) < 1e-9 ? 'zero' : 'y-intercept') as KeyPoint['kind'],
+        color: curve.color,
+      }))
+      .slice(0, 40);
+  }, [scientific, selectedId, itemById, curveById, view]);
 
 
   const playingRef = useRef(playingSliders);
@@ -754,7 +771,14 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
   };
 
   // ---- editing helpers -------------------------------------------------------------------------------------
-  const nextColor = (list: Row[]) => PALETTE[list.length % PALETTE.length];
+  /** The palette colour used by the fewest rows so far (cycles across the 5 colors and repeats after 5). */
+  const freshColor = (list: Row[]) => {
+    const used = new Map<string, number>();
+    for (const r of list) used.set(r.color, (used.get(r.color) ?? 0) + 1);
+    return [...PALETTE].sort((a, b) => (used.get(a) ?? 0) - (used.get(b) ?? 0) || PALETTE.indexOf(a) - PALETTE.indexOf(b))[0];
+  };
+
+  const nextColor = (list: Row[]) => freshColor(list);
 
   const updateRow = (id: string, patch: Partial<ExprRow> | Partial<TableRowData>, group?: string) =>
     history.set((prev) => prev.map((r) => (r.id === id ? ({ ...r, ...patch } as Row) : r)), group);
@@ -779,23 +803,53 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
         type: 'table',
         id,
         color: nextColor(prev),
-        cells: [{ x: '', y: '' }, { x: '', y: '' }, { x: '', y: '' }],
+        cells: [{ x: '', y: '' }, { x: '', y: '' }],
         regression: null,
       },
     ]);
+    pendingTableFocus.current = id;
+    setFocusedId(null);
     setSelectedId(id);
   };
 
-  /** The palette colour used by the fewest rows so far (new points look distinct). */
-  const freshColor = (list: Row[]) => {
-    const used = new Map<string, number>();
-    for (const r of list) used.set(r.color, (used.get(r.color) ?? 0) + 1);
-    return [...PALETTE].sort((a, b) => (used.get(a) ?? 0) - (used.get(b) ?? 0) || PALETTE.indexOf(a) - PALETTE.indexOf(b))[0];
+  /** Replaces an expression row with a Table in place (triggered instantly when typing "table"). */
+  const convertRowToTable = (rowId: string) => {
+    const id = newId();
+    history.set((prev) =>
+      prev.map((r) =>
+        r.id === rowId
+          ? {
+              type: 'table',
+              id,
+              color: r.color,
+              cells: [{ x: '', y: '' }, { x: '', y: '' }],
+              regression: null,
+            }
+          : r
+      )
+    );
+    pendingTableFocus.current = id;
+    setFocusedId(null);
+    setSelectedId(id);
+  };
+
+  const moveRowFocus = (fromIdx: number, dir: 1 | -1) => {
+    const target = rows[fromIdx + dir];
+    if (!target) return;
+    setSelectedId(target.id);
+    if (target.type === 'expr') {
+      handles.current.get(target.id)?.focus();
+    } else {
+      setFocusedId(null);
+      const th = tableHandles.current.get(target.id);
+      if (dir === 1) th?.focusTop();
+      else th?.focusBottom();
+    }
   };
 
   /**
-   * Clicking a graph makes a real point expression like "(6, 0)" in the list. If a point already
-   * sits at exactly those coordinates it is selected instead (no duplicates).
+   * Clicking the import button on a pinned graph point creates a real point expression like "(0, 4)"
+   * in the list (or selects the existing point if one already sits at those coordinates).
    */
   const createPoint = (spec: { anchor?: PointAnchor; x: number; y: number }) => {
     const close = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
@@ -1315,7 +1369,39 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
           const icon = (() => {
             if (editMode) return <ColorDot color={row.color} />;
             if (hasError) return <WarningIcon />;
-            if (row.type === 'table') return selected ? <TableGlyph color="#fff" /> : <TableGlyph />;
+            if (row.type === 'table') {
+              const ptCount = tableData.get(row.id)?.xs.length ?? 0;
+              if (!row.regression && ptCount >= 2) {
+                return (
+                  <div className="group/reg relative flex items-center justify-center">
+                    <button
+                      type="button"
+                      aria-label="Add Regression"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        updateRow(row.id, { regression: { kind: 'linear', color: '#2d70b3', plotResiduals: false } });
+                      }}
+                      className="flex h-7 w-7 items-center justify-center rounded hover:bg-black/10"
+                    >
+                      <RegressionIcon color={iconColor} size={23} />
+                    </button>
+                    <div
+                      role="tooltip"
+                      className="pointer-events-none absolute left-full top-1/2 z-30 ml-2 -translate-y-1/2 opacity-0 transition-opacity duration-100 group-hover/reg:opacity-100"
+                    >
+                      <span
+                        className="relative flex items-center whitespace-nowrap rounded bg-[#111111] px-2.5 py-1 text-[13px] text-white shadow-md"
+                        style={{ fontFamily: 'Arial, "DM Sans", sans-serif' }}
+                      >
+                        <span className="absolute -left-[5px] top-1/2 -translate-y-1/2 border-y-[5px] border-r-[5px] border-y-transparent border-r-[#111111]" />
+                        Add Regression
+                      </span>
+                    </div>
+                  </div>
+                );
+              }
+              return null;
+            }
             if (isSliderRow) {
               const animOpen = animMenu?.rowId === row.id;
               return (
@@ -1470,7 +1556,13 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
                           }
                         }}
                         onBlur={() => setFocusedId((f) => (f === row.id ? null : f))}
-                        onChange={(text) => updateRow(row.id, { text, point: undefined }, `expr-${row.id}`)}
+                        onChange={(text) => {
+                          if (!scientific && /^\s*table\s*$/i.test(text)) {
+                            convertRowToTable(row.id);
+                            return;
+                          }
+                          updateRow(row.id, { text, point: undefined }, `expr-${row.id}`);
+                        }}
                         onEnter={() => {
                           if (!row.text.trim() && idx === rows.length - 1) return;
                           addExpression(row.id);
@@ -1480,31 +1572,72 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
                           const prev = rows[idx - 1];
                           removeRow(row.id);
                           if (prev?.type === 'expr') pendingFocus.current = prev.id;
+                          else if (prev?.type === 'table') tableHandles.current.get(prev.id)?.focusBottom();
                         }}
-                        onArrowVertical={(dir) => {
-                          for (let j = idx + dir; j >= 0 && j < rows.length; j += dir) {
-                            if (rows[j].type === 'expr') {
-                              handles.current.get(rows[j].id)?.focus();
-                              break;
-                            }
-                          }
-                        }}
+                        onArrowVertical={(dir) => moveRowFocus(idx, dir)}
                       />
                     </div>
                     {!scientific && item?.pointRow && (
-                      <label
-                        className="mb-1 mt-0.5 inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-[#6b6b6b]"
-                        style={{ fontFamily: 'Arial, "DM Sans", sans-serif' }}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={Boolean(row.label)}
-                          onChange={() => toggleLabel(row.id)}
-                          className="h-[14px] w-[14px] accent-[#3e73cc]"
-                        />
-                        Label
-                      </label>
+                      <div className="mb-0.5 mt-1 flex items-center gap-2 pr-1" onClick={(e) => e.stopPropagation()}>
+                        <label
+                          className="inline-flex shrink-0 cursor-pointer items-center gap-2 text-[13.5px] text-[#666666] select-none"
+                          style={{ fontFamily: 'Arial, "DM Sans", sans-serif' }}
+                        >
+                          <input
+                            type="checkbox"
+                            aria-label="Label"
+                            checked={Boolean(row.label)}
+                            onChange={() => {
+                              const next = !row.label;
+                              toggleLabel(row.id);
+                              if (next) {
+                                setSelectedId((s) => (s === row.id ? null : s));
+                                requestAnimationFrame(() => labelInputRefs.current.get(row.id)?.focus());
+                              }
+                            }}
+                            className="peer sr-only"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className={`flex h-[16px] w-[16px] items-center justify-center rounded-[3px] border transition-colors ${
+                              row.label
+                                ? 'border-[#2563c9] bg-[#2f72dc] text-white'
+                                : 'border-[#a6a6a6] bg-white text-transparent hover:border-[#888888]'
+                            } peer-focus-visible:ring-2 peer-focus-visible:ring-[#2f72dc]/40`}
+                          >
+                            {row.label && (
+                              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M2.2 6.3 L4.8 9 L9.8 3.2" />
+                              </svg>
+                            )}
+                          </span>
+                          <span>{row.label ? 'Label:' : 'Label'}</span>
+                        </label>
+                        {row.label && (
+                          <input
+                            ref={(el) => {
+                              if (el) labelInputRefs.current.set(row.id, el);
+                              else labelInputRefs.current.delete(row.id);
+                            }}
+                            type="text"
+                            aria-label="Label text"
+                            value={row.labelText ?? ''}
+                            onChange={(e) => updateRow(row.id, { labelText: e.target.value }, `label-${row.id}`)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedId((s) => (s === row.id ? null : s));
+                            }}
+                            onFocus={() => setSelectedId((s) => (s === row.id ? null : s))}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === 'Escape') {
+                                e.currentTarget.blur();
+                              }
+                            }}
+                            className="min-w-0 flex-1 border-b-[1.5px] border-[#c4c4c4] focus:border-b-[2px] focus:border-[#2f72dc] bg-transparent pb-[1px] text-[14px] text-[#111111] outline-none"
+                            style={{ fontFamily: 'Arial, "DM Sans", sans-serif' }}
+                          />
+                        )}
+                      </div>
                     )}
                     {item?.unresolved && (
                       <p role="status" className="pb-1.5 text-[12px] italic text-[#8a6d1f]" style={{ fontFamily: 'Arial, sans-serif' }}>
@@ -1519,12 +1652,21 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
                     number={tableData.get(row.id)?.number ?? 1}
                     fit={tableData.get(row.id)?.fit ?? null}
                     pointCount={tableData.get(row.id)?.xs.length ?? 0}
+                    autoFocus={pendingTableFocus.current === row.id}
+                    onAutoFocused={() => {
+                      if (pendingTableFocus.current === row.id) pendingTableFocus.current = null;
+                    }}
                     onChange={(patch, group) => updateRow(row.id, patch, group)}
                     onCopyEquation={(text) => addExpression(row.id, text)}
                     onCustomRegression={() => addExpression(row.id, `y_${tableData.get(row.id)?.number ?? 1} ~ m x_${tableData.get(row.id)?.number ?? 1} + b`)}
                     onFocusCell={() => {
                       setSelectedId(row.id);
                       setFocusedId(null);
+                    }}
+                    onArrowVertical={(dir) => moveRowFocus(idx, dir)}
+                    registerHandle={(h) => {
+                      if (h) tableHandles.current.set(row.id, h);
+                      else tableHandles.current.delete(row.id);
                     }}
                   />
                 )}

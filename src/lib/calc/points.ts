@@ -270,6 +270,7 @@ export interface PointRowInfo {
   text: string;
   point?: PointAnchor;
   label?: boolean;
+  labelText?: string;
 }
 
 const LITERAL_POINT = /^\s*\(\s*-?\d*\.?\d+(?:e[-+]?\d+)?\s*,\s*-?\d*\.?\d+(?:e[-+]?\d+)?\s*\)\s*$/i;
@@ -293,16 +294,16 @@ export function applyPointAnchors(model: Model, rows: PointRowInfo[], curves: Ma
     if (row.point) {
       const at = resolveAnchor(row.point, curves, win, cache);
       changed = true;
-      if (!at) return { ...it, kind: 'points', error: undefined, missing: [], points: [], unresolved: true, showLabel: Boolean(row.label), draggable: false };
-      return { ...it, kind: 'points', error: undefined, missing: [], points: [at], unresolved: false, showLabel: Boolean(row.label), draggable: row.point.kind === 'curve', pointRow: true };
+      if (!at) return { ...it, kind: 'points', error: undefined, missing: [], points: [], unresolved: true, showLabel: Boolean(row.label), labelText: row.labelText, draggable: false };
+      return { ...it, kind: 'points', error: undefined, missing: [], points: [at], unresolved: false, showLabel: Boolean(row.label), labelText: row.labelText, draggable: row.point.kind === 'curve', pointRow: true };
     }
     if (it.kind === 'points' && it.points && it.points.length === 1) {
       changed = true;
-      return { ...it, showLabel: Boolean(row.label), draggable: LITERAL_POINT.test(row.text), pointRow: true };
+      return { ...it, showLabel: Boolean(row.label), labelText: row.labelText, draggable: LITERAL_POINT.test(row.text), pointRow: true };
     }
     if (it.kind === 'points') {
       changed = true;
-      return { ...it, showLabel: Boolean(row.label) };
+      return { ...it, showLabel: Boolean(row.label), labelText: row.labelText };
     }
     return it;
   });

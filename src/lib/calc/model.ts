@@ -48,8 +48,10 @@ export interface ModelItem {
   error?: string;
   /** The error only means the student isn't finished typing (show it once they leave the row). */
   incomplete?: boolean;
-  /** Point rows: draw a permanent coordinate label (the row's Label checkbox). */
+  /** Point rows: draw a permanent label (the row's Label checkbox). */
   showLabel?: boolean;
+  /** Point rows: custom text for the permanent label (defaults to coordinates when empty). */
+  labelText?: string;
   /** Point rows: can be dragged (on its parent graph, or freely for a literal point). */
   draggable?: boolean;
   /** An anchored point whose parent graph(s) no longer define it (e.g. the intersection vanished). */

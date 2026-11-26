@@ -29,14 +29,21 @@ test('typing inside a radical: the caret is drawn under the radical sign', () =>
   assert.match(c, /^\\sqrt\{2\{\\color/, 'caret follows the 2 inside the radical');
   const idx = caretAt('nthroot(')!;
   assert.match(idx, /^\\sqrt\[\{\\color\{#2f6fb5\}/, 'caret sits in the index slot first');
-  const rad = caretAt('nthroot(3,')!;
+  const twoSlot = caretAt('nthroot(,)', 8)!;
+  assert.match(twoSlot, /^\\sqrt\[\{\\color\{#2f6fb5\}\\rule.*?\}\]\{\{\\color\{#c4c4c4\}\\blacksquare\}\}$/, 'nthroot(,) renders caret before root and placeholder after');
+  const rad = caretAt('nthroot(3,)')!;
   assert.match(rad, /^\\sqrt\[3\]\{\{\\color/, 'then moves under the radical');
+  const emptyIdx = caretAt('nthroot(,8)', 8)!;
+  assert.match(emptyIdx, /^\\sqrt\[\{\\color\{#2f6fb5\}\\rule.*?\}\]\{8\}$/, 'caret in index slot with number after');
+  assert.equal(draw('sin(θ)'), '\\sin\\left(\\theta \\right)');
 });
 
 test('empty radical slots show a gray placeholder box, not nothing', () => {
   assert.ok(lenientLatex('sqrt(', U)!.includes(BOX));
   assert.ok(lenientLatex('√', U)!.includes(BOX));
   assert.ok(lenientLatex('nthroot(3,', U)!.includes(BOX));
+  assert.ok(lenientLatex('nthroot(,)', U)!.includes(BOX));
+  assert.ok(lenientLatex('nthroot(,8)', U)!.includes(BOX));
   assert.ok(lenientLatex('2+', U)!.includes(BOX));
   assert.ok(!lenientLatex('sqrt(9)', U)!.includes(BOX), 'complete input has no placeholder');
 });
@@ -47,6 +54,10 @@ test('fractions, exponents, subscripts, abs, factorial, trig, logs, matrices', (
   assert.equal(draw('x^2'), 'x^{2}');
   assert.equal(draw('2^(x+1)'), '2^{x+1}');
   assert.equal(draw('x_1'), 'x_{1}');
+  assert.equal(draw('x1'), 'x_{1}', 'number after letter parses and draws as subscript');
+  assert.equal(draw('y1'), 'y_{1}', 'number after letter parses and draws as subscript');
+  assert.equal(draw('x12'), 'x_{12}', 'multi-digit numbers after letter subscript');
+  assert.equal(draw('2x1'), '2x_{1}', 'coefficient with subscripted variable');
   assert.equal(draw('|x-3|'), '\\left|x-3\\right|');
   assert.equal(draw('5!'), '5!');
   assert.equal(draw('sin(x)'), '\\sin\\left(x\\right)');

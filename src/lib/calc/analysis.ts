@@ -238,6 +238,21 @@ function solveLinear(A: number[][], b: number[]): number[] | null {
 /** Polynomial least squares of the given degree; coefficients from highest power to constant. */
 function polyFit(xs: number[], ys: number[], degree: number): number[] | null {
   const n = xs.length;
+  if (n === 0) return null;
+  const meanY = ys.reduce((a, b) => a + b, 0) / n;
+  const uniqueX = new Set(xs).size;
+  if (uniqueX === 1) {
+    const x0 = xs[0];
+    const out = new Array(degree + 1).fill(0);
+    if (degree > 0 && x0 !== 0) out[0] = meanY / x0 ** degree;
+    else out[degree] = meanY;
+    return out;
+  }
+  if (uniqueX < degree + 1) {
+    const sub = polyFit(xs, ys, uniqueX - 1);
+    if (!sub) return null;
+    return [...new Array(degree + 1 - sub.length).fill(0), ...sub];
+  }
   const mu = xs.reduce((a, b) => a + b, 0) / n;
   const sd = Math.sqrt(xs.reduce((a, x) => a + (x - mu) ** 2, 0) / n) || 1;
   const u = xs.map((x) => (x - mu) / sd);
@@ -253,7 +268,9 @@ function polyFit(xs: number[], ys: number[], degree: number): number[] | null {
     }
   }
   const sol = solveLinear(A, b); // sol[j] multiplies u^j
-  if (!sol) return null;
+  if (!sol) {
+    return degree > 0 ? [...new Array(degree).fill(0), meanY] : [meanY];
+  }
   // expand Σ sol[j] ((x-mu)/sd)^j into powers of x
   const out = new Array(k).fill(0); // out[j] multiplies x^j
   let binom: number[] = [1];
@@ -360,15 +377,14 @@ const polyText = (coeffs: number[]) => polyLatex(coeffs).replace(/\^\{(\d)\}/g, 
 
 const DEGREE: Partial<Record<RegressionKind, number>> = { linear: 1, quadratic: 2, cubic: 3, quartic: 4 };
 
-export function minPointsFor(kind: RegressionKind): number {
-  const d = DEGREE[kind];
-  if (d) return d + 1;
-  return kind === 'sinusoidal' ? 4 : kind === 'logistic' ? 4 : 3;
+export function minPointsFor(_kind: RegressionKind): number {
+  return 2;
 }
 
 export function regress(kind: RegressionKind, xs: number[], ys: number[]): RegressionResult | null {
   const n = xs.length;
-  if (n < minPointsFor(kind) || new Set(xs).size < Math.min(minPointsFor(kind), 2)) return null;
+  if (n < 2 || ys.length !== n) return null;
+  const meanY = ys.reduce((a, b) => a + b, 0) / n;
 
   const finish = (
     predict: Fn1,
@@ -392,7 +408,6 @@ export function regress(kind: RegressionKind, xs: number[], ys: number[]): Regre
 
   const degree = DEGREE[kind];
   if (degree) {
-    if (new Set(xs).size < degree + 1) return null;
     const c = polyFit(xs, ys, degree);
     if (!c) return null;
     const predict = (x: number) => c.reduce((acc, k) => acc * x + k, 0);
@@ -409,7 +424,8 @@ export function regress(kind: RegressionKind, xs: number[], ys: number[]): Regre
 
   if (kind === 'logarithmic') {
     if (xs.some((x) => x <= 0)) return null;
-    const c = polyFit(xs.map(Math.log), ys, 1);
+    const logXs = xs.map(Math.log);
+    const c = new Set(logXs).size === 1 ? [0, meanY] : polyFit(logXs, ys, 1);
     if (!c) return null;
     const [b, a] = c;
     return finish((x) => a + b * Math.log(x), { a, b }, `y = ${num(a)} + ${num(b)} ln(x)`, `y=${num(a)}${b < 0 ? '-' : '+'}${num(Math.abs(b))}\\ln\\left(x\\right)`);
@@ -417,21 +433,25 @@ export function regress(kind: RegressionKind, xs: number[], ys: number[]): Regre
 
   if (kind === 'exponential') {
     const sign = ys.every((y) => y > 0) ? 1 : ys.every((y) => y < 0) ? -1 : 0;
-    if (!sign) return null;
-    const lin = polyFit(xs, ys.map((y) => Math.log(sign * y)), 1);
-    if (!lin) return null;
-    const start = [sign * Math.exp(lin[1]), lin[0]];
+    let start: [number, number] = [meanY || 1, 0];
+    if (sign && new Set(xs).size >= 2) {
+      const lin = polyFit(xs, ys.map((y) => Math.log(sign * y)), 1);
+      if (lin) start = [sign * Math.exp(lin[1]), lin[0]];
+    }
     const [a, b] = levenbergMarquardt((x, p) => p[0] * Math.exp(p[1] * x), xs, ys, start);
     return finish((x) => a * Math.exp(b * x), { a, b }, `y = ${num(a)}e^(${num(b)}x)`, `y=${num(a)}e^{${num(b)}x}`);
   }
 
   if (kind === 'power') {
     if (xs.some((x) => x <= 0)) return null;
+    const logXs = xs.map(Math.log);
     const sign = ys.every((y) => y > 0) ? 1 : ys.every((y) => y < 0) ? -1 : 0;
-    if (!sign) return null;
-    const lin = polyFit(xs.map(Math.log), ys.map((y) => Math.log(sign * y)), 1);
-    if (!lin) return null;
-    const [a, b] = levenbergMarquardt((x, p) => p[0] * x ** p[1], xs, ys, [sign * Math.exp(lin[1]), lin[0]]);
+    let start: [number, number] = [meanY || 1, 0];
+    if (sign && new Set(logXs).size >= 2) {
+      const lin = polyFit(logXs, ys.map((y) => Math.log(sign * y)), 1);
+      if (lin) start = [sign * Math.exp(lin[1]), lin[0]];
+    }
+    const [a, b] = levenbergMarquardt((x, p) => p[0] * x ** p[1], xs, ys, start);
     return finish((x) => a * x ** b, { a, b }, `y = ${num(a)}x^${num(b)}`, `y=${num(a)}x^{${num(b)}}`);
   }
 
@@ -441,47 +461,75 @@ export function regress(kind: RegressionKind, xs: number[], ys: number[]): Regre
     const minY = Math.min(...ys);
     const c0 = maxY + 0.1 * (maxY - minY || 1);
     const z = ys.map((y) => Math.log(Math.max(1e-9, c0 / Math.max(y, 1e-9) - 1)));
-    const lin = polyFit(xs, z, 1);
-    const start = lin ? [c0, Math.exp(lin[1]), -lin[0]] : [c0, 1, 1];
+    const lin = new Set(xs).size >= 2 ? polyFit(xs, z, 1) : null;
+    const start = lin ? [c0, Math.exp(lin[1]), -lin[0]] : [meanY * 2 || 1, 1, 0];
     const [c, a, b] = levenbergMarquardt((x, p) => p[0] / (1 + p[1] * Math.exp(-p[2] * x)), xs, ys, start, 600);
-    return finish((x) => c / (1 + a * Math.exp(-b * x)), { c, a, b }, `y = ${num(c)} / (1 + ${num(a)}e^(−${num(b)}x))`, `y=\\frac{${num(c)}}{1+${num(a)}e^{-${num(b)}x}}`);
+    const pred = (x: number) => c / (1 + a * Math.exp(-b * x));
+    if ([...xs.map(pred)].every(Number.isFinite)) {
+      return finish(pred, { c, a, b }, `y = ${num(c)} / (1 + ${num(a)}e^(−${num(b)}x))`, `y=\\frac{${num(c)}}{1+${num(a)}e^{-${num(b)}x}}`);
+    }
+    const fc = meanY * 2;
+    return finish((x) => fc / (1 + Math.exp(0 * x)), { c: fc, a: 1, b: 0 }, `y = ${num(fc)} / (1 + 1e^(−0x))`, `y=\\frac{${num(fc)}}{1+1e^{-0x}}`);
   }
 
   // sinusoidal: y = a·sin(b(x − c)) + d
+  const uniqueX = new Set(xs).size;
+  if (uniqueX === 1) {
+    return finish((_x) => meanY, { a: 0, b: 1, c: 0, d: meanY }, `y = 0 sin(1(x − 0)) + ${num(meanY)}`, `y=0\\sin\\left(1\\left(x-0\\right)\\right)+${num(meanY)}`);
+  }
   const range = Math.max(...xs) - Math.min(...xs) || 1;
   type Cand = { b: number; A: number; B: number; d: number; err: number };
   const cands: Cand[] = [];
-  for (let k = 1; k <= 400; k++) {
-    const b = (k * Math.PI) / range / 4; // up to ~100 half-cycles over the range
-    // linear LS for A·sin(bx) + B·cos(bx) + d
-    const M: number[][] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-    const v = [0, 0, 0];
-    xs.forEach((x, i) => {
-      const row = [Math.sin(b * x), Math.cos(b * x), 1];
-      for (let r = 0; r < 3; r++) {
-        v[r] += row[r] * ys[i];
-        for (let c = 0; c < 3; c++) M[r][c] += row[r] * row[c];
-      }
-    });
-    const sol = solveLinear(M, v);
-    if (!sol) continue;
-    const err = xs.reduce((a, x, i) => a + (ys[i] - (sol[0] * Math.sin(b * x) + sol[1] * Math.cos(b * x) + sol[2])) ** 2, 0);
-    cands.push({ b, A: sol[0], B: sol[1], d: sol[2], err });
+  if (uniqueX >= 3) {
+    for (let k = 1; k <= 400; k++) {
+      const b = (k * Math.PI) / range / 4; // up to ~100 half-cycles over the range
+      // linear LS for A·sin(bx) + B·cos(bx) + d
+      const M: number[][] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+      const v = [0, 0, 0];
+      xs.forEach((x, i) => {
+        const row = [Math.sin(b * x), Math.cos(b * x), 1];
+        for (let r = 0; r < 3; r++) {
+          v[r] += row[r] * ys[i];
+          for (let c = 0; c < 3; c++) M[r][c] += row[r] * row[c];
+        }
+      });
+      const sol = solveLinear(M, v);
+      if (!sol) continue;
+      const err = xs.reduce((a, x, i) => a + (ys[i] - (sol[0] * Math.sin(b * x) + sol[1] * Math.cos(b * x) + sol[2])) ** 2, 0);
+      cands.push({ b, A: sol[0], B: sol[1], d: sol[2], err });
+    }
   }
-  // Prefer the lowest frequency among (near-)equally good fits: higher ones are aliases
-  // of the same samples.
-  const minErr = Math.min(...cands.map((c) => c.err));
-  const best = cands.find((c) => c.err <= minErr * (1 + 1e-6) + 1e-9) ?? null;
-  if (!best) return null;
-  const amp0 = Math.hypot(best.A, best.B);
-  const phase0 = Math.atan2(best.B, best.A); // A sin + B cos = amp·sin(bx + phase)
-  const start = [amp0, best.b, -phase0 / best.b, best.d];
+  let start: [number, number, number, number];
+  if (cands.length > 0) {
+    // Prefer the lowest frequency among (near-)equally good fits: higher ones are aliases
+    // of the same samples.
+    const minErr = Math.min(...cands.map((c) => c.err));
+    const best = cands.find((c) => c.err <= minErr * (1 + 1e-6) + 1e-9)!;
+    const amp0 = Math.hypot(best.A, best.B);
+    const phase0 = Math.atan2(best.B, best.A); // A sin + B cos = amp·sin(bx + phase)
+    start = [amp0, best.b, -phase0 / best.b, best.d];
+  } else {
+    // Two distinct x values (e.g. 2-point dataset): fit a half-period sine curve through both group means
+    const grouped = new Map<number, number[]>();
+    xs.forEach((x, i) => grouped.set(x, [...(grouped.get(x) ?? []), ys[i]]));
+    const pts = [...grouped.entries()]
+      .sort((p, q) => p[0] - q[0])
+      .map(([x, vals]) => [x, vals.reduce((s, v) => s + v, 0) / vals.length] as const);
+    const [x1, y1] = pts[0];
+    const [x2, y2] = pts[pts.length - 1];
+    const d0 = (y1 + y2) / 2;
+    const a0 = Math.abs(y2 - y1) / 2;
+    const b0 = Math.PI / (x2 - x1);
+    const xm = (x1 + x2) / 2;
+    const c0 = y2 >= y1 ? xm : xm + (x2 - x1);
+    start = [a0, b0, c0, d0];
+  }
   let [a, b, c, d] = levenbergMarquardt((x, p) => p[0] * Math.sin(p[1] * (x - p[2])) + p[3], xs, ys, start, 400);
   if (a < 0) {
     a = -a;
     c += Math.PI / b;
   }
-  const period = (2 * Math.PI) / Math.abs(b);
+  const period = (2 * Math.PI) / Math.abs(b || 1);
   c = ((c % period) + period) % period; // tidy phase into one period
   return finish((x) => a * Math.sin(b * (x - c)) + d, { a, b, c, d }, `y = ${num(a)} sin(${num(b)}(x − ${num(c)})) + ${num(d)}`, `y=${num(a)}\\sin\\left(${num(b)}\\left(x-${num(c)}\\right)\\right)+${num(d)}`);
 }

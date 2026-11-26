@@ -63,7 +63,7 @@ const SCI_MAIN_LEFT: KeyDef[] = [
   ['^', <span key="ab"><i>a</i><sup className="text-[0.7em]"><i>b</i></sup></span>],
   ['|', <span key="abs">|<i>a</i>|</span>],
   ['sqrt(', '√', '!text-[18px]'],
-  ['nthroot(', nthRootGlyph, '!text-[17px]'],
+  ['nthroot(,)', nthRootGlyph, '!text-[17px]'],
   ['π', 'π'],
   ['sin(', 'sin', '!text-[14.5px]'],
   ['cos(', 'cos', '!text-[14.5px]'],
@@ -388,7 +388,7 @@ export function Keypad({
             <div className="grid grid-cols-3 gap-[4px]">
               <Key onClick={() => insert('^')} className="!text-[14.5px]"><i>a</i><sup className="text-[0.7em]"><i>b</i></sup></Key>
               <Key onClick={() => insert('sqrt(')} className="!text-[18px]">√</Key>
-              <Key onClick={() => insert('nthroot(')} className="!text-[17px]">{nthRootGlyph}</Key>
+              <Key onClick={() => insert('nthroot(,)')} className="!text-[17px]">{nthRootGlyph}</Key>
               <Key onClick={() => insert('exp(')} className="!text-[14.5px]"><i>e</i><sup className="text-[0.7em]"><i>x</i></sup></Key>
               <Key onClick={() => insert('abs(')} className="!text-[14px]">abs</Key>
               <Key onClick={() => insert('round(')} className="!text-[14px]">round</Key>

@@ -177,16 +177,13 @@ test('mobile viewport has no horizontal overflow', { skip: !pw }, async () => {
 const list = (page: Page) => page.locator('section[aria-label="Calculator"]').first();
 const blurRow = async (page: Page) => { await page.locator('canvas').first().click({ position: { x: 5, y: 5 } }); await page.waitForTimeout(150); };
 
-test('typing "table" offers Add table, not t/a/b/l sliders', { skip: !pw }, async () => {
+test('typing "table" instantly inserts a table, not t/a/b/l sliders', { skip: !pw }, async () => {
   const page = await open();
   await typeExpr(page, 'table');
   await page.waitForTimeout(150);
   const text = await list(page).innerText();
   assert.ok(!/add slider/.test(text), 'no slider offers for the word table');
-  await page.getByRole('button', { name: 'Add table' }).click();
-  await page.waitForTimeout(200);
-  assert.ok((await list(page).locator('ol input[inputmode="decimal"]').count()) >= 2, 'a table with editable cells replaced the helper row');
-  assert.equal(await page.getByRole('button', { name: 'Add table' }).count(), 0, 'the helper row is replaced by the table');
+  assert.ok((await list(page).locator('ol input[inputmode="decimal"]').count()) >= 2, 'a table with editable cells replaced the row immediately');
   assert.equal(await list(page).locator('ol input[aria-label^="Expression"]').count(), 0, 'the word "table" row is gone');
   await page.close();
 });

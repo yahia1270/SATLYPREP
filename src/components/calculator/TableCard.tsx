@@ -85,6 +85,11 @@ function PortalMenu({
   );
 }
 
+export interface TableCardHandle {
+  focusTop: () => void;
+  focusBottom: () => void;
+}
+
 interface Props {
   row: TableRowData;
   /** 1-based table number: the columns are called x₁/y₁, x₂/y₂, … */
@@ -95,6 +100,10 @@ interface Props {
   onCopyEquation: (text: string) => void;
   onCustomRegression: () => void;
   onFocusCell: () => void;
+  onArrowVertical?: (dir: 1 | -1) => void;
+  registerHandle?: (h: TableCardHandle | null) => void;
+  autoFocus?: boolean;
+  onAutoFocused?: () => void;
 }
 
 /** A table of x/y values (typed like a spreadsheet) with an optional regression underneath. */
@@ -107,15 +116,43 @@ export function TableCard({
   onCopyEquation,
   onCustomRegression,
   onFocusCell,
+  onArrowVertical,
+  registerHandle,
+  autoFocus,
+  onAutoFocused,
 }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const dropdownBtn = useRef<HTMLButtonElement | null>(null);
   const moreBtn = useRef<HTMLButtonElement | null>(null);
   const cellRefs = useRef(new Map<string, HTMLInputElement>());
+  const lastRowIdxRef = useRef(Math.max(0, row.cells.length - 1));
+  lastRowIdxRef.current = Math.max(0, row.cells.length - 1);
 
-  const focusCell = (r: number, col: 'x' | 'y') =>
-    requestAnimationFrame(() => cellRefs.current.get(`${r}:${col}`)?.focus());
+  const focusCell = (r: number, col: 'x' | 'y', caret: 'start' | 'end' | 'preserve' = 'end') =>
+    requestAnimationFrame(() => {
+      const el = cellRefs.current.get(`${r}:${col}`);
+      if (!el) return;
+      el.focus();
+      if (caret === 'start') el.setSelectionRange(0, 0);
+      else if (caret === 'end') el.setSelectionRange(el.value.length, el.value.length);
+    });
+
+  useLayoutEffect(() => {
+    if (!registerHandle) return;
+    registerHandle({
+      focusTop: () => focusCell(0, 'x', 'end'),
+      focusBottom: () => focusCell(lastRowIdxRef.current, 'x', 'end'),
+    });
+    return () => registerHandle(null);
+  }, [registerHandle]);
+
+  useEffect(() => {
+    if (!autoFocus) return;
+    focusCell(0, 'x', 'end');
+    onAutoFocused?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoFocus]);
 
   const setCell = (r: number, col: 'x' | 'y', value: string) => {
     const cells: TableCell[] = row.cells.map((c, i) => (i === r ? { ...c, [col]: value } : c));
@@ -144,14 +181,14 @@ export function TableCard({
 
   return (
     <div className="space-y-3" onFocusCapture={onFocusCell}>
-      <table className="border-collapse w-full max-w-[280px] table-fixed" style={serif}>
+      <table className="border-collapse w-full max-w-[290px] table-fixed" style={serif}>
         <thead>
           <tr>
-            <th className={`${headerCell} w-1/2 border-r border-[#9a9a9a]`}>
+            <th className={`${headerCell} w-[38%] border-r border-[#9a9a9a]`}>
               <i>x</i>
               <sub className="text-[13px]">{number}</sub>
             </th>
-            <th className={`${headerCell} w-1/2`}>
+            <th className={`${headerCell} w-[38%] border-r border-[#c8c8c8]`}>
               <span className="inline-flex items-center gap-1.5">
                 <button
                   type="button"
@@ -167,13 +204,19 @@ export function TableCard({
                 </span>
               </span>
             </th>
+            <th className={`${headerCell} w-[24%]`} aria-hidden="true" />
           </tr>
         </thead>
         <tbody>
           {row.cells.map((cell, r) => (
             <tr key={r}>
               {(['x', 'y'] as const).map((col) => (
-                <td key={col} className={`p-0 ${col === 'x' ? 'border-r border-[#9a9a9a]' : ''} border-b border-[#e4e4e4]`}>
+                <td
+                  key={col}
+                  className={`p-0 ${col === 'x' ? 'border-r border-[#9a9a9a]' : 'border-r border-[#c8c8c8]'} ${
+                    r < row.cells.length - 1 ? 'border-b border-[#e4e4e4]' : ''
+                  }`}
+                >
                   <input
                     ref={(el) => {
                       if (el) cellRefs.current.set(`${r}:${col}`, el);
@@ -186,16 +229,49 @@ export function TableCard({
                     value={cell[col]}
                     onChange={(e) => setCell(r, col, e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === 'ArrowDown') {
+                      const el = e.currentTarget;
+                      const selStart = el.selectionStart ?? 0;
+                      const selEnd = el.selectionEnd ?? selStart;
+                      if (e.key === 'Enter') {
                         e.preventDefault();
                         if (r + 1 >= row.cells.length) onChange({ cells: [...row.cells, { x: '', y: '' }] });
-                        focusCell(r + 1, col);
-                      } else if (e.key === 'ArrowUp' && r > 0) {
+                        focusCell(r + 1, col, 'end');
+                      } else if (e.key === 'ArrowDown') {
                         e.preventDefault();
-                        focusCell(r - 1, col);
-                      } else if (e.key === 'Tab' && !e.shiftKey && col === 'x') {
+                        if (r + 1 < row.cells.length) {
+                          focusCell(r + 1, col, 'end');
+                        } else if (cell.x.trim() !== '' || cell.y.trim() !== '') {
+                          onChange({ cells: [...row.cells, { x: '', y: '' }] });
+                          focusCell(r + 1, col, 'end');
+                        } else {
+                          onArrowVertical?.(1);
+                        }
+                      } else if (e.key === 'ArrowUp') {
                         e.preventDefault();
-                        focusCell(r, 'y');
+                        if (r > 0) focusCell(r - 1, col, 'end');
+                        else onArrowVertical?.(-1);
+                      } else if (e.key === 'ArrowRight' && col === 'x' && selStart === el.value.length && selEnd === el.value.length) {
+                        e.preventDefault();
+                        focusCell(r, 'y', 'start');
+                      } else if (e.key === 'ArrowLeft' && col === 'y' && selStart === 0 && selEnd === 0) {
+                        e.preventDefault();
+                        focusCell(r, 'x', 'end');
+                      } else if (e.key === 'Tab' && !e.shiftKey) {
+                        e.preventDefault();
+                        if (col === 'x') {
+                          focusCell(r, 'y', 'end');
+                        } else {
+                          if (r + 1 >= row.cells.length) onChange({ cells: [...row.cells, { x: '', y: '' }] });
+                          focusCell(r + 1, 'x', 'end');
+                        }
+                      } else if (e.key === 'Tab' && e.shiftKey) {
+                        if (col === 'y') {
+                          e.preventDefault();
+                          focusCell(r, 'x', 'end');
+                        } else if (r > 0) {
+                          e.preventDefault();
+                          focusCell(r - 1, 'y', 'end');
+                        }
                       } else if (e.key === 'Backspace' && !cell[col] && col === 'x' && !cell.y) {
                         if (removeRowIfEmpty(r)) e.preventDefault();
                       }
@@ -205,24 +281,11 @@ export function TableCard({
                   />
                 </td>
               ))}
+              <td className={r < row.cells.length - 1 ? 'border-b border-[#e4e4e4]' : ''} aria-hidden="true" />
             </tr>
           ))}
         </tbody>
       </table>
-
-      {!regression && (
-        <button
-          type="button"
-          onClick={() =>
-            onChange({
-              regression: { kind: 'linear', color: '#2d70b3', plotResiduals: false },
-            })
-          }
-          className="inline-flex items-center gap-2 text-[13px] text-[#3e73cc] hover:underline"
-        >
-          <WaveIcon color="#2d70b3" size={22} /> Add regression
-        </button>
-      )}
 
       {regression && (
         <div className="relative space-y-2">
@@ -340,33 +403,35 @@ export function TableCard({
                 </div>
                 <div className="text-[18px] leading-8 overflow-x-auto" dangerouslySetInnerHTML={{ __html: tex(equationTex) }} />
               </div>
-              <div>
-                <div className="text-[11px] tracking-wide text-[#6b6b6b]" style={{ fontFamily: 'Arial, sans-serif' }}>STATISTICS</div>
-                <div className="text-[17px] leading-7">
-                  <div dangerouslySetInnerHTML={{ __html: tex(stat('R^{2}', fit.r2)) }} />
-                  {fit.r !== undefined && <div dangerouslySetInnerHTML={{ __html: tex(stat('r', fit.r)) }} />}
+              <div className="flex flex-wrap items-start gap-8">
+                <div>
+                  <div className="text-[11px] tracking-wide text-[#6b6b6b]" style={{ fontFamily: 'Arial, sans-serif' }}>STATISTICS</div>
+                  <div className="text-[17px] leading-7">
+                    <div dangerouslySetInnerHTML={{ __html: tex(stat('R^{2}', fit.r2)) }} />
+                    {fit.r !== undefined && <div dangerouslySetInnerHTML={{ __html: tex(stat('r', fit.r)) }} />}
+                  </div>
                 </div>
-              </div>
-              <div>
-                <div className="text-[11px] tracking-wide text-[#6b6b6b]" style={{ fontFamily: 'Arial, sans-serif' }}>RESIDUALS</div>
-                <div className="flex items-center gap-2 text-[17px]">
-                  <span dangerouslySetInnerHTML={{ __html: tex(`e_{${number}}`) }} />
-                  <button
-                    type="button"
-                    aria-pressed={regression.plotResiduals}
-                    onClick={() => onChange({ regression: { ...regression, plotResiduals: !regression.plotResiduals } })}
-                    className={`px-2.5 py-0.5 rounded border text-[13px] ${
-                      regression.plotResiduals ? 'bg-[#3e73cc] border-[#3e73cc] text-white' : 'bg-[#f1f1f1] border-[#c3c3c3] text-[#222] hover:bg-[#e6e6e6]'
-                    }`}
-                    style={{ fontFamily: 'Arial, sans-serif' }}
-                  >
-                    plot
-                  </button>
-                  {regression.plotResiduals && fit.residuals.length > 0 && (
-                    <span className="text-[12px] text-[#666]" style={{ fontFamily: 'Arial, sans-serif' }}>
-                      points (x{number}, e{number}) graphed
-                    </span>
-                  )}
+                <div>
+                  <div className="text-[11px] tracking-wide text-[#6b6b6b]" style={{ fontFamily: 'Arial, sans-serif' }}>RESIDUALS</div>
+                  <div className="flex items-center gap-2 text-[17px]">
+                    <span dangerouslySetInnerHTML={{ __html: tex(`e_{${number}}`) }} />
+                    <button
+                      type="button"
+                      aria-pressed={regression.plotResiduals}
+                      onClick={() => onChange({ regression: { ...regression, plotResiduals: !regression.plotResiduals } })}
+                      className={`px-2.5 py-0.5 rounded border text-[13px] ${
+                        regression.plotResiduals ? 'bg-[#3e73cc] border-[#3e73cc] text-white' : 'bg-[#f1f1f1] border-[#c3c3c3] text-[#222] hover:bg-[#e6e6e6]'
+                      }`}
+                      style={{ fontFamily: 'Arial, sans-serif' }}
+                    >
+                      plot
+                    </button>
+                    {regression.plotResiduals && fit.residuals.length > 0 && (
+                      <span className="text-[12px] text-[#666]" style={{ fontFamily: 'Arial, sans-serif' }}>
+                        points (x{number}, e{number}) graphed
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>

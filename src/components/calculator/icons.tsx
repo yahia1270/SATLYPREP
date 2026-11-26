@@ -66,6 +66,18 @@ export function TableGlyph({ color = '#6b7280' }: { color?: string }) {
   );
 }
 
+/** Scatter dots + diagonal trendline icon shown in the table gutter to add regression. */
+export function RegressionIcon({ color = '#ffffff', size = 24 }: { color?: string; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M5 19 L19 5" stroke={color} strokeWidth="1.75" strokeLinecap="round" />
+      <circle cx="5.5" cy="9.5" r="2.1" fill={color} />
+      <circle cx="11.5" cy="17.5" r="2.1" fill={color} />
+      <circle cx="17.5" cy="12" r="2.1" fill={color} />
+    </svg>
+  );
+}
+
 export function WarningIcon({ size = 24 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" role="img" aria-label="This expression has a problem">

@@ -63,7 +63,7 @@ export const BUILTIN_FUNCTIONS: Record<string, number> = {
 };
 export const CONSTANTS: Record<string, number> = { pi: Math.PI, e: Math.E, tau: 2 * Math.PI, infinity: Infinity, ans: NaN };
 
-const RESERVED = Object.keys(BUILTIN_FUNCTIONS).concat(Object.keys(CONSTANTS)).sort(
+const RESERVED = Object.keys(BUILTIN_FUNCTIONS).concat(Object.keys(CONSTANTS), ['theta']).sort(
   (a, b) => b.length - a.length
 );
 
@@ -89,6 +89,7 @@ function normalize(src: string): string {
     .replace(/≥/g, '>=')
     .replace(/π/g, ' pi ')
     .replace(/τ/g, ' tau ')
+    .replace(/θ/g, ' theta ')
     .replace(/∞/g, ' infinity ')
     .replace(/∑/g, ' sum ')
     .replace(/∏/g, ' prod ')
@@ -187,13 +188,28 @@ export function tokenize(src: string): Tok[] {
       }
       for (const name of splitIdentifier(run)) toks.push({ t: 'id', v: name });
       i = j;
-      // subscript on the last letter: x_1, y_12, a_{1}
-      if (s[i] === '_') {
-        const m = /^_(?:\{([A-Za-z0-9]+)\}|([0-9]+|[A-Za-z]))/.exec(s.slice(i));
-        const last = toks[toks.length - 1];
-        if (!m || !last || last.t !== 'id' || last.v.length !== 1) throw new ParseError('Bad subscript');
-        last.v = `${last.v}_${m[1] ?? m[2]}`;
-        i += m[0].length;
+      // subscript on the last letter: x_1, y_12, a_{1} or direct x1, y12
+      const last = toks[toks.length - 1];
+      if (last && last.t === 'id') {
+        if (s[i] === '_' || (last.v.length === 1 && /[0-9]/.test(s[i]))) {
+          const m = s[i] === '_'
+            ? new RegExp(`^_(?:\\{([A-Za-z0-9${CARET}]+)\\}|([0-9${CARET}]+|[A-Za-z]))`).exec(s.slice(i))
+            : new RegExp(`^([0-9${CARET}]+)`).exec(s.slice(i));
+          if (m && last.v.length === 1) {
+            const sub = s[i] === '_' ? (m[1] ?? m[2]) : m[1];
+            last.v = `${last.v}_${sub}`;
+            i += m[0].length;
+          } else if (s[i] === '_') {
+            if (s.slice(i + 1).startsWith(CARET)) {
+              last.v = `${last.v}_${CARET}`;
+              i += 1 + CARET.length;
+            } else {
+              throw new ParseError('Bad subscript');
+            }
+          }
+        }
+      } else if (s[i] === '_') {
+        throw new ParseError('Bad subscript');
       }
       continue;
     }
@@ -424,7 +440,11 @@ class Parser {
       return args;
     }
     for (;;) {
-      args.push(this.parseExpr());
+      if (this.lenient && (this.isOp(',') || this.isOp(close))) {
+        args.push({ type: 'var', name: PLACEHOLDER });
+      } else {
+        args.push(this.parseExpr());
+      }
       if (this.isOp(',')) {
         this.pos++;
         continue;

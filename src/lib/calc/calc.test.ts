@@ -73,7 +73,13 @@ const sin = regress('sinusoidal', Array.from({ length: 24 }, (_, i) => i * 0.5),
 ok(near(sin.params.a, 3) && near(sin.params.b, 0.8) && near(sin.params.d, 5), 'sinusoidal');
 const lg = regress('logistic', [0,1,2,3,4,5,6,7,8,9], [0,1,2,3,4,5,6,7,8,9].map((x) => 10 / (1 + 20 * Math.exp(-0.9 * x))))!;
 ok(near(lg.params.c, 10) && near(lg.params.a, 20) && near(lg.params.b, 0.9), 'logistic');
-ok(regress('quartic', [0, 1, 2], [0, 1, 2]) === null, 'quartic needs enough points');
+ok(regress('quartic', [0], [0]) === null, 'regress needs at least 2 points');
+for (const k of ['linear', 'quadratic', 'cubic', 'quartic', 'exponential', 'logarithmic', 'power', 'logistic', 'sinusoidal'] as const) {
+  const fit2 = regress(k, [1, 2], [2, 5]);
+  ok(fit2 !== null && Number.isFinite(fit2.r2), `2-point ${k} regression succeeds`);
+  const fitSameX = regress(k, [2, 2], [2, 3]);
+  ok(fitSameX !== null && Number.isFinite(fitSameX.r2), `repeated-x ${k} regression succeeds`);
+}
 if (fails > 0) process.exit(1);
 // --- Desmos extras: restrictions, calculus, distributions, points ---
 {

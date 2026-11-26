@@ -17,6 +17,118 @@ function stepSize(value: string, pos: number, dir: 1 | -1): number {
   return 1;
 }
 
+interface NthrootSpan {
+  nthStart: number;
+  open: number;
+  comma: number;
+  close: number;
+}
+
+/** Finds an enclosing `nthroot(index, radicand)` call around caret position `pos`. */
+function findEnclosingNthroot(value: string, pos: number): NthrootSpan | null {
+  let depth = 0;
+  for (let i = pos - 1; i >= 0; i--) {
+    const ch = value[i];
+    if (ch === ')') depth++;
+    else if (ch === '(') {
+      if (depth > 0) {
+        depth--;
+        continue;
+      }
+      if (i >= 7 && value.slice(i - 7, i).toLowerCase() === 'nthroot') {
+        let d = 0;
+        let comma = -1;
+        let close = -1;
+        for (let j = i + 1; j < value.length; j++) {
+          const c = value[j];
+          if (c === '(') d++;
+          else if (c === ')') {
+            if (d === 0) {
+              close = j;
+              break;
+            }
+            d--;
+          } else if (c === ',' && d === 0 && comma < 0) {
+            comma = j;
+          }
+        }
+        if (close >= 0 && pos > close) return null;
+        return { nthStart: i - 7, open: i, comma, close };
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
+function moveCaretFrom(value: string, from: number, dir: 1 | -1): number {
+  if (dir === 1 && value.slice(from, from + 8).toLowerCase() === 'nthroot(') return from + 8;
+  if (dir === -1) {
+    const nth = findEnclosingNthroot(value, from);
+    if (nth && from === nth.open + 1) return nth.nthStart;
+  }
+  if (dir === 1 && from < value.length - 1 && value[from + 1] === '_' && /[A-Za-zπθτ]/.test(value[from])) {
+    return from + 2;
+  }
+  if (dir === -1 && from > 1 && value[from - 1] === '_' && /[A-Za-zπθτ]/.test(value[from - 2])) {
+    return from - 2;
+  }
+  return Math.max(0, Math.min(value.length, from + dir * stepSize(value, from, dir)));
+}
+
+type ExpandedKind = 'nthroot' | 'sqrt' | 'cbrt' | 'abs' | 'sum' | 'prod' | 'int';
+
+interface ShortcutResult {
+  next: string;
+  caret: number;
+  expanded?: { caret: number; kind: ExpandedKind; len: number };
+}
+
+/** Instantly turns typed math keywords/operators into templates or symbols (like Desmos). */
+function expandTypedShortcut(prev: string, next: string, caret: number): ShortcutResult | null {
+  if (next.length <= prev.length || next.length - prev.length > 2) return null;
+  const before = next.slice(0, caret);
+  const after = next.slice(caret);
+  if (/^[A-Za-z_(]/.test(after)) return null;
+
+  const replaceSuffix = (matchedLen: number, replacement: string, caretOffset: number, kind?: ExpandedKind): ShortcutResult => {
+    const head = before.slice(0, before.length - matchedLen);
+    const outCaret = head.length + caretOffset;
+    return {
+      next: head + replacement + after,
+      caret: outCaret,
+      expanded: kind ? { caret: outCaret, kind, len: replacement.length } : undefined,
+    };
+  };
+
+  if (before.endsWith('<=')) return replaceSuffix(2, '≤', 1);
+  if (before.endsWith('>=')) return replaceSuffix(2, '≥', 1);
+
+  if (/nthroot$/i.test(before)) return replaceSuffix(7, 'nthroot(,)', 8, 'nthroot');
+  if (/sqrt$/i.test(before)) return replaceSuffix(4, 'sqrt()', 5, 'sqrt');
+  if (/cbrt$/i.test(before)) return replaceSuffix(4, 'cbrt()', 5, 'cbrt');
+  if (/abs$/i.test(before)) return replaceSuffix(3, 'abs()', 4, 'abs');
+  if (/(?<![A-Za-z])sum$/i.test(before)) return replaceSuffix(3, 'sum_{n=1}^{5} ', 13, 'sum');
+  if (/(?<![A-Za-z])prod$/i.test(before)) return replaceSuffix(4, 'prod_{n=1}^{5} ', 14, 'prod');
+  if (/(?<![A-Za-z])int$/i.test(before)) return replaceSuffix(3, 'int_{0}^{1} ', 12, 'int');
+
+  if (/infinity$/i.test(before)) return replaceSuffix(8, '∞', 1);
+  if (/infty$/i.test(before)) return replaceSuffix(5, '∞', 1);
+  if (/theta$/i.test(before)) return replaceSuffix(5, 'θ', 1);
+  if (/tau$/i.test(before)) return replaceSuffix(3, 'τ', 1);
+  if (/pi$/i.test(before)) return replaceSuffix(2, 'π', 1);
+
+  // Subscript when writing a number immediately after a letter (e.g. x1 → x_1, y1 → y_1)
+  const subMatch = /(?<![A-Za-z_])([A-DF-Za-df-zπθτ]|(?<![0-9])[Ee])([0-9])$/.exec(before);
+  if (subMatch) {
+    const letter = subMatch[1];
+    const digit = subMatch[2];
+    return replaceSuffix(letter.length + digit.length, `${letter}_${digit}`, letter.length + 1 + digit.length);
+  }
+
+  return null;
+}
+
 function renderTex(tex: string): string {
   try {
     return katex.renderToString(tex, { throwOnError: false, displayMode: false, output: 'html' });
@@ -100,6 +212,7 @@ export function MathRow({
    * one, always lands in the right place.
    */
   const pendingSel = useRef<number | null>(null);
+  const justExpanded = useRef<{ caret: number; kind: ExpandedKind; len: number } | null>(null);
 
   const setSelection = (pos: number) => {
     pendingSel.current = pos;
@@ -134,8 +247,19 @@ export function MathRow({
       insert: (text) => {
         const el = inputRef.current;
         if (!el) return;
+        justExpanded.current = null;
         const start = el.selectionStart ?? el.value.length;
         const end = el.selectionEnd ?? start;
+        if (text === 'nthroot(,)') {
+          apply(el.value.slice(0, start) + 'nthroot(,)' + el.value.slice(end), start + 8);
+          return;
+        }
+        if (/^[0-9]$/.test(text) && start === end) {
+          const beforeCursor = el.value.slice(0, start);
+          if (/(?<![A-Za-z_])([A-DF-Za-df-zπθτ]|(?<![0-9])[Ee])$/.test(beforeCursor)) {
+            text = '_' + text;
+          }
+        }
         // function names and roots open a pair: sin( → sin(|)
         const open = text.endsWith('(') ? '(' : null;
         const full = open ? text + ')' : text;
@@ -144,20 +268,57 @@ export function MathRow({
       moveCaret: (delta) => {
         const el = inputRef.current;
         if (!el) return;
+        justExpanded.current = null;
         const from = el.selectionStart ?? 0;
         const dir = delta < 0 ? -1 : 1;
-        const pos = Math.max(0, Math.min(el.value.length, from + dir * stepSize(el.value, from, dir)));
-        setSelection(pos);
+        setSelection(moveCaretFrom(el.value, from, dir));
       },
       backspace: () => {
         const el = inputRef.current;
         if (!el) return;
+        justExpanded.current = null;
         const start = el.selectionStart ?? el.value.length;
         const end = el.selectionEnd ?? start;
         if (start === end && start === 0) return;
+        if (start === end) {
+          if (start >= 2 && el.value.slice(start - 2, start).startsWith('_') && /[0-9]/.test(el.value[start - 1])) {
+            apply(el.value.slice(0, start - 2) + el.value.slice(start), start - 2);
+            return;
+          }
+          if (start >= 1 && el.value[start - 1] === '_') {
+            apply(el.value.slice(0, start - 1) + el.value.slice(start), start - 1);
+            return;
+          }
+          const nth = findEnclosingNthroot(el.value, start);
+          if (nth && nth.comma >= 0 && nth.close >= 0) {
+            const idxEmpty = nth.comma === nth.open + 1;
+            const radEmpty = nth.close === nth.comma + 1;
+            if ((start === nth.open + 1 || start === nth.comma + 1) && idxEmpty && radEmpty) {
+              apply(el.value.slice(0, nth.nthStart) + el.value.slice(nth.close + 1), nth.nthStart);
+              return;
+            }
+            if (start === nth.comma + 1) {
+              setSelection(nth.comma);
+              return;
+            }
+            if (start === nth.open + 1 && idxEmpty) {
+              apply(el.value.slice(0, nth.nthStart) + el.value.slice(nth.comma + 1, nth.close) + el.value.slice(nth.close + 1), nth.nthStart);
+              return;
+            }
+          }
+          if (CLOSERS[el.value[start - 1]] === el.value[start]) {
+            const atomLen = start > 1 ? stepSize(el.value, start - 1, -1) : 0;
+            const isAtom = atomLen > 1 && ATOMS.some((a) => a.length === atomLen && el.value.slice(start - 1 - atomLen, start - 1).toLowerCase() === a.toLowerCase());
+            if (isAtom) {
+              apply(el.value.slice(0, start - 1 - atomLen) + el.value.slice(start + 1), start - 1 - atomLen);
+              return;
+            }
+            apply(el.value.slice(0, start - 1) + el.value.slice(start + 1), start - 1);
+            return;
+          }
+        }
         const from = start === end ? start - stepSize(el.value, start, -1) : start;
-        const pairClosed = start === end && CLOSERS[el.value[from]] === el.value[end];
-        apply(el.value.slice(0, from) + el.value.slice(pairClosed ? end + 1 : end), from);
+        apply(el.value.slice(0, from) + el.value.slice(end), from);
       },
     });
     return () => registerHandle(null);
@@ -314,13 +475,65 @@ export function MathRow({
         }}
         onKeyUp={syncCaret}
         onChange={(e) => {
-          onChange(e.target.value);
-          setCaret(e.target.selectionStart ?? e.target.value.length);
+          const nextVal = e.target.value;
+          const nextCaret = e.target.selectionStart ?? nextVal.length;
+          const shortcut = expandTypedShortcut(value, nextVal, nextCaret);
+          if (shortcut) {
+            justExpanded.current = shortcut.expanded ?? null;
+            apply(shortcut.next, shortcut.caret);
+            return;
+          }
+          justExpanded.current = null;
+          onChange(nextVal);
+          setCaret(nextCaret);
         }}
         onKeyDown={(e) => {
           const el = e.currentTarget;
           const start = el.selectionStart ?? el.value.length;
           const end = el.selectionEnd ?? start;
+          const je = justExpanded.current;
+          if (je && start === end && start === je.caret && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            if ((je.kind === 'sqrt' || je.kind === 'cbrt' || je.kind === 'nthroot' || je.kind === 'abs') && e.key === '(') {
+              e.preventDefault();
+              justExpanded.current = null;
+              return;
+            }
+            if (je.kind === 'sum' && e.key === '(') {
+              e.preventDefault();
+              justExpanded.current = null;
+              const prefixStart = start - je.len;
+              apply(el.value.slice(0, prefixStart) + 'sum()' + el.value.slice(start), prefixStart + 4);
+              return;
+            }
+            if ((je.kind === 'sum' || je.kind === 'prod' || je.kind === 'int') && e.key === '_') {
+              e.preventDefault();
+              justExpanded.current = null;
+              const prefixStart = start - je.len;
+              apply(el.value.slice(0, prefixStart) + `${je.kind}_` + el.value.slice(start), prefixStart + je.kind.length + 1);
+              return;
+            }
+          }
+          if (e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'Meta') {
+            justExpanded.current = null;
+          }
+          const nth = start === end ? findEnclosingNthroot(el.value, start) : null;
+          if (nth && nth.comma >= 0) {
+            if (e.key === 'Tab' && !e.shiftKey && start <= nth.comma) {
+              e.preventDefault();
+              setSelection(nth.comma + 1);
+              return;
+            }
+            if (e.key === 'Tab' && e.shiftKey && start > nth.comma) {
+              e.preventDefault();
+              setSelection(nth.comma);
+              return;
+            }
+            if (e.key === ',' && start === nth.comma) {
+              e.preventDefault();
+              setSelection(nth.comma + 1);
+              return;
+            }
+          }
           if (e.key === 'Enter') {
             e.preventDefault();
             onEnter();
@@ -337,19 +550,44 @@ export function MathRow({
           } else if ((e.key === ')' || e.key === ']') && el.value[start] === e.key && start === end) {
             e.preventDefault(); // type over the auto-inserted closer
             setSelection(start + 1);
+          } else if (e.key === 'Backspace' && start === end && start >= 2 && el.value.slice(start - 2, start).startsWith('_') && /[0-9]/.test(el.value[start - 1])) {
+            e.preventDefault();
+            apply(el.value.slice(0, start - 2) + el.value.slice(start), start - 2);
+          } else if (e.key === 'Backspace' && start === end && start >= 1 && el.value[start - 1] === '_') {
+            e.preventDefault();
+            apply(el.value.slice(0, start - 1) + el.value.slice(start), start - 1);
+          } else if (e.key === 'Backspace' && start === end && nth && nth.comma >= 0 && nth.close >= 0) {
+            const idxEmpty = nth.comma === nth.open + 1;
+            const radEmpty = nth.close === nth.comma + 1;
+            if ((start === nth.open + 1 || start === nth.comma + 1) && idxEmpty && radEmpty) {
+              e.preventDefault();
+              apply(el.value.slice(0, nth.nthStart) + el.value.slice(nth.close + 1), nth.nthStart);
+            } else if (start === nth.comma + 1) {
+              e.preventDefault();
+              setSelection(nth.comma);
+            } else if (start === nth.open + 1 && idxEmpty) {
+              e.preventDefault();
+              apply(el.value.slice(0, nth.nthStart) + el.value.slice(nth.comma + 1, nth.close) + el.value.slice(nth.close + 1), nth.nthStart);
+            }
           } else if (e.key === 'Backspace' && start === end && start > 0 && CLOSERS[el.value[start - 1]] === el.value[start]) {
-            e.preventDefault(); // delete an empty pair together
-            apply(el.value.slice(0, start - 1) + el.value.slice(start + 1), start - 1);
+            e.preventDefault(); // delete an empty pair (and any preceding atom like sqrt/abs/sin) together
+            const atomLen = start > 1 ? stepSize(el.value, start - 1, -1) : 0;
+            const isAtom = atomLen > 1 && ATOMS.some((a) => a.length === atomLen && el.value.slice(start - 1 - atomLen, start - 1).toLowerCase() === a.toLowerCase());
+            if (isAtom) {
+              apply(el.value.slice(0, start - 1 - atomLen) + el.value.slice(start + 1), start - 1 - atomLen);
+            } else {
+              apply(el.value.slice(0, start - 1) + el.value.slice(start + 1), start - 1);
+            }
           } else if (e.key === 'Backspace' && start === end && start > 0 && stepSize(el.value, start, -1) > 1) {
             e.preventDefault(); // delete a whole function name (sin, sqrt, …)
             const n = stepSize(el.value, start, -1);
             apply(el.value.slice(0, start - n) + el.value.slice(start), start - n);
           } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && start === end && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
             const dir = e.key === 'ArrowLeft' ? -1 : 1;
-            const n = stepSize(el.value, start, dir);
-            if (n > 1) {
+            const nextPos = moveCaretFrom(el.value, start, dir);
+            if (nextPos !== start + dir) {
               e.preventDefault();
-              setSelection(start + dir * n);
+              setSelection(nextPos);
             }
           }
         }}
