@@ -160,7 +160,7 @@ export function GraphingCalculatorPanel({ isOpen, onClose, className = '' }: Gra
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const dragProps: React.HTMLAttributes<HTMLDivElement> = {
     onPointerDown: (e) => {
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* ignore */ }
       drag.current = { x: e.clientX, y: e.clientY, left: box.left, top: box.top };
     },
     onPointerMove: (e) => {

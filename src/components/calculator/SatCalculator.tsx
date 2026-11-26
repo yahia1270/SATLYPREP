@@ -249,7 +249,7 @@ function DesmosSlider({
           setDragging(true);
           onDragEnd?.();
           try {
-            e.currentTarget.setPointerCapture(e.pointerId);
+            try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
           } catch {
             // ignore synthetic events
           }

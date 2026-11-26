@@ -1048,7 +1048,7 @@ export function GraphCanvas({
         role="img"
         aria-label="Graph"
         onPointerDown={(e) => {
-          (e.target as HTMLElement).setPointerCapture(e.pointerId);
+          try { (e.target as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic / non-active pointer */ }
           const p = localXY(e);
           pointers.current.set(e.pointerId, p);
           if (pointers.current.size === 1) {

@@ -242,7 +242,7 @@ export function MathRow({
         if (!drag.moved && Math.abs(dx) > 4 && Math.abs(dx) >= Math.abs(dy)) {
           drag.moved = true;
           try {
-            e.currentTarget.setPointerCapture(e.pointerId);
+            try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
           } catch {
             // ignore synthetic events
           }
