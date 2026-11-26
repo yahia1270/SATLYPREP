@@ -1,4 +1,4 @@
-import { CARET, PLACEHOLDER, parseLine, type Node, type RelOp } from './parser.ts';
+import { CARET, PLACEHOLDER, parseLine, type Condition, type Node, type RelOp } from './parser.ts';
 
 /** Precedence used to decide where parentheses are needed when printing. */
 const PREC = { add: 1, mul: 2, neg: 3, pow: 4, atom: 5 } as const;
@@ -55,6 +55,8 @@ function toLatexCore(n: Node): string {
       return formatNum(n.value);
     case 'var': {
       if (n.name === 'pi') return '\\pi ';
+      if (n.name === 'tau') return '\\tau ';
+      if (n.name === 'infinity') return '\\infty ';
       if (n.name === PLACEHOLDER) return '{\\color{#c4c4c4}\\blacksquare}';
       if (n.name === CARET) return '{\\color{#2f6fb5}\\rule[-0.25em]{0.07em}{1.15em}}';
       const sub = /^([A-Za-z])_(.+)$/.exec(n.name);
@@ -84,8 +86,19 @@ function toLatexCore(n: Node): string {
       const needDot = !rightIsParenthesized && (startsWithNumber(right) || left.type === 'fact');
       return needDot ? `${l}\\cdot ${r}` : `${l}${r}`;
     }
+    case 'big': {
+      const op = n.kind === 'sum' ? '\\sum' : n.kind === 'prod' ? '\\prod' : '\\int';
+      const lower = n.kind === 'int' ? inner(n.lo) : `${n.v}=${inner(n.lo)}`;
+      const tail = n.kind === 'int' ? `\\,d${n.v}` : '';
+      return `${op}_{${lower}}^{${inner(n.hi)}}${wrap(n.body, PREC.mul)}${tail}`;
+    }
+    case 'deriv':
+      return `\\frac{d}{d${n.v}}${wrap(n.body, PREC.atom)}`;
+    case 'member':
+      return `${toLatex(n.obj)}.\\operatorname{${n.name}}${n.args.length ? paren(n.args.map(toLatex).join(',\\ ')) : ''}`;
     case 'call': {
       const args = n.args.map(toLatex);
+      if (n.prime) return `${n.name}${"'".repeat(n.prime)}${paren(args.join(',\\ '))}`;
       switch (n.name) {
         case 'sqrt':
           return `\\sqrt{${n.args[0] ? inner(n.args[0]) : ''}}`;
@@ -109,6 +122,14 @@ function toLatexCore(n: Node): string {
   }
 }
 
+function restrictLatex(r?: Condition[]): string {
+  if (!r || r.length === 0) return '';
+  const body = r
+    .map((c) => c.nodes.map((nd, i) => `${toLatex(nd)}${i < c.ops.length ? REL_LATEX[c.ops[i]] : ''}`).join(''))
+    .join(',\\ ');
+  return `\\ \\left\\{${body}\\right\\}`;
+}
+
 const REL_LATEX: Record<RelOp, string> = { '=': '=', '<': '<', '>': '>', '<=': '\\le ', '>=': '\\ge ', '~': '\\sim ' };
 
 /** LaTeX for a whole calculator line, or null if it can't be parsed (show the raw text then). */
@@ -116,7 +137,7 @@ export function lineToLatex(text: string, userFunctions: Set<string>): string | 
   try {
     const line = parseLine(text, userFunctions);
     const lhs = toLatex(line.lhs);
-    return line.op && line.rhs ? `${lhs}${REL_LATEX[line.op]}${toLatex(line.rhs)}` : lhs;
+    return (line.op && line.rhs ? `${lhs}${REL_LATEX[line.op]}${toLatex(line.rhs)}` : lhs) + restrictLatex(line.restrict);
   } catch {
     return null;
   }
@@ -133,7 +154,7 @@ export function editingLatex(text: string, caret: number, userFunctions: Set<str
   try {
     const line = parseLine(withCaret, userFunctions, true);
     const lhs = toLatex(line.lhs);
-    return line.op && line.rhs ? `${lhs}${REL_LATEX[line.op]}${toLatex(line.rhs)}` : lhs;
+    return (line.op && line.rhs ? `${lhs}${REL_LATEX[line.op]}${toLatex(line.rhs)}` : lhs) + restrictLatex(line.restrict);
   } catch {
     return null;
   }
@@ -144,7 +165,7 @@ export function lenientLatex(text: string, userFunctions: Set<string>): string |
   try {
     const line = parseLine(text, userFunctions, true);
     const lhs = toLatex(line.lhs);
-    return line.op && line.rhs ? `${lhs}${REL_LATEX[line.op]}${toLatex(line.rhs)}` : lhs;
+    return (line.op && line.rhs ? `${lhs}${REL_LATEX[line.op]}${toLatex(line.rhs)}` : lhs) + restrictLatex(line.restrict);
   } catch {
     return null;
   }

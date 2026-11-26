@@ -60,7 +60,7 @@ ok(formatNumber(0.1+0.2) === '0.3', 'format');
 // --- table lists, custom fits, subscripts, regression models ---
 const lists = { x_1: [1, 2, 3, 4], y_1: [3.1, 4.9, 7.2, 8.8] };
 const ML = (ts: string[]) => buildModel(ts.map((t, i) => ({ id: String(i), text: t, color: '#000' })), 'rad', lists).items;
-let li = ML(['mean(y_1)', 'median(x_1)', 'sum(x_1)', 'y_1 ~ m x_1 + b', 'repeat(x_1,y_1)', 'tab']);
+let li = ML(['mean(y_1)', 'median(x_1)', 'sum(x_1)', 'y_1 ~ m x_1 + b', 'frobnicate(x_1,y_1)', 'tab']);
 ok(li[0].value === 6 && li[1].value === 2.5 && li[2].value === 10, 'list stats');
 ok(li[3].kind === 'fit' && near(li[3].fit!.params.m, 1.94) && near(li[3].fit!.params.b, 1.15), 'custom ~ fit');
 ok(li[4].kind === 'error' && /Unknown function/.test(li[4].error ?? ''), 'unknown function');
@@ -74,3 +74,20 @@ ok(near(lg.params.c, 10) && near(lg.params.a, 20) && near(lg.params.b, 0.9), 'lo
 ok(regress('quartic', [0, 1, 2], [0, 1, 2]) === null, 'quartic needs enough points');
 console.log('failures:', fails);
 if (fails > 0) process.exit(1);
+// --- Desmos extras: restrictions, calculus, distributions, points ---
+{
+  const X = (ts: string[]) => M(ts).items;
+  const a = X(['y=x^2 {0<x<5}'])[0];
+  ok(a.kind === 'explicit-y' && Number.isNaN(a.fx!(6)) && a.fx!(2) === 4, 'domain restriction');
+  ok(X(['sum_{n=1}^{4} n^2'])[0].value === 30, 'sum');
+  ok(X(['int_0^2 x dx'])[0].value === 2, 'integral');
+  ok(near(X(['int_0^{infinity} e^-x dx'])[0].value!, 1, 1e-6), 'improper integral');
+  ok(X(['x=3', 'd/dx x^2'])[1].kind === 'explicit-y', 'derivative graph');
+  ok(X(['f(x)=x^3', "f'(2)"])[1].value === 12, 'prime derivative');
+  ok(X(['log_2(8)'])[0].value === 3, 'log base');
+  ok(near(X(['normaldist(0,1).cdf(1.96)'])[0].value!, 0.9750021, 1e-6), 'normal cdf');
+  const d = X(['A=(2,3)', 'B=(6,7)', 'distance(A,B)', 'midpoint(A,B)']);
+  ok(near(d[2].value!, Math.hypot(4, 4)) && d[3].points![0][0] === 4, 'points');
+  ok(near(X(['tau'])[0].value!, 2 * Math.PI), 'tau');
+}
+console.log('failures:', fails);

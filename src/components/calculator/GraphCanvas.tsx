@@ -41,6 +41,11 @@ interface Props {
 const fmt4 = (v: number) => formatNumber(Math.round(v * 10000) / 10000, 8);
 
 /** "Nice" grid step (1, 2 or 5 × 10^n) so roughly `target` lines fit across `range`. */
+function withAlphaCss(hex: string, a: number): string {
+  const [r, g, b] = withAlpha(hex, a);
+  return `rgba(${r},${g},${b},${a})`;
+}
+
 function niceStep(range: number, target: number): number {
   const raw = range / target;
   const p = 10 ** Math.floor(Math.log10(raw));
@@ -453,6 +458,71 @@ export function GraphCanvas({
       if (it.kind === 'explicit-x' && it.fy) plotFy(it.fy, it.color, width);
     }
     for (const e of extras) if (e.fx) plotFx(e.fx, e.color, 3.75);
+
+    // polygons and data plots
+    for (const it of visible) {
+      if (it.kind === 'polygon' && it.polygon) {
+        ctx.beginPath();
+        it.polygon.forEach(([x, y], i) => (i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y))));
+        ctx.closePath();
+        const [r, g, b] = withAlpha(it.color, 0.4);
+        ctx.fillStyle = `rgba(${r},${g},${b},0.4)`;
+        ctx.fill();
+        ctx.strokeStyle = it.color;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+      if (it.kind === 'plot' && it.plot && it.plot.values.length) {
+        const v = [...it.plot.values].sort((a, b) => a - b);
+        const q = (p: number) => {
+          const pos = p * (v.length - 1);
+          const lo = Math.floor(pos);
+          return v[lo] + (pos - lo) * ((v[Math.min(lo + 1, v.length - 1)] ?? v[lo]) - v[lo]);
+        };
+        ctx.strokeStyle = it.color;
+        ctx.fillStyle = it.color;
+        ctx.lineWidth = 2;
+        if (it.plot.type === 'boxplot') {
+          const base = Y(0) - 16;
+          const top = base - 28;
+          const mid = (base + top) / 2;
+          ctx.beginPath();
+          ctx.moveTo(X(v[0]), mid); ctx.lineTo(X(q(0.25)), mid);
+          ctx.moveTo(X(q(0.75)), mid); ctx.lineTo(X(v[v.length - 1]), mid);
+          ctx.moveTo(X(v[0]), base - 6); ctx.lineTo(X(v[0]), top + 6);
+          ctx.moveTo(X(v[v.length - 1]), base - 6); ctx.lineTo(X(v[v.length - 1]), top + 6);
+          ctx.stroke();
+          ctx.fillStyle = withAlphaCss(it.color, 0.2);
+          ctx.fillRect(X(q(0.25)), top, X(q(0.75)) - X(q(0.25)), base - top);
+          ctx.strokeRect(X(q(0.25)), top, X(q(0.75)) - X(q(0.25)), base - top);
+          ctx.beginPath();
+          ctx.moveTo(X(q(0.5)), top); ctx.lineTo(X(q(0.5)), base);
+          ctx.stroke();
+        } else if (it.plot.type === 'dotplot') {
+          const counts = new Map<number, number>();
+          for (const x of v) {
+            const key = Math.round(x * 1e6) / 1e6;
+            const c = counts.get(key) ?? 0;
+            counts.set(key, c + 1);
+            ctx.beginPath();
+            ctx.arc(X(key), Y(0) - 8 - c * 13, 5.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else {
+          const lo = v[0], hi = v[v.length - 1];
+          const bins = Math.max(1, Math.ceil(1 + Math.log2(v.length)));
+          const bw = hi === lo ? 1 : (hi - lo) / bins;
+          const counts = new Array(bins).fill(0);
+          for (const x of v) counts[Math.min(bins - 1, Math.floor((x - lo) / bw))]++;
+          ctx.fillStyle = withAlphaCss(it.color, 0.4);
+          counts.forEach((c, i) => {
+            const x0 = X(lo + i * bw), x1 = X(lo + (i + 1) * bw);
+            ctx.fillRect(x0, Y(c), x1 - x0, Y(0) - Y(c));
+            ctx.strokeRect(x0, Y(c), x1 - x0, Y(0) - Y(c));
+          });
+        }
+      }
+    }
 
     // points
     const drawPoint = (x: number, y: number, color: string, label?: string) => {

@@ -398,6 +398,12 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
         </div>
       );
     }
+    if (item.kind === 'value' && item.labeled) {
+      return resultBox(item.labeled.map(([k, v]) => `${k} = ${formatNumber(v)}`).join('   '));
+    }
+    if (item.kind === 'points' && item.pointLabel && item.points?.[0]) {
+      return resultBox(`= (${formatNumber(item.points[0][0])}, ${formatNumber(item.points[0][1])})`);
+    }
     if (item.kind === 'value' && item.list) {
       const shown = item.list.slice(0, 50).map((v) => formatNumber(v)).join(', ');
       return resultBox(<>= [{shown}{item.list.length > 50 ? ', …' : ''}]</>);
@@ -473,7 +479,7 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
   };
 
   const isGraphable = (item?: ModelItem) =>
-    Boolean(item && ['explicit-y', 'explicit-x', 'ineq-y', 'relation', 'points', 'funcdef', 'fit'].includes(item.kind) && !(item.kind === 'funcdef' && !item.fx));
+    Boolean(item && ['explicit-y', 'explicit-x', 'ineq-y', 'relation', 'points', 'funcdef', 'fit', 'polygon', 'plot'].includes(item.kind) && !(item.kind === 'funcdef' && !item.fx));
 
   const toolbarBtn = 'h-9 w-9 flex items-center justify-center rounded-md text-[#555] hover:bg-black/5 disabled:text-[#b4b4b4] disabled:hover:bg-transparent';
 

@@ -1,4 +1,5 @@
 import { CONSTANTS, type Node } from './parser.ts';
+import { DIST_NAMES, makeDist } from './dist.ts';
 
 export type Scope = Record<string, number>;
 export type NumFn = (scope: Scope) => number;
@@ -13,6 +14,61 @@ export interface EvalEnv {
   functions: Record<string, UserFunction>;
   /** Table columns (x_1, y_1, …) usable inside statistics functions: mean(y_1). */
   lists?: Record<string, number[]>;
+  /** Points defined as variables: A = (2, 3). */
+  points?: Record<string, [number, number]>;
+  /** Distributions defined as variables: D = normaldist(0, 1). */
+  dists?: Record<string, Node>;
+}
+
+const tidy = (v: number) => (Number.isFinite(v) ? Number(v.toPrecision(11)) : v);
+/** Numerical derivative (5-point stencil) of a one-variable function. */
+function derivative(f: (t: number) => number, a: number, order = 1): number {
+  if (order === 2) {
+    const h = 1e-2 * Math.max(1, Math.abs(a));
+    return tidy((-f(a + 2 * h) + 16 * f(a + h) - 30 * f(a) + 16 * f(a - h) - f(a - 2 * h)) / (12 * h * h));
+  }
+  const h = 1e-3 * Math.max(1, Math.abs(a));
+  return tidy((8 * (f(a + h) - f(a - h)) - (f(a + 2 * h) - f(a - 2 * h))) / (12 * h));
+}
+/** Simpson's rule, with a change of variable for infinite limits. */
+function integrate(f: (t: number) => number, lo: number, hi: number): number {
+  if (Number.isNaN(lo) || Number.isNaN(hi)) return NaN;
+  if (lo === hi) return 0;
+  if (lo > hi) return -integrate(f, hi, lo);
+  let g = f, a = lo, b = hi;
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) {
+    a = 0;
+    b = 1 - 1e-9;
+    if (Number.isFinite(lo)) g = (t) => f(lo + t / (1 - t)) / (1 - t) ** 2;
+    else if (Number.isFinite(hi)) g = (t) => f(hi - t / (1 - t)) / (1 - t) ** 2;
+    else {
+      a = -b;
+      g = (t) => f(t / (1 - t * t)) * ((1 + t * t) / (1 - t * t) ** 2);
+    }
+  }
+  const n = 4000;
+  const h = (b - a) / n;
+  let sum = g(a) + g(b);
+  for (let i = 1; i < n; i++) sum += g(a + i * h) * (i % 2 ? 4 : 2);
+  return tidy((sum * h) / 3);
+}
+
+/** Points: (2, 3), a variable holding a point, or midpoint(A, B). */
+export function compilePoint(node: Node, env: EvalEnv): ((s: Scope) => [number, number]) | null {
+  if (node.type === 'tuple' && node.items.length === 2) {
+    const [fx, fy] = node.items.map((i) => compile(i, env));
+    return (s) => [fx(s), fy(s)];
+  }
+  if (node.type === 'var' && env.points && node.name in env.points) {
+    const pt = env.points[node.name];
+    return () => pt;
+  }
+  if (node.type === 'call' && node.name === 'midpoint' && node.args.length === 2) {
+    const a = compilePoint(node.args[0], env);
+    const b = compilePoint(node.args[1], env);
+    if (a && b) return (s) => { const p = a(s), q = b(s); return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; };
+  }
+  return null;
 }
 
 const MAX_CALL_DEPTH = 64;
@@ -71,6 +127,13 @@ function ranks(xs: number[]): number[] {
     i = j + 1;
   }
   return r;
+}
+export function quantileOf(xs: number[], p: number): number {
+  const v = sorted(xs);
+  if (!v.length || !(p >= 0 && p <= 1)) return NaN;
+  const pos = p * (v.length - 1);
+  const lo = Math.floor(pos);
+  return v[lo] + (pos - lo) * ((v[Math.min(lo + 1, v.length - 1)] ?? v[lo]) - v[lo]);
 }
 function variance(xs: number[], sample: boolean): number {
   const n = xs.length;
@@ -139,10 +202,59 @@ export function compile(node: Node, env: EvalEnv, active: ReadonlySet<string> = 
       }
       break;
     }
+    case 'big': {
+      const lo = compile(node.lo, env, active);
+      const hi = compile(node.hi, env, active);
+      const body = compile(node.body, env, active);
+      const v = node.v;
+      const at = (s: Scope, t: number) => body(Object.assign(Object.create(s), { [v]: t }));
+      if (node.kind === 'int') return (s) => integrate((t) => at(s, t), lo(s), hi(s));
+      return (s) => {
+        const a = Math.round(lo(s)), b = Math.round(hi(s));
+        if (!Number.isFinite(a) || !Number.isFinite(b) || b - a > 1e6) return NaN;
+        let acc = node.kind === 'sum' ? 0 : 1;
+        for (let k = a; k <= b; k++) acc = node.kind === 'sum' ? acc + at(s, k) : acc * at(s, k);
+        return tidy(acc);
+      };
+    }
+    case 'deriv': {
+      const body = compile(node.body, env, active);
+      const v = node.v;
+      return (s) => (v in s ? derivative((t) => body(Object.assign(Object.create(s), { [v]: t })), s[v]) : NaN);
+    }
+    case 'member': {
+      const o = node.obj;
+      const dn = o.type === 'var' ? env.dists?.[o.name] : o.type === 'call' && DIST_NAMES.has(o.name) ? o : undefined;
+      if (!dn || dn.type !== 'call') return () => NaN;
+      const params = dn.args.map((a) => compile(a, env, active));
+      const args = node.args.map((a) => compile(a, env, active));
+      const name = node.name;
+      return (s) => {
+        const d = makeDist(dn.name, params.map((f) => f(s)));
+        if (!d) return NaN;
+        const a0 = args[0] ? args[0](s) : NaN;
+        switch (name) {
+          case 'pdf': return d.pdf(a0);
+          case 'cdf': return args[1] ? d.cdf(args[1](s)) - d.cdf(a0) : d.cdf(a0);
+          case 'inversecdf': return d.inv(a0);
+          case 'mean': return d.mean;
+          case 'stdev': return d.stdev;
+          case 'variance': return d.stdev ** 2;
+          case 'median': return d.inv(0.5);
+        }
+        return NaN;
+      };
+    }
     case 'tuple':
     case 'list':
       return () => NaN; // points/lists aren't numbers
     case 'call': {
+      if (node.prime && env.functions[node.name]) {
+        const arg = compile(node.args[0], env, active);
+        const inner = compile({ type: 'call', name: node.name, args: [{ type: 'var', name: '__t' }] }, env, active);
+        const order = node.prime;
+        return (s) => derivative((t) => inner(Object.assign(Object.create(s), { __t: t })), arg(s), order);
+      }
       const user = env.functions[node.name];
       if (user) {
         // Recursive definitions (f calls f) aren't supported: they'd never finish.
@@ -183,6 +295,12 @@ export function compile(node: Node, env: EvalEnv, active: ReadonlySet<string> = 
         case 'varp': return (s) => variance(all(s), false);
         case 'total': return (s) => all(s).reduce((a, b) => a + b, 0);
         case 'mad': return (s) => { const v = all(s); const m = mean(v); return v.reduce((a, x) => a + Math.abs(x - m), 0) / v.length; };
+        case 'distance': {
+          const a = compilePoint(node.args[0], env);
+          const b = compilePoint(node.args[1], env);
+          if (!a || !b) return () => NaN;
+          return (s) => Math.hypot(a(s)[0] - b(s)[0], a(s)[1] - b(s)[1]);
+        }
         case 'quantile': case 'quartile': {
           const isQ = node.name === 'quartile';
           return (s) => {
@@ -282,7 +400,7 @@ export function toFraction(v: number, maxDen = 1000): string | null {
 
 
 /** Functions whose result is a list (shown as [a, b, c]). */
-export const LIST_FUNCS = new Set(['sort', 'unique', 'shuffle', 'join', 'random']);
+export const LIST_FUNCS = new Set(['sort', 'unique', 'shuffle', 'join', 'random', 'repeat']);
 
 /** Compiles a list-valued expression, or returns null when the node isn't one. */
 export function compileList(node: Node, env: EvalEnv): ((s: Scope) => number[]) | null {
@@ -297,11 +415,20 @@ export function compileList(node: Node, env: EvalEnv): ((s: Scope) => number[]) 
   if (node.type === 'call' && LIST_FUNCS.has(node.name) && !(node.name in env.functions)) {
     if (node.name === 'random' && node.args.length === 0) return null;
     const parts = node.args.map((a) => compileList(a, env) ?? ((f) => (s: Scope) => [f(s)])(compile(a, env)));
+    if (node.name === 'repeat' && node.args.length !== 2) return null;
     const flat = (s: Scope) => parts.flatMap((p) => p(s));
     switch (node.name) {
       case 'sort': return (s) => [...(parts[0] ? parts[0](s) : [])].sort((a, b) => a - b);
       case 'unique': return (s) => [...new Set(flat(s))].sort((a, b) => a - b);
       case 'join': return flat;
+      case 'repeat': {
+        const n = compile(node.args[1], env);
+        return (s) => {
+          const base = parts[0] ? parts[0](s) : [];
+          const k = Math.max(0, Math.min(1000, Math.floor(n(s))));
+          return Array.from({ length: k }, () => base).flat();
+        };
+      }
       case 'shuffle':
         return (s) => {
           const a = [...flat(s)];
@@ -315,4 +442,24 @@ export function compileList(node: Node, env: EvalEnv): ((s: Scope) => number[]) 
     }
   }
   return null;
+}
+
+
+/** stats(L): five-number summary plus mean, standard deviation and count. */
+export function compileStats(node: Node, env: EvalEnv): ((s: Scope) => Array<[string, number]>) | null {
+  if (node.type !== 'call' || node.name !== 'stats' || env.functions['stats']) return null;
+  const parts = node.args.map((a) => compileList(a, env) ?? ((f) => (s: Scope) => [f(s)])(compile(a, env)));
+  return (s) => {
+    const v = parts.flatMap((p) => p(s));
+    return [
+      ['mean', mean(v)],
+      ['min', Math.min(...v)],
+      ['Q1', quantileOf(v, 0.25)],
+      ['median', median(v)],
+      ['Q3', quantileOf(v, 0.75)],
+      ['max', Math.max(...v)],
+      ['stdev', Math.sqrt(variance(v, true))],
+      ['n', v.length],
+    ];
+  };
 }

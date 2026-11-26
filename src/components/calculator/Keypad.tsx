@@ -50,9 +50,12 @@ const FUNCTIONS: Array<[string, KeyDef[]]> = [
   ['Trig Functions', ['sin', 'cos', 'tan', 'csc', 'sec', 'cot'].map((f): KeyDef => [`${f}(`, f])],
   ['Inverse Trig Functions', ['sin', 'cos', 'tan', 'csc', 'sec', 'cot'].map((f): KeyDef => [`arc${f}(`, sup(f, '−1')])],
   ['Statistics', ['mean', 'median', 'min', 'max', 'quartile', 'quantile', 'stdev', 'stdevp', 'var', 'varp', 'cov', 'covp', 'mad', 'corr', 'spearman', 'stats', 'count', 'total'].map((f): KeyDef => [`${f}(`, f])],
-  ['List Operations', ['join', 'sort', 'shuffle', 'unique', 'random', 'histogram', 'dotplot', 'boxplot'].map((f): KeyDef => [`${f}(`, f])],
+  ['List Operations', ['join', 'sort', 'shuffle', 'unique', 'repeat', 'random', 'histogram', 'dotplot', 'boxplot'].map((f): KeyDef => [`${f}(`, f])],
+  ['Calculus', [['d/dx ', 'd/dx'], ['int_{0}^{1} ', '∫'], ['sum_{n=1}^{5} ', '∑'], ['prod_{n=1}^{5} ', '∏']] as KeyDef[]],
   ['Number Theory', ['lcm', 'gcd', 'mod', 'ceil', 'floor', 'round', 'sign', 'nPr', 'nCr'].map((f): KeyDef => [`${f}(`, f])],
   ['Hyperbolic Trig Functions', ['sinh', 'cosh', 'tanh', 'csch', 'sech', 'coth'].map((f): KeyDef => [`${f}(`, f])],
+  ['Distributions', ['normaldist', 'tdist', 'chisqdist', 'uniformdist', 'binomialdist', 'poissondist', 'geodist', 'discretedist'].map((f): KeyDef => [`${f}(`, f])],
+  ['Inference', ['ztest', 'ttest', 'zproptest', 'chisqtest', 'chisqgof'].map((f): KeyDef => [`${f}(`, f])],
   ['Geometry', ['polygon', 'distance', 'midpoint'].map((f): KeyDef => [`${f}(`, f])],
   ['Custom Colors', ['rgb', 'hsv'].map((f): KeyDef => [`${f}(`, f])],
 ];
