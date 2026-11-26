@@ -3,10 +3,13 @@ import {
   parseLine,
   ParseError,
   type Node,
+  type Condition,
   type ParsedLine,
   type RelOp,
 } from './parser.ts';
-import { compile, type EvalEnv, type NumFn, type Scope, type UserFunction } from './evaluate.ts';
+import { DIST_NAMES } from './dist.ts';
+import { TEST_NAMES } from './infer.ts';
+import { compile, compileList, compileMatrix, compilePoint, compileStats, compileTestLabels, type EvalEnv, type NumFn, type Scope, type UserFunction } from './evaluate.ts';
 import { levenbergMarquardt } from './analysis.ts';
 import { splitIdentifier } from './parser.ts';
 
@@ -30,6 +33,8 @@ export type ItemKind =
   | 'ineq-y' // y < f(x), y >= f(x)
   | 'relation' // implicit: (x-1)^2 + y^2 = 4, x + y < 3, 3x + 5 = 20
   | 'points' // (2, 3) or [(1,2), (3,4)]
+  | 'polygon' // polygon(A, B, C)
+  | 'plot' // histogram(L), dotplot(L), boxplot(L)
   | 'fit'; // custom regression: y_1 ~ m x_1 + b
 
 export interface ModelItem {
@@ -41,6 +46,15 @@ export interface ModelItem {
   /** Undefined variables the user could create sliders for. */
   missing: string[];
   value?: number;
+  /** A list result like sort([3,1,2]). */
+  list?: number[];
+  /** stats(L): named results. */
+  labeled?: Array<[string, number]>;
+  matrix?: number[][];
+  /** A point computed by midpoint(A, B) or a point variable (shown as a result). */
+  pointLabel?: boolean;
+  polygon?: Array<[number, number]>;
+  plot?: { type: 'histogram' | 'dotplot' | 'boxplot'; values: number[] };
   varName?: string;
   isSlider?: boolean;
   /** y as a function of x (explicit-y, ineq-y, funcdef of x). */
@@ -93,7 +107,7 @@ export function buildModel(
     (input) => {
       if (!input.text.trim()) return { input };
       // A word of 4+ separate letters followed by "(" is an unknown function, not x·y·z·w(…).
-      const word = /([A-Za-z]{4,})\s*\(/.exec(input.text);
+      const word = /(?<![.A-Za-z_])([A-Za-z]{4,})\s*\(/.exec(input.text);
       if (word && splitIdentifier(word[1]).every((p) => p.length === 1) && !userFunctionNames.has(word[1])) {
         return { input, error: `Unknown function “${word[1]}”` };
       }
@@ -125,13 +139,37 @@ export function buildModel(
     }
   }
   const scope: Scope = {};
+  const points: Record<string, [number, number]> = {};
+  const matrices: Record<string, number[][]> = {};
+  const tests: Record<string, Node> = {};
+  const userLists: Record<string, number[]> = {};
+  const allLists: Record<string, number[]> = { ...lists };
+  const dists: Record<string, Node> = {};
+  env.points = points;
+  env.dists = dists;
+  env.matrices = matrices;
+  env.tests = tests;
+  env.lists = allLists;
+  for (const [name, rhs] of varDefs) {
+    if (rhs.type === 'call' && DIST_NAMES.has(rhs.name)) dists[name] = rhs;
+    else if (rhs.type === 'call' && TEST_NAMES.has(rhs.name)) tests[name] = rhs;
+    else if (rhs.type === 'member' && rhs.name === 'null') tests[name] = rhs;
+  }
   for (let pass = 0; pass < varDefs.size + 1; pass++) {
     let progressed = false;
     for (const [name, rhs] of varDefs) {
-      if (name in scope) continue;
+      if (name in scope || name in points || name in dists || name in tests || name in matrices || name in userLists) continue;
       const deps = [...freeVariables(rhs)].filter((v) => !GRAPH_VARS.has(v));
-      if (deps.every((d) => d in scope)) {
-        scope[name] = compile(rhs, env)(scope);
+      if (deps.every((d) => d in scope || d in points || d in dists || d in tests || d in matrices || d in userLists || d in lists)) {
+        const pf = compilePoint(rhs, env);
+        const mf = pf ? null : compileMatrix(rhs, env);
+        const lf = pf || mf ? null : compileList(rhs, env);
+        if (pf) points[name] = pf(scope);
+        else if (mf) matrices[name] = mf(scope);
+        else if (lf) {
+          userLists[name] = lf(scope);
+          allLists[name] = userLists[name];
+        } else scope[name] = compile(rhs, env)(scope);
         progressed = true;
       }
     }
@@ -142,13 +180,13 @@ export function buildModel(
   const missingIn = (nodes: Node[], extra: string[] = []) => {
     const vars = new Set<string>();
     nodes.forEach((n) => freeVariables(n, vars));
-    const known = new Set([...GRAPH_VARS, ...Object.keys(scope), ...extra]);
+    const known = new Set([...GRAPH_VARS, ...Object.keys(scope), ...Object.keys(points), ...Object.keys(dists), ...Object.keys(tests), ...Object.keys(matrices), ...Object.keys(userLists), 'ans', ...extra]);
     // variables used inside called user functions are bound by their params
     // in order of first appearance, like the slider suggestions students see
     return [...vars].filter((v) => !known.has(v) && !(v in functions) && !(v in lists));
   };
 
-  const items: ModelItem[] = parsed.map(({ input, line, error }) => {
+  const buildItem = ({ input, line, error }: (typeof parsed)[number]): ModelItem => {
     const base: ModelItem = {
       id: input.id,
       kind: 'empty',
@@ -219,6 +257,20 @@ export function buildModel(
       return { ...base, kind: 'funcdef', varName: lhs.name, missing };
     }
 
+    // Point and distribution variables
+    if (op === '=' && rhs && isVar(lhs) && lhs.name in points && varDefs.get(lhs.name) === rhs) {
+      return { ...base, kind: 'points', points: [points[lhs.name]], varName: lhs.name, missing: missingIn([rhs]) };
+    }
+    if (op === '=' && rhs && isVar(lhs) && lhs.name in dists && varDefs.get(lhs.name) === rhs) {
+      return { ...base, varName: lhs.name };
+    }
+
+    if (op === '=' && rhs && isVar(lhs) && varDefs.get(lhs.name) === rhs) {
+      if (lhs.name in tests) return { ...base, varName: lhs.name };
+      if (lhs.name in matrices) return { ...base, kind: 'value', matrix: matrices[lhs.name], varName: lhs.name };
+      if (lhs.name in userLists) return { ...base, kind: 'value', list: userLists[lhs.name], varName: lhs.name };
+    }
+
     // Variable definition
     if (op === '=' && rhs && isVar(lhs) && !GRAPH_VARS.has(lhs.name) && varDefs.get(lhs.name) === rhs) {
       const missing = missingIn([rhs]);
@@ -255,6 +307,26 @@ export function buildModel(
 
     // Plain expression
     if (!op) {
+      const tf = compileTestLabels(lhs, env);
+      if (tf) return { ...base, kind: 'value', labeled: tf(scope) };
+      const mf = compileMatrix(lhs, env);
+      if (mf) return { ...base, kind: 'value', matrix: mf(scope) };
+      const sf = compileStats(lhs, env);
+      if (sf) return { ...base, kind: 'value', labeled: sf(scope) };
+      if (lhs.type === 'call' && lhs.name === 'polygon') {
+        const pts = lhs.args.map((a) => compilePoint(a, env));
+        if (pts.length < 3 || pts.some((q) => !q)) return { ...base, kind: 'error', error: 'polygon needs at least three points' };
+        return { ...base, kind: 'polygon', polygon: pts.map((q) => q!(scope)) };
+      }
+      if (lhs.type === 'call' && (lhs.name === 'histogram' || lhs.name === 'dotplot' || lhs.name === 'boxplot')) {
+        const lf = compileList(lhs.args[0] ?? lhs, env) ?? undefined;
+        const arr = lhs.args.length === 1 && lhs.args[0].type === 'var' && lists[lhs.args[0].name] ? lists[lhs.args[0].name] : lf ? lf(scope) : lhs.args.map((a) => compile(a, env)(scope));
+        return { ...base, kind: 'plot', plot: { type: lhs.name, values: arr.filter(Number.isFinite) } };
+      }
+      const pointFn = lhs.type === 'tuple' ? null : compilePoint(lhs, env);
+      if (pointFn) return { ...base, kind: 'points', points: [pointFn(scope)], pointLabel: true };
+      const lf = compileList(lhs, env);
+      if (lf) return { ...base, kind: 'value', list: lf(scope) };
       if (vars.has('y') && !vars.has('x')) {
         return { ...base, kind: 'error', error: 'To graph this, write it as an equation, e.g. x = …' };
       }
@@ -312,6 +384,54 @@ export function buildModel(
       strict: op === '<' || op === '>',
       solveFor: onlyX && op === '=' ? 'x' : undefined,
     };
+  };
+
+  const holdsOp = (a: number, op: RelOp, b: number) =>
+    op === '<' ? a < b : op === '>' ? a > b : op === '<=' ? a <= b + 1e-12 : op === '>=' ? a >= b - 1e-12 : Math.abs(a - b) < 1e-9;
+  const restrictItem = (it: ModelItem, conds?: Condition[]): ModelItem => {
+    if (!conds || conds.length === 0 || it.kind === 'error' || it.kind === 'empty') return it;
+    type Compiled = { fs: Array<(s: Scope) => number>; ops: RelOp[]; or?: Compiled };
+    const comp = (c: Condition): Compiled => ({ fs: c.nodes.map((n) => compile(n, env)), ops: c.ops, or: c.or && comp(c.or) });
+    const orHolds = (t: Compiled | undefined, sc: Scope): boolean => {
+      if (!t) return false;
+      const v = t.fs.map((f) => f(sc));
+      return t.ops.every((op, i) => holdsOp(v[i], op, v[i + 1])) || orHolds(t.or, sc);
+    };
+    const tests = conds.map((c) => comp(c));
+    const holds = (x: number, y: number) =>
+      tests.every((t) => {
+        const sc: Scope = Object.assign(Object.create(scope), { x, y });
+        const v = t.fs.map((f) => f(sc));
+        return t.ops.every((op, i) => holdsOp(v[i], op, v[i + 1])) || orHolds(t.or, sc);
+      });
+    const out = { ...it };
+    if (it.fx) {
+      const f = it.fx;
+      out.fx = (x) => {
+        const y = f(x);
+        return holds(x, y) ? y : NaN;
+      };
+    }
+    if (it.fy) {
+      const f = it.fy;
+      out.fy = (y) => {
+        const x = f(y);
+        return holds(x, y) ? x : NaN;
+      };
+    }
+    if (it.hxy) {
+      const h = it.hxy;
+      out.hxy = (x, y) => (holds(x, y) ? h(x, y) : NaN);
+      out.solveFor = undefined;
+    }
+    if (it.points) out.points = it.points.filter(([x, y]) => holds(x, y));
+    return out;
+  };
+  scope.ans = NaN;
+  const items: ModelItem[] = parsed.map((p) => {
+    const it = restrictItem(buildItem(p), p.line?.restrict);
+    if (it.kind === 'value' && it.value !== undefined && !it.op && !Number.isNaN(it.value)) scope.ans = it.value;
+    return it;
   });
 
   return { items, scope, env };

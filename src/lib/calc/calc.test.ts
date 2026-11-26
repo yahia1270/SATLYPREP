@@ -60,7 +60,7 @@ ok(formatNumber(0.1+0.2) === '0.3', 'format');
 // --- table lists, custom fits, subscripts, regression models ---
 const lists = { x_1: [1, 2, 3, 4], y_1: [3.1, 4.9, 7.2, 8.8] };
 const ML = (ts: string[]) => buildModel(ts.map((t, i) => ({ id: String(i), text: t, color: '#000' })), 'rad', lists).items;
-let li = ML(['mean(y_1)', 'median(x_1)', 'sum(x_1)', 'y_1 ~ m x_1 + b', 'repeat(x_1,y_1)', 'tab']);
+let li = ML(['mean(y_1)', 'median(x_1)', 'sum(x_1)', 'y_1 ~ m x_1 + b', 'frobnicate(x_1,y_1)', 'tab']);
 ok(li[0].value === 6 && li[1].value === 2.5 && li[2].value === 10, 'list stats');
 ok(li[3].kind === 'fit' && near(li[3].fit!.params.m, 1.94) && near(li[3].fit!.params.b, 1.15), 'custom ~ fit');
 ok(li[4].kind === 'error' && /Unknown function/.test(li[4].error ?? ''), 'unknown function');
@@ -72,5 +72,36 @@ ok(near(sin.params.a, 3) && near(sin.params.b, 0.8) && near(sin.params.d, 5), 's
 const lg = regress('logistic', [0,1,2,3,4,5,6,7,8,9], [0,1,2,3,4,5,6,7,8,9].map((x) => 10 / (1 + 20 * Math.exp(-0.9 * x))))!;
 ok(near(lg.params.c, 10) && near(lg.params.a, 20) && near(lg.params.b, 0.9), 'logistic');
 ok(regress('quartic', [0, 1, 2], [0, 1, 2]) === null, 'quartic needs enough points');
-console.log('failures:', fails);
 if (fails > 0) process.exit(1);
+// --- Desmos extras: restrictions, calculus, distributions, points ---
+{
+  const X = (ts: string[]) => M(ts).items;
+  const a = X(['y=x^2 {0<x<5}'])[0];
+  ok(a.kind === 'explicit-y' && Number.isNaN(a.fx!(6)) && a.fx!(2) === 4, 'domain restriction');
+  ok(X(['sum_{n=1}^{4} n^2'])[0].value === 30, 'sum');
+  ok(X(['int_0^2 x dx'])[0].value === 2, 'integral');
+  ok(near(X(['int_0^{infinity} e^-x dx'])[0].value!, 1, 1e-6), 'improper integral');
+  ok(X(['x=3', 'd/dx x^2'])[1].kind === 'explicit-y', 'derivative graph');
+  ok(X(['f(x)=x^3', "f'(2)"])[1].value === 12, 'prime derivative');
+  ok(X(['log_2(8)'])[0].value === 3, 'log base');
+  ok(near(X(['normaldist(0,1).cdf(1.96)'])[0].value!, 0.9750021, 1e-6), 'normal cdf');
+  const d = X(['A=(2,3)', 'B=(6,7)', 'distance(A,B)', 'midpoint(A,B)']);
+  ok(near(d[2].value!, Math.hypot(4, 4)) && d[3].points![0][0] === 4, 'points');
+  ok(near(X(['tau'])[0].value!, 2 * Math.PI), 'tau');
+}
+console.log('failures:', fails);
+
+{
+  const X = (ts: string[]) => M(ts).items;
+  const m = X(['M=[[1,2],[3,4]]', 'det(M)', 'M^T', 'M^-1', 'rank(M)']);
+  ok(m[1].value === -2 && m[2].matrix![0][1] === 3 && near(m[3].matrix![0][0], -2) && m[4].value === 2, 'matrices');
+  ok(X(['[1...5]'])[0].list!.length === 5 && X(['L=[1,2,3]', 'mean(L*2)'])[1].value === 4, 'list math');
+  ok(X(['2+3', 'ans*2'])[1].value === 10, 'ans');
+  ok(X(['3x+1 with x=2'])[0].value === 7, 'with');
+  const o = X(['y=x {x<0 or x>3}'])[0];
+  ok(o.fx!(-1) === -1 && Number.isNaN(o.fx!(2)) && o.fx!(4) === 4, 'or restriction');
+  ok(near(X(['L=[1,2,3,4,5]', 'ttest(L).p'])[1].value!, 0.0132356, 1e-6), 'ttest');
+  ok(near(X(['chisqgof([10,20,30],[20,20,20]).p'])[0].value!, 0.0067379, 1e-6), 'chisqgof');
+  ok(near(X(['zproptest(60,100).p'])[0].value!, 0.0455003, 1e-6), 'zproptest');
+}
+console.log('failures:', fails);

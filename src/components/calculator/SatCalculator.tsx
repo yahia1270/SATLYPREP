@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChevronsDown,
   ChevronsLeft,
   ChevronsRight,
   Copy,
@@ -34,7 +35,16 @@ import { useHistory } from './useHistory.ts';
 
 const HOME_VIEW: View = { xmin: -10, xmax: 10, ymin: -7, ymax: 7 };
 const FUNC_DEF_RE = /^\s*([A-Za-wz])\s*\(\s*[A-Za-z](?:\s*,\s*[A-Za-z])*\s*\)\s*=/;
-const BLUE = '#3e73cc';
+const BLUE = '#3370d4';
+const MATH_FONT = '"Times New Roman", Times, "Liberation Serif", serif';
+
+function GearIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path fillRule="evenodd" d="M19.4 13a7.7 7.7 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.3 7.3 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6a7.3 7.3 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.7 7.7 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5c.1.2.4.3.6.2l2.5-1c.5.4 1.1.7 1.7 1l.4 2.6c0 .2.2.4.5.4h4c.2 0 .5-.2.5-.4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" />
+    </svg>
+  );
+}
 
 interface SavedState {
   rows: Row[];
@@ -91,9 +101,11 @@ function evalCell(text: string): number | null {
 interface Props {
   /** "scientific" hides the graph and keeps the keypad open (a list of calculations). */
   variant?: 'graphing' | 'scientific';
+  /** Pop Out layout: graph on top, expression list underneath. */
+  stacked?: boolean;
 }
 
-export function SatCalculator({ variant = 'graphing' }: Props) {
+export function SatCalculator({ variant = 'graphing', stacked = false }: Props) {
   const scientific = variant === 'scientific';
   const storageKey = scientific ? 'satly-calculator-v3-scientific' : 'satly-calculator-v3';
   const saved = useMemo(() => loadSaved(storageKey), [storageKey]);
@@ -110,6 +122,16 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
   const [keypadOpen, setKeypadOpen] = useState(scientific);
   const [keypadTab, setKeypadTab] = useState<KeypadTab>('123');
   const [wrenchOpen, setWrenchOpen] = useState(false);
+  const [bigFont, setBigFont] = useState(false);
+  const [reverse, setReverse] = useState(false);
+  const [minorGrid, setMinorGrid] = useState(true);
+  const [polar, setPolar] = useState(false);
+  const [arrows, setArrows] = useState(false);
+  const [showXAxis, setShowXAxis] = useState(true);
+  const [showYAxis, setShowYAxis] = useState(true);
+  const [xStepText, setXStepText] = useState('');
+  const [yStepText, setYStepText] = useState('');
+  const [moreOptions, setMoreOptions] = useState(false);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -376,6 +398,34 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
         </div>
       );
     }
+    if (item.kind === 'value' && item.matrix) {
+      const m = item.matrix;
+      return resultBox(
+        <span className="inline-block align-middle" style={{ fontFamily: '"Times New Roman", Times, serif' }}>
+          <table className="border-collapse border-x-2 border-[#555] px-1 text-[16px]">
+            <tbody>
+              {m.map((r, i) => (
+                <tr key={i}>
+                  {r.map((v, j) => (
+                    <td key={j} className="px-2 py-0.5 text-right tabular-nums">{formatNumber(v)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </span>
+      );
+    }
+    if (item.kind === 'value' && item.labeled) {
+      return resultBox(item.labeled.map(([k, v]) => `${k} = ${formatNumber(v)}`).join('   '));
+    }
+    if (item.kind === 'points' && item.pointLabel && item.points?.[0]) {
+      return resultBox(`= (${formatNumber(item.points[0][0])}, ${formatNumber(item.points[0][1])})`);
+    }
+    if (item.kind === 'value' && item.list) {
+      const shown = item.list.slice(0, 50).map((v) => formatNumber(v)).join(', ');
+      return resultBox(<>= [{shown}{item.list.length > 50 ? ', …' : ''}]</>);
+    }
     if (item.kind === 'value' && item.value !== undefined) {
       if (item.op) {
         const v = item.value;
@@ -447,17 +497,20 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
   };
 
   const isGraphable = (item?: ModelItem) =>
-    Boolean(item && ['explicit-y', 'explicit-x', 'ineq-y', 'relation', 'points', 'funcdef', 'fit'].includes(item.kind) && !(item.kind === 'funcdef' && !item.fx));
+    Boolean(item && ['explicit-y', 'explicit-x', 'ineq-y', 'relation', 'points', 'funcdef', 'fit', 'polygon', 'plot'].includes(item.kind) && !(item.kind === 'funcdef' && !item.fx));
 
-  const toolbarBtn = 'h-9 w-9 flex items-center justify-center rounded-md text-[#555] hover:bg-black/5 disabled:opacity-35 disabled:hover:bg-transparent';
+  const toolbarBtn = 'h-9 w-9 flex items-center justify-center rounded-md text-[#555] hover:bg-black/5 disabled:text-[#b4b4b4] disabled:hover:bg-transparent';
 
   // ---- list ----------------------------------------------------------------------------------------------------------------------
   const list = (
     <aside
+      style={bigFont ? ({ zoom: 1.18 } as React.CSSProperties) : undefined}
       className={`flex flex-col min-h-0 bg-white ${
         scientific
           ? 'flex-1'
-          : 'max-h-[52%] @[480px]:max-h-none @[480px]:w-[46%] @[480px]:min-w-[250px] @[480px]:max-w-[460px] shrink-0 border-b @[480px]:border-b-0 @[480px]:border-r border-[#bdbdbd]'
+          : stacked
+          ? 'h-[52%] shrink-0 border-t border-[#bdbdbd]'
+          : 'max-h-[52%] @[480px]:max-h-none @[480px]:w-[58%] @[480px]:min-w-[250px] shrink-0 border-b @[480px]:border-b-0 @[480px]:border-r border-[#bdbdbd]'
       }`}
     >
       {/* toolbar */}
@@ -468,8 +521,8 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
               Delete All
             </button>
             <div className="mx-auto flex items-center">
-              <button type="button" aria-label="Undo" disabled={!history.canUndo} onClick={history.undo} className={toolbarBtn}><Undo2 className="h-5 w-5" /></button>
-              <button type="button" aria-label="Redo" disabled={!history.canRedo} onClick={history.redo} className={toolbarBtn}><Redo2 className="h-5 w-5" /></button>
+              <button type="button" aria-label="Undo" disabled={!history.canUndo} onClick={history.undo} className={toolbarBtn}><Undo2 className="h-[22px] w-[22px]" strokeWidth={3} /></button>
+              <button type="button" aria-label="Redo" disabled={!history.canRedo} onClick={history.redo} className={toolbarBtn}><Redo2 className="h-[22px] w-[22px]" strokeWidth={3} /></button>
             </div>
             <button type="button" onClick={() => setEditMode(false)} className="h-8 px-4 rounded-[4px] bg-[#3e73cc] hover:bg-[#335fae] text-white text-[14px] font-semibold">
               Done
@@ -495,15 +548,15 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
               )}
             </div>
             <div className="mx-auto flex items-center">
-              <button type="button" aria-label="Undo" disabled={!history.canUndo} onClick={history.undo} className={toolbarBtn}><Undo2 className="h-5 w-5" /></button>
-              <button type="button" aria-label="Redo" disabled={!history.canRedo} onClick={history.redo} className={toolbarBtn}><Redo2 className="h-5 w-5" /></button>
+              <button type="button" aria-label="Undo" disabled={!history.canUndo} onClick={history.undo} className={toolbarBtn}><Undo2 className="h-[22px] w-[22px]" strokeWidth={3} /></button>
+              <button type="button" aria-label="Redo" disabled={!history.canRedo} onClick={history.redo} className={toolbarBtn}><Redo2 className="h-[22px] w-[22px]" strokeWidth={3} /></button>
             </div>
             <button type="button" aria-label="Edit list" title="Edit list" onClick={() => setEditMode(true)} className={toolbarBtn}>
-              <Settings className="h-5 w-5" />
+              <GearIcon />
             </button>
             {!scientific && (
               <button type="button" aria-label="Hide expression list" onClick={() => setListCollapsed(true)} className={toolbarBtn}>
-                <ChevronsLeft className="h-6 w-6" />
+                {stacked ? <ChevronsDown className="h-[26px] w-[26px]" strokeWidth={2.4} /> : <ChevronsLeft className="h-[26px] w-[26px]" strokeWidth={2.4} />}
               </button>
             )}
           </>
@@ -544,12 +597,12 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
               key={row.id}
               className={`group relative flex border-b border-[#d4d4d4] ${selected ? 'ring-1 ring-inset ring-[#3e73cc]' : ''}`}
               onClick={() => setSelectedId(row.id)}
-              style={{ minHeight: row.type === 'table' ? 0 : 68 }}
+              style={{ minHeight: row.type === 'table' ? 0 : 57 }}
             >
               {/* gutter */}
               <div
-                className={`relative w-[54px] shrink-0 flex flex-col items-center pt-6 ${selected ? 'text-white' : 'text-[#808080]'}`}
-                style={{ background: selected ? BLUE : 'linear-gradient(#f3f3f3, #e8e8e8)' }}
+                className={`relative w-[38px] shrink-0 flex flex-col items-center pt-6 ${selected ? 'text-white' : 'text-[#808080]'}`}
+                style={{ background: selected ? BLUE : 'linear-gradient(#efefef, #e6e6e6)' }}
               >
                 <span className="absolute left-1.5 top-1 text-[11px] leading-none tabular-nums">{idx + 1}</span>
                 {icon}
@@ -656,9 +709,9 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
             type="button"
             onClick={() => addExpression(rows[rows.length - 1]?.id)}
             aria-label="Add expression"
-            className="flex w-full min-h-[68px] text-left"
+            className="flex w-full min-h-[57px] text-left"
           >
-            <span className="relative w-[54px] shrink-0" style={{ background: 'linear-gradient(#f3f3f3, #fafafa)' }}>
+            <span className="relative w-[38px] shrink-0" style={{ background: 'linear-gradient(#f3f3f3, #fafafa)' }}>
               <span className="absolute left-1.5 top-1 text-[11px] leading-none text-[#808080] tabular-nums">{rows.length + 1}</span>
             </span>
             <span className="flex-1" />
@@ -666,7 +719,7 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
         </li>
       </ol>
 
-      {!scientific && (
+      {!scientific && !keypadOpen && (
         <div className="flex items-center h-10 px-1.5 border-t border-[#c3c3c3] bg-gradient-to-b from-[#fbfbfb] to-[#e8e8e8]">
           <button
             type="button"
@@ -687,6 +740,7 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
     'flex items-center justify-center text-[#444] bg-gradient-to-b from-[#fdfdfd] to-[#e6e6e6] border border-[#c2c2c2] hover:from-white hover:to-[#efefef]';
   const graph = (
     <div className="relative flex-1 min-h-[180px] min-w-0">
+      <div className="absolute inset-0" style={reverse ? { filter: 'invert(1) hue-rotate(180deg)' } : undefined}>
       <GraphCanvas
         items={model.items}
         extras={extras}
@@ -698,7 +752,15 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
         squareUnits={squareUnits}
         showGrid={showGrid}
         showNumbers={showNumbers}
+        minorGrid={minorGrid}
+        polar={polar}
+        arrows={arrows}
+        showXAxis={showXAxis}
+        showYAxis={showYAxis}
+        xStep={Number(xStepText) > 0 ? Number(xStepText) : undefined}
+        yStep={Number(yStepText) > 0 ? Number(yStepText) : undefined}
       />
+      </div>
       {listCollapsed && (
         <button
           type="button"
@@ -706,7 +768,7 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
           onClick={() => setListCollapsed(false)}
           className={`${gb} absolute left-2 top-2 h-10 w-10 rounded-[4px]`}
         >
-          <ChevronsRight className="h-6 w-6" />
+          {stacked ? <ChevronsDown className="h-6 w-6 rotate-180" /> : <ChevronsRight className="h-6 w-6" />}
         </button>
       )}
       {toast && (
@@ -737,40 +799,99 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
             <Minus className="h-5 w-5" strokeWidth={3} />
           </button>
         </div>
+        {(Math.abs(view.xmin - HOME_VIEW.xmin) > 1e-6 || Math.abs(view.xmax - HOME_VIEW.xmax) > 1e-6) && (
+          <button type="button" aria-label="Reset view" title="Reset view" onClick={() => { setSquareUnits(true); setView(HOME_VIEW); }} className={`${gb} h-[44px] w-[46px] rounded-[4px]`}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 2 12h3v8h5v-6h4v6h5v-8h3z" /></svg>
+          </button>
+        )}
       </div>
 
       {wrenchOpen && (
-        <div role="dialog" aria-label="Graph settings" className="absolute right-[62px] top-2 z-20 w-[250px] rounded-md border border-[#c2c2c2] bg-white shadow-lg p-3 space-y-3 text-[14px]" style={{ fontFamily: 'Arial, "DM Sans", sans-serif' }}>
-          <div className="flex rounded-md border border-[#c2c2c2] overflow-hidden" role="radiogroup" aria-label="Angle unit">
-            {(['rad', 'deg'] as const).map((m) => (
-              <button key={m} type="button" role="radio" aria-checked={angleMode === m} onClick={() => setAngleMode(m)} className={`flex-1 py-1.5 font-semibold ${angleMode === m ? 'bg-[#3e73cc] text-white' : 'bg-white text-[#333]'}`}>
-                {m === 'rad' ? 'Radians' : 'Degrees'}
-              </button>
-            ))}
+        <div
+          role="dialog"
+          aria-label="Graph settings"
+          className="absolute right-[52px] top-1 bottom-2 z-30 w-[min(293px,calc(100vw-80px))] overflow-y-auto rounded-[3px] border border-[#bdbdbd] bg-white shadow-[0_2px_10px_rgba(0,0,0,0.3)] px-[10px] py-[8px] text-[13.5px] text-[#222]"
+          style={{ fontFamily: 'Arial, "Liberation Sans", Helvetica, sans-serif' }}
+        >
+          <div className="grid grid-cols-2 border border-[#999] rounded-[2px] overflow-hidden mb-2" role="radiogroup" aria-label="Font size">
+            <button type="button" role="radio" aria-checked={!bigFont} onClick={() => setBigFont(false)} className={`h-[34px] text-[13px] ${!bigFont ? 'bg-[#555] text-white' : 'bg-white'}`}>A</button>
+            <button type="button" role="radio" aria-checked={bigFont} onClick={() => setBigFont(true)} className={`h-[34px] text-[22px] border-l border-[#999] ${bigFont ? 'bg-[#555] text-white' : 'bg-white'}`}>A</button>
           </div>
-          <label className="flex items-center justify-between"><span>Grid</span><input type="checkbox" checked={showGrid} onChange={(e) => setShowGrid(e.target.checked)} className="h-4 w-4" /></label>
-          <label className="flex items-center justify-between"><span>Axis numbers</span><input type="checkbox" checked={showNumbers} onChange={(e) => setShowNumbers(e.target.checked)} className="h-4 w-4" /></label>
-          <div className="grid grid-cols-2 gap-2">
-            {(['xmin', 'xmax', 'ymin', 'ymax'] as const).map((k) => (
-              <label key={k} className="space-y-0.5">
-                <span className="block text-[11px] text-[#777]">{k[0].toUpperCase()}-axis {k.slice(1)}</span>
-                <input
-                  type="number"
-                  value={Number(view[k].toPrecision(6))}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (!Number.isFinite(v)) return;
-                    setSquareUnits(false);
-                    setView((prev) => ({ ...prev, [k]: v }));
-                  }}
-                  className="w-full rounded border border-[#c2c2c2] px-2 py-1 tabular-nums"
-                />
-              </label>
-            ))}
+          <label className="flex items-center gap-2 py-[3px]"><input type="checkbox" checked={reverse} onChange={(e) => setReverse(e.target.checked)} className="h-[18px] w-[18px]" />Reverse contrast</label>
+          <label className="flex items-center gap-2 py-[3px] text-[#888]"><input type="checkbox" disabled className="h-[18px] w-[18px]" />Braille Mode</label>
+          <hr className="my-2 border-[#ddd]" />
+          <div className="grid grid-cols-2 gap-x-2">
+            <div>
+              <label className="flex items-center gap-2 py-[3px]"><input type="checkbox" checked={showGrid} onChange={(e) => setShowGrid(e.target.checked)} className="h-[18px] w-[18px]" />Grid</label>
+              <div className="flex gap-1.5 mt-1" role="radiogroup" aria-label="Grid type">
+                <button type="button" role="radio" aria-checked={!polar} aria-label="Cartesian grid" onClick={() => setPolar(false)} className={`h-[28px] w-[28px] rounded-full ${!polar ? 'ring-2 ring-[#3370d4]' : ''}`} style={{ background: 'repeating-linear-gradient(0deg,#d33 0 2px,#fff 2px 5px),repeating-linear-gradient(90deg,#36c 0 2px,transparent 2px 5px)', backgroundBlendMode: 'multiply' }} />
+                <button type="button" role="radio" aria-checked={polar} aria-label="Polar grid" onClick={() => setPolar(true)} className={`h-[28px] w-[28px] rounded-full ${polar ? 'ring-2 ring-[#3370d4]' : ''}`} style={{ background: 'repeating-radial-gradient(circle,#d77 0 1.5px,#fff 1.5px 5px)' }} />
+              </div>
+            </div>
+            <div className="text-[12px] whitespace-nowrap">
+              <label className="flex items-center gap-1.5 py-[2px]"><input type="checkbox" checked={showNumbers} onChange={(e) => setShowNumbers(e.target.checked)} className="h-[16px] w-[16px]" />Axis Numbers</label>
+              <label className="flex items-center gap-1.5 py-[2px]"><input type="checkbox" checked={minorGrid} onChange={(e) => setMinorGrid(e.target.checked)} className="h-[16px] w-[16px]" />Minor Gridlines</label>
+            </div>
           </div>
-          <button type="button" onClick={() => { setSquareUnits(true); setView(HOME_VIEW); }} className="w-full rounded-md border border-[#c2c2c2] bg-[#f4f4f4] py-1.5 font-semibold hover:bg-[#eaeaea]">
-            Reset view
+          <label className="flex items-center gap-2 py-[3px] mt-1"><input type="checkbox" checked={arrows} onChange={(e) => setArrows(e.target.checked)} className="h-[18px] w-[18px]" />Arrows</label>
+          <hr className="my-2 border-[#ddd]" />
+          {(['x', 'y'] as const).map((ax) => {
+            const lo = ax === 'x' ? 'xmin' : 'ymin';
+            const hi = ax === 'x' ? 'xmax' : 'ymax';
+            const on = ax === 'x' ? showXAxis : showYAxis;
+            const stepText = ax === 'x' ? xStepText : yStepText;
+            const setStep = ax === 'x' ? setXStepText : setYStepText;
+            const rangeInput = (k: 'xmin' | 'xmax' | 'ymin' | 'ymax') => (
+              <input
+                aria-label={`${k}`}
+                inputMode="decimal"
+                key={`${k}-${Number(view[k].toPrecision(6))}`}
+                defaultValue={String(Number(view[k].toPrecision(6))).replace('-', '−')}
+                onBlur={(e) => {
+                  const v = Number(e.target.value.replace('−', '-'));
+                  if (!Number.isFinite(v)) return;
+                  setSquareUnits(false);
+                  setView((prev) => ({ ...prev, [k]: v }));
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                className="w-[64px] border-b border-[#999] text-center text-[14px] outline-none focus:border-[#3370d4] bg-transparent"
+                style={{ fontFamily: MATH_FONT }}
+              />
+            );
+            return (
+              <div key={ax} className="mb-2">
+                <label className="flex items-center gap-2 py-[3px] text-[14.5px]">
+                  <input type="checkbox" checked={on} onChange={(e) => (ax === 'x' ? setShowXAxis : setShowYAxis)(e.target.checked)} className="h-[18px] w-[18px]" />
+                  {ax.toUpperCase()}-Axis
+                </label>
+                <div className="flex items-center justify-center gap-1 mt-1 whitespace-nowrap text-[14px]" style={{ fontFamily: MATH_FONT }}>
+                  {rangeInput(lo)}<span>≤ <i>{ax}</i> ≤</span>{rangeInput(hi)}
+                </div>
+                <div className="flex items-center justify-end gap-1 mt-1 text-[14px] text-[#555]">
+                  Step:
+                  <input aria-label={`${ax} step`} value={stepText} onChange={(e) => setStep(e.target.value)} className="w-[52px] border-b border-[#999] text-center outline-none bg-transparent" />
+                </div>
+              </div>
+            );
+          })}
+          <button type="button" onClick={() => setMoreOptions((v) => !v)} className="flex items-center gap-2 text-[14.5px] py-1" aria-expanded={moreOptions}>
+            <span className="text-[#777] text-[12px]">{moreOptions ? '▼' : '▶'}</span> More Options
           </button>
+          {moreOptions && (
+            <div className="space-y-2 pt-1">
+              <div className="flex border border-[#999] rounded-[2px] overflow-hidden" role="radiogroup" aria-label="Angle unit">
+                {(['rad', 'deg'] as const).map((m) => (
+                  <button key={m} type="button" role="radio" aria-checked={angleMode === m} onClick={() => setAngleMode(m)} className={`flex-1 h-[30px] text-[14px] ${angleMode === m ? 'bg-[#555] text-white' : 'bg-white'}`}>
+                    {m === 'rad' ? 'Radians' : 'Degrees'}
+                  </button>
+                ))}
+              </div>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={squareUnits} onChange={(e) => setSquareUnits(e.target.checked)} className="h-[16px] w-[16px]" />Square units</label>
+              <button type="button" onClick={() => { setSquareUnits(true); setXStepText(''); setYStepText(''); setView(HOME_VIEW); }} className="w-full rounded-[3px] border border-[#bbb] bg-[#f4f4f4] py-1.5 hover:bg-[#eaeaea]">
+                Reset view
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -792,7 +913,7 @@ export function SatCalculator({ variant = 'graphing' }: Props) {
         }
       }}
     >
-      <div className="flex-1 min-h-0 flex flex-col @[480px]:flex-row">
+      <div className={`flex-1 min-h-0 flex ${stacked ? 'flex-col-reverse' : 'flex-col @[480px]:flex-row'}`}>
         {!listCollapsed && list}
         {!scientific && graph}
       </div>
