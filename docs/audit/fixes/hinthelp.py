@@ -35,3 +35,22 @@ def fix(CUR, P, code, repl, why, sort=True, keyhint=''):
         d['choice' + L] = ch; d['hint' + L] = h
         if isk: d['correctChoice'] = L
     P[code] = d
+
+def rwset(CUR, P, code, passage, choices, key, body, hints, evidence=None, prompt=None, difficulty=None, why='R&W rewrite'):
+    """Full R&W item rewrite. choices: list of 4 strings (A-D); hints: {letter: text} for the three distractors."""
+    assert len(choices) == 4 and len(set(choices)) == 4, code
+    assert set(hints) == set('ABCD') - {key}, code
+    if evidence is None:
+        sents = re.split(r'(?<=[.!?”"])\s+', passage.strip())
+        evidence = next((s for s in sents if '______' in s), sents[0])
+    assert evidence in passage, (code, evidence)
+    kc = choices['ABCD'.index(key)]
+    d = {'passageText': passage, 'correctChoice': key,
+         'explanation': f'Passage evidence: “{evidence}”\n\n{body}\n\nThe correct answer is {key}: {kc}',
+         '_why': why}
+    for L, c in zip('ABCD', choices):
+        d['choice' + L] = c
+        d['hint' + L] = '' if L == key else hints[L]
+    if prompt: d['promptText'] = prompt
+    if difficulty: d['difficulty'] = difficulty
+    P[code] = d
