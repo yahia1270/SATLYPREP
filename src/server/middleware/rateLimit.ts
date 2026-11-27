@@ -120,14 +120,18 @@ export function normalizeIp(rawIp: string | undefined | null): string {
 }
 
 export function getClientIp(req: Request): string {
-  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  const normalizedForwarded = normalizeIp(forwarded);
-  if (normalizedForwarded !== 'unknown') {
-    return normalizedForwarded;
-  }
+  // Prefer Express's trusted-proxy-resolved IP (req.ip) so client-supplied
+  // X-Forwarded-For entries cannot be used to spoof the client IP / bypass
+  // rate limits. Only fall back to the forwarded header when req.ip is
+  // unavailable (e.g. trust proxy disabled).
   const fromExpress = normalizeIp(req.ip);
   if (fromExpress !== 'unknown') {
     return fromExpress;
+  }
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',').pop()?.trim() || '';
+  const normalizedForwarded = normalizeIp(forwarded);
+  if (normalizedForwarded !== 'unknown') {
+    return normalizedForwarded;
   }
   return normalizeIp(req.socket?.remoteAddress);
 }
