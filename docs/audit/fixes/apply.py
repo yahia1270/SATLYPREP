@@ -11,7 +11,7 @@ orig = {r['code']: dict(r) for r in rows}
 log = []
 def load(p):
     if p.endswith('.json'): return json.load(open(p, encoding='utf-8'))
-    g = {'CUR': by}; exec(open(p, encoding='utf-8').read(), g); return g['P']
+    g = {'CUR': by, 'HERE': H}; exec(open(os.path.join(H, 'hinthelp.py'), encoding='utf-8').read(), g); exec(open(p, encoding='utf-8').read(), g); return g['P']
 for p in sorted(glob.glob(os.path.join(H, 'patches', '*.json')) + glob.glob(os.path.join(H, 'patches', '*.py'))):
     for code, ch in load(p).items():
         if code not in by: sys.exit(f'{p}: unknown code {code}')
