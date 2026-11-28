@@ -16,12 +16,14 @@ import {
 } from 'lucide-react';
 import { AuthModalMode, useAuth } from '../context/AuthContext.tsx';
 import { validateStrongPassword } from '../lib/passwordPolicy.ts';
+import { TurnstileWidget } from './TurnstileWidget.tsx';
 
 export function AuthModal() {
   const {
     authModalOpen,
     authModalMode,
     closeAuthModal,
+    securityConfig,
     signInWithGoogle,
     emailSignIn,
     emailSignUp,
@@ -40,16 +42,24 @@ export function AuthModal() {
   // Must be declared before the early return below: hooks may not be called conditionally,
   // otherwise opening the modal changes the hook count and React crashes the whole page.
   const [legalAgreed, setLegalAgreed] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   useEffect(() => {
     if (authModalOpen) {
       setMode(authModalMode);
       setError(null);
       setResetSent(false);
+      setTurnstileToken(null);
+      setTurnstileResetKey((prev) => prev + 1);
     }
   }, [authModalMode, authModalOpen]);
 
   if (!authModalOpen) return null;
+
+  const needsTurnstile = Boolean(
+    mode !== 'reset' && securityConfig.turnstileEnabled && securityConfig.turnstileSiteKey
+  );
 
   const passwordCheck = validateStrongPassword(password, {
     email,
@@ -69,6 +79,8 @@ export function AuthModal() {
     setMode(nextMode);
     setError(null);
     setResetSent(false);
+    setTurnstileToken(null);
+    setTurnstileResetKey((prev) => prev + 1);
   };
 
   // Sign-up requires agreeing to the Terms & Privacy Policy. The agreement is remembered for this
@@ -138,6 +150,10 @@ export function AuthModal() {
         setError('Please agree to the Terms & Conditions and Privacy Policy to create an account.');
         return;
       }
+      if (needsTurnstile && !turnstileToken) {
+        setError('Please complete the verification check below before creating your account.');
+        return;
+      }
       rememberLegalAgreement();
       setBusy(true);
       try {
@@ -145,8 +161,11 @@ export function AuthModal() {
           displayName: displayName.trim(),
           email: email.trim(),
           password,
+          turnstileToken,
         });
       } catch (err) {
+        setTurnstileToken(null);
+        setTurnstileResetKey((prev) => prev + 1);
         setError(err instanceof Error ? err.message : 'Could not create account.');
       } finally {
         setBusy(false);
@@ -159,10 +178,16 @@ export function AuthModal() {
       setError('Enter both your email and password.');
       return;
     }
+    if (needsTurnstile && !turnstileToken) {
+      setError('Please complete the verification check below before signing in.');
+      return;
+    }
     setBusy(true);
     try {
-      await emailSignIn(email, password);
+      await emailSignIn(email, password, turnstileToken);
     } catch (err) {
+      setTurnstileToken(null);
+      setTurnstileResetKey((prev) => prev + 1);
       setError(err instanceof Error ? err.message : 'Sign-in failed.');
     } finally {
       setBusy(false);
@@ -473,9 +498,21 @@ export function AuthModal() {
               </>
             )}
 
+            {needsTurnstile && (
+              <TurnstileWidget
+                siteKey={securityConfig.turnstileSiteKey}
+                action={mode === 'signup' ? 'signup' : 'signin'}
+                resetKey={turnstileResetKey}
+                onTokenChange={setTurnstileToken}
+                onLoadError={(msg) => {
+                  if (msg) setError(msg);
+                }}
+              />
+            )}
+
             <button
               type="submit"
-              disabled={busy || (mode === 'signup' && !legalAgreed)}
+              disabled={busy || (mode === 'signup' && !legalAgreed) || (needsTurnstile && !turnstileToken)}
               className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors"
             >
               {busy

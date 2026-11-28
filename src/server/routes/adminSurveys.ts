@@ -14,7 +14,10 @@ import type {
   SurveyQuestionBriefDTO,
   SurveyQuestionType,
   SurveyResponseDetailDTO,
+  SurveyTargetAudience,
+  TargetUserSummaryDTO,
 } from '../../lib/surveyTypes.ts';
+import { normalizeTargetUserIds } from '../../lib/targeting.ts';
 import { formatExamDateDisplay } from '../../lib/satDates.ts';
 import { AuthRequest } from '../../middleware/auth.ts';
 
@@ -38,12 +41,49 @@ const questionInputSchema = z.object({
 const surveyPayloadSchema = z.object({
   title: z.string().trim().min(2, 'Survey title is required.').max(160),
   description: z.string().trim().max(1000).default(''),
-  targetAudience: z.enum(['students', 'all']).default('students'),
+  targetAudience: z.enum(['students', 'all', 'specific_users']).default('students'),
+  targetUserIds: z.array(z.number().int().positive()).max(5000).default([]),
   isActive: z.boolean().default(true),
   showAsPopup: z.boolean().default(true),
   allowEdit: z.boolean().default(false),
   questions: z.array(questionInputSchema).min(1, 'Add at least one survey question.').max(50),
 });
+
+async function resolveValidTargetUserIds(rawIds: number[]): Promise<number[]> {
+  const uniqueIds = normalizeTargetUserIds(rawIds);
+  if (uniqueIds.length === 0) return [];
+  const rows = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(inArray(users.id, uniqueIds));
+  const validSet = new Set(rows.map((r) => r.id));
+  return uniqueIds.filter((id) => validSet.has(id));
+}
+
+function toTargetUserSummaryMap(
+  allUsers: Array<{
+    id: number;
+    memberNumber: number | null;
+    displayName: string;
+    email: string;
+    role: string;
+    isBanned: boolean;
+  }>
+): Map<number, TargetUserSummaryDTO & { isBanned: boolean }> {
+  return new Map(
+    allUsers.map((u) => [
+      u.id,
+      {
+        id: u.id,
+        memberNumber: u.memberNumber,
+        displayName: u.displayName,
+        email: u.email,
+        role: u.role === 'admin' ? 'admin' : 'student',
+        isBanned: u.isBanned,
+      },
+    ])
+  );
+}
 
 function sanitizeQuestionOptions(
   type: SurveyQuestionType,
@@ -100,12 +140,20 @@ router.get('/', async (_req: AuthRequest, res) => {
       .from(surveyResponses);
 
     const allUsers = await db
-      .select({ id: users.id, role: users.role, isBanned: users.isBanned })
+      .select({
+        id: users.id,
+        memberNumber: users.memberNumber,
+        displayName: users.displayName,
+        email: users.email,
+        role: users.role,
+        isBanned: users.isBanned,
+      })
       .from(users);
 
     const activeUsers = allUsers.filter((u) => !u.isBanned);
     const studentEligibleCount = activeUsers.filter((u) => u.role === 'student').length;
     const allEligibleCount = activeUsers.length;
+    const userMap = toTargetUserSummaryMap(allUsers);
 
     const responseCounts = new Map<number, number>();
     for (const r of allResponses) {
@@ -115,14 +163,30 @@ router.get('/', async (_req: AuthRequest, res) => {
     res.json({
       surveys: allSurveys.map((s) => {
         const qs = allQuestions.filter((q) => q.surveyId === s.id);
+        const targetIds = normalizeTargetUserIds(s.targetUserIdsJson);
+        const targetUsers = targetIds
+          .map((uid) => userMap.get(uid))
+          .filter((u): u is TargetUserSummaryDTO & { isBanned: boolean } => Boolean(u))
+          .map(({ isBanned: _ignored, ...rest }) => rest);
+        const eligibleCount =
+          s.targetAudience === 'specific_users'
+            ? targetIds.filter((uid) => {
+                const u = userMap.get(uid);
+                return u && !u.isBanned;
+              }).length
+            : s.targetAudience === 'all'
+            ? allEligibleCount
+            : studentEligibleCount;
         return {
           ...s,
+          targetAudience: (s.targetAudience || 'students') as SurveyTargetAudience,
+          targetUserIds: targetIds,
+          targetUsers,
           createdAt: s.createdAt.toISOString(),
           updatedAt: s.updatedAt.toISOString(),
           questionCount: qs.length,
           responseCount: responseCounts.get(s.id) ?? 0,
-          eligibleCount:
-            s.targetAudience === 'all' ? allEligibleCount : studentEligibleCount,
+          eligibleCount,
           questions: qs,
         };
       }),
@@ -261,6 +325,16 @@ router.post('/', async (req: AuthRequest, res) => {
     }
 
     const d = parsed.data;
+    let resolvedTargetIds: number[] = [];
+    if (d.targetAudience === 'specific_users') {
+      resolvedTargetIds = await resolveValidTargetUserIds(d.targetUserIds);
+      if (resolvedTargetIds.length === 0) {
+        return res.status(400).json({
+          error: 'Select at least one valid user for a user-specific survey.',
+        });
+      }
+    }
+
     const cleanedQuestions: Array<{
       questionText: string;
       questionType: SurveyQuestionType;
@@ -287,6 +361,7 @@ router.post('/', async (req: AuthRequest, res) => {
         title: d.title,
         description: d.description,
         targetAudience: d.targetAudience,
+        targetUserIdsJson: resolvedTargetIds,
         isActive: d.isActive,
         showAsPopup: d.showAsPopup,
         allowEdit: d.allowEdit,
@@ -314,6 +389,7 @@ router.post('/', async (req: AuthRequest, res) => {
     res.json({
       survey: {
         ...created,
+        targetUserIds: resolvedTargetIds,
         createdAt: created.createdAt.toISOString(),
         updatedAt: created.updatedAt.toISOString(),
         questions: insertedQuestions,
@@ -345,7 +421,25 @@ router.patch('/:id', async (req: AuthRequest, res) => {
       });
     }
 
-    const { questions: incomingQuestions, ...metaUpdates } = parsed.data;
+    const { questions: incomingQuestions, targetUserIds: incomingTargetUserIds, ...metaUpdates } =
+      parsed.data;
+
+    const nextAudience = metaUpdates.targetAudience ?? existing.targetAudience;
+    let nextTargetUserIds = normalizeTargetUserIds(existing.targetUserIdsJson);
+    if (nextAudience !== 'specific_users') {
+      nextTargetUserIds = [];
+    } else if (incomingTargetUserIds !== undefined) {
+      nextTargetUserIds = await resolveValidTargetUserIds(incomingTargetUserIds);
+      if (nextTargetUserIds.length === 0) {
+        return res.status(400).json({
+          error: 'Select at least one valid user for a user-specific survey.',
+        });
+      }
+    } else if (nextTargetUserIds.length === 0) {
+      return res.status(400).json({
+        error: 'Select at least one valid user for a user-specific survey.',
+      });
+    }
 
     if (incomingQuestions) {
       for (const q of incomingQuestions) {
@@ -360,6 +454,7 @@ router.patch('/:id', async (req: AuthRequest, res) => {
       .update(surveys)
       .set({
         ...metaUpdates,
+        targetUserIdsJson: nextTargetUserIds,
         updatedAt: new Date(),
       })
       .where(eq(surveys.id, id))
@@ -420,6 +515,7 @@ router.patch('/:id', async (req: AuthRequest, res) => {
     res.json({
       survey: {
         ...updated,
+        targetUserIds: normalizeTargetUserIds(updated.targetUserIdsJson),
         createdAt: updated.createdAt.toISOString(),
         updatedAt: updated.updatedAt.toISOString(),
         questions: finalQuestions,
@@ -474,11 +570,29 @@ router.get('/:id/summary', async (req: AuthRequest, res) => {
       .orderBy(desc(surveyResponses.submittedAt), desc(surveyResponses.id));
 
     const allUsers = await db
-      .select({ id: users.id, role: users.role, isBanned: users.isBanned })
+      .select({
+        id: users.id,
+        memberNumber: users.memberNumber,
+        displayName: users.displayName,
+        email: users.email,
+        role: users.role,
+        isBanned: users.isBanned,
+      })
       .from(users);
     const activeUsers = allUsers.filter((u) => !u.isBanned);
+    const userMap = toTargetUserSummaryMap(allUsers);
+    const targetIds = normalizeTargetUserIds(survey.targetUserIdsJson);
+    const targetUsers = targetIds
+      .map((uid) => userMap.get(uid))
+      .filter((u): u is TargetUserSummaryDTO & { isBanned: boolean } => Boolean(u))
+      .map(({ isBanned: _ignored, ...rest }) => rest);
     const eligibleUsersCount =
-      survey.targetAudience === 'all'
+      survey.targetAudience === 'specific_users'
+        ? targetIds.filter((uid) => {
+            const u = userMap.get(uid);
+            return u && !u.isBanned;
+          }).length
+        : survey.targetAudience === 'all'
         ? activeUsers.length
         : activeUsers.filter((u) => u.role === 'student').length;
 
@@ -668,7 +782,13 @@ router.get('/:id/summary', async (req: AuthRequest, res) => {
     const summary: SurveyFullSummaryDTO = {
       survey: {
         ...survey,
-        targetAudience: survey.targetAudience === 'all' ? 'all' : 'students',
+        targetAudience: (survey.targetAudience === 'all'
+          ? 'all'
+          : survey.targetAudience === 'specific_users'
+          ? 'specific_users'
+          : 'students') as SurveyTargetAudience,
+        targetUserIds: targetIds,
+        targetUsers,
         createdAt: survey.createdAt.toISOString(),
         updatedAt: survey.updatedAt.toISOString(),
         questionCount: qs.length,

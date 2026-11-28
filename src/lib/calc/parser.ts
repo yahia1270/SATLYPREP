@@ -12,7 +12,7 @@ export type Node = (
   | { type: 'num'; value: number }
   | { type: 'var'; name: string }
   | { type: 'neg'; arg: Node }
-  | { type: 'bin'; op: '+' | '-' | '*' | '/' | '^'; left: Node; right: Node }
+  | { type: 'bin'; op: '+' | '-' | '*' | '/' | '^'; left: Node; right: Node; explicit?: boolean }
   | { type: 'call'; name: string; args: Node[]; prime?: number }
   | { type: 'big'; kind: 'sum' | 'prod' | 'int'; v: string; lo: Node; hi: Node; body: Node }
   | { type: 'deriv'; v: string; body: Node }
@@ -78,7 +78,10 @@ export class ParseError extends Error {}
 
 /** Marker for the text cursor while editing (rendered as a caret) and for missing operands. */
 export const CARET = '‸';
+export const SEL_START = '\uE001';
+export const SEL_END = '\uE002';
 export const PLACEHOLDER = '□';
+const MARKER_RE_CHARS = `${CARET}${SEL_START}${SEL_END}`;
 
 function normalize(src: string): string {
   return src
@@ -107,10 +110,10 @@ export function splitIdentifier(run: string): string[] {
   const out: string[] = [];
   let i = 0;
   while (i < run.length) {
-    const rest = run.slice(i).toLowerCase();
+    const rest = run.slice(i);
     // Longest built-in name first (sqrt, sin, pi, …); anything else is one letter at a time,
-    // so "xy" means x·y and "2ab" means 2·a·b.
-    const match = RESERVED.find((name) => name.length > 1 && rest.startsWith(name.toLowerCase()));
+    // so "xy" means x·y and "2ab" means 2·a·b. Case-sensitive so e.g. Y/E/PI stay distinct from y/e/pi.
+    const match = RESERVED.find((name) => name.length > 1 && rest.startsWith(name));
     if (match) {
       out.push(match);
       i += match.length;
@@ -193,16 +196,18 @@ export function tokenize(src: string): Tok[] {
       if (last && last.t === 'id') {
         if (s[i] === '_' || (last.v.length === 1 && /[0-9]/.test(s[i]))) {
           const m = s[i] === '_'
-            ? new RegExp(`^_(?:\\{([A-Za-z0-9${CARET}]+)\\}|([0-9${CARET}]+|[A-Za-z]))`).exec(s.slice(i))
-            : new RegExp(`^([0-9${CARET}]+)`).exec(s.slice(i));
+            ? new RegExp(`^_(?:\\{([A-Za-z0-9${MARKER_RE_CHARS}]+)\\}|([0-9${MARKER_RE_CHARS}]+|[A-Za-z]))`).exec(s.slice(i))
+            : new RegExp(`^([0-9${MARKER_RE_CHARS}]+)`).exec(s.slice(i));
           if (m && last.v.length === 1) {
             const sub = s[i] === '_' ? (m[1] ?? m[2]) : m[1];
             last.v = `${last.v}_${sub}`;
             i += m[0].length;
           } else if (s[i] === '_') {
-            if (s.slice(i + 1).startsWith(CARET)) {
-              last.v = `${last.v}_${CARET}`;
-              i += 1 + CARET.length;
+            const restSub = s.slice(i + 1);
+            const marker = restSub[0];
+            if (marker === CARET || marker === SEL_START || marker === SEL_END) {
+              last.v = `${last.v}_${marker}`;
+              i += 2;
             } else {
               throw new ParseError('Bad subscript');
             }
@@ -213,8 +218,8 @@ export function tokenize(src: string): Tok[] {
       }
       continue;
     }
-    if (c === CARET) {
-      toks.push({ t: 'id', v: CARET });
+    if (c === CARET || c === SEL_START || c === SEL_END) {
+      toks.push({ t: 'id', v: c });
       i++;
       continue;
     }
@@ -374,7 +379,7 @@ class Parser {
       if (this.isOp('*') || this.isOp('/')) {
         const op = (this.peek() as { v: '*' | '/' }).v;
         this.pos++;
-        left = { type: 'bin', op, left, right: this.parseUnary() };
+        left = op === '*' ? { type: 'bin', op, left, right: this.parseUnary(), explicit: true } : { type: 'bin', op, left, right: this.parseUnary() };
       } else if (this.startsFactor()) {
         left = { type: 'bin', op: '*', left, right: this.parsePower() };
       } else {
@@ -596,7 +601,7 @@ export function parseExpression(src: string, userFunctions: Set<string> = new Se
 export function freeVariables(node: Node, out = new Set<string>()): Set<string> {
   switch (node.type) {
     case 'var':
-      if (!(node.name in CONSTANTS) && node.name !== CARET && node.name !== PLACEHOLDER) out.add(node.name);
+      if (!(node.name in CONSTANTS) && node.name !== CARET && node.name !== SEL_START && node.name !== SEL_END && node.name !== PLACEHOLDER) out.add(node.name);
       break;
     case 'neg':
     case 'fact':

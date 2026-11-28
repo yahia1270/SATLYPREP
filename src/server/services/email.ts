@@ -253,3 +253,12 @@ export async function sendAdminSecurityEmail(params: {
     provider: 'System Mailer (Logged to Server)',
   };
 }
+
+export async function sendTransactionalEmail(params: {
+  toEmail: string;
+  subject: string;
+  text: string;
+  html?: string;
+}): Promise<SecurityEmailResult> {
+  return sendAdminSecurityEmail(params);
+}

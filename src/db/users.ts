@@ -1,7 +1,8 @@
 import { asc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
-import { bannedAccounts, subscriptions, users, studyPlans } from './schema.ts';
+import { bannedAccounts, subscriptions, trialClaims, users, studyPlans } from './schema.ts';
 import { sanitizeInitialDisplayName } from '../lib/usernameValidation.ts';
+import { canonicalizeEmail } from '../lib/emailCanonical.ts';
 
 export const ALWAYS_ADMIN_EMAILS = ['ahmedphamouda@gmail.com'];
 
@@ -122,17 +123,28 @@ export async function getOrCreateUser(params: {
   uid: string;
   email: string;
   emailVerified?: boolean;
+  enforcePasswordEmailVerified?: boolean;
   displayName?: string | null;
   photoUrl?: string | null;
+  signupRiskScore?: number;
 }) {
   try {
     const normEmail = params.email.trim().toLowerCase();
+    const canonicalEmail = canonicalizeEmail(normEmail);
     const ban = await findBanRecord(params.uid, normEmail);
     if (ban) {
       throw new BannedAccountError(ban.reason);
     }
 
     await backfillMemberNumbers();
+
+    const [priorTrialClaim] = canonicalEmail
+      ? await db
+          .select()
+          .from(trialClaims)
+          .where(eq(trialClaims.canonicalEmail, canonicalEmail))
+          .limit(1)
+      : [];
 
     const existingRows = await db
       .select()
@@ -192,13 +204,35 @@ export async function getOrCreateUser(params: {
         (params.emailVerified === true || user.emailVerified);
       const promoteEmailVerified =
         params.emailVerified === true && !user.emailVerified;
-      if (user.email !== params.email || promoteToAdmin || promoteEmailVerified) {
+      const demoteEmailVerified =
+        params.enforcePasswordEmailVerified === true &&
+        params.emailVerified === false &&
+        user.emailVerified;
+      const needsCanonicalSync = user.canonicalEmail !== canonicalEmail;
+      const needsClaimSync = Boolean(priorTrialClaim && !user.trialUsed);
+      if (
+        user.email !== params.email ||
+        needsCanonicalSync ||
+        needsClaimSync ||
+        promoteToAdmin ||
+        promoteEmailVerified ||
+        demoteEmailVerified
+      ) {
         const [updated] = await db
           .update(users)
           .set({
             email: params.email,
+            canonicalEmail,
+            ...(needsClaimSync && priorTrialClaim
+              ? {
+                  trialUsed: true,
+                  trialStartedAt: priorTrialClaim.trialStartedAt,
+                  trialExpiresAt: priorTrialClaim.trialExpiresAt,
+                }
+              : {}),
             ...(promoteToAdmin ? { role: 'admin' } : {}),
             ...(promoteEmailVerified ? { emailVerified: true } : {}),
+            ...(demoteEmailVerified ? { emailVerified: false } : {}),
             updatedAt: new Date(),
           })
           .where(eq(users.id, user.id))
@@ -232,7 +266,12 @@ export async function getOrCreateUser(params: {
               uid: params.uid,
               memberNumber: nextMemberNumber,
               email: params.email,
+              canonicalEmail,
               emailVerified: Boolean(params.emailVerified),
+              trialUsed: Boolean(priorTrialClaim),
+              trialStartedAt: priorTrialClaim?.trialStartedAt ?? null,
+              trialExpiresAt: priorTrialClaim?.trialExpiresAt ?? null,
+              signupRiskScore: Math.max(0, Math.min(100, Math.round(params.signupRiskScore ?? 0))),
               displayName,
               photoUrl: params.photoUrl ?? null,
               role: shouldBeAdmin ? 'admin' : 'student',
@@ -241,7 +280,15 @@ export async function getOrCreateUser(params: {
               target: users.uid,
               set: {
                 email: params.email,
+                canonicalEmail,
                 ...(params.emailVerified === true ? { emailVerified: true } : {}),
+                ...(priorTrialClaim
+                  ? {
+                      trialUsed: true,
+                      trialStartedAt: priorTrialClaim.trialStartedAt,
+                      trialExpiresAt: priorTrialClaim.trialExpiresAt,
+                    }
+                  : {}),
                 updatedAt: new Date(),
               },
             })

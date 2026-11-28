@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { EscapeToClose } from '../hooks/useEscapeToClose.ts';
 import { ArrowRight, Check, Crown, Mail, Sparkles, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -15,41 +15,25 @@ export function UpgradePromptModal({ onNavigate }: UpgradePromptModalProps) {
     monthlyPriceEgp,
     upgradePrompt,
     dismissUpgradePrompt,
-    apiFetch,
-    refreshAccount,
+    openTrialModal,
   } = useAuth();
-
-  const [trialLoading, setTrialLoading] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
 
   if (!upgradePrompt) return null;
 
-  const canActivateTrial = Boolean(profile && !profile.trialUsed);
+  const canActivateTrial = Boolean(
+    profile && !profile.trialUsed && profile.trialEligible !== false
+  );
 
   const handleClose = () => {
-    if (trialLoading) return;
-    setActionError(null);
     dismissUpgradePrompt();
   };
 
-  const handleActivateTrial = async () => {
-    setTrialLoading(true);
-    setActionError(null);
-    try {
-      await apiFetch('/api/account/trial/start', { method: 'POST' });
-      await refreshAccount();
-      dismissUpgradePrompt();
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : 'Could not activate 3-day free trial.'
-      );
-    } finally {
-      setTrialLoading(false);
-    }
+  const handleActivateTrial = () => {
+    dismissUpgradePrompt();
+    openTrialModal();
   };
 
   const handleSubscribeNow = () => {
-    setActionError(null);
     dismissUpgradePrompt();
     onNavigate('subscribe');
   };
@@ -82,7 +66,7 @@ export function UpgradePromptModal({ onNavigate }: UpgradePromptModalProps) {
                 Unlock SatlyPrep Pro
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Starting at {getStartingPriceEgp(new Date(), monthlyPriceEgp).toLocaleString()} EGP · Remove daily Free plan limits
+                Starting at {getStartingPriceEgp(new Date(), monthlyPriceEgp).toLocaleString()} EGP · Practice without daily limits
               </p>
             </div>
           </div>
@@ -103,16 +87,16 @@ export function UpgradePromptModal({ onNavigate }: UpgradePromptModalProps) {
 
           <ul className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 space-y-2 text-xs text-slate-600 dark:text-slate-300">
             <li className="flex items-center gap-2">
-              <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> Unlimited Question Bank practice &amp; analytics
+              <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> Unlimited Question Bank practice &amp; progress insights
             </li>
             <li className="flex items-center gap-2">
-              <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> Unlimited FLASH timed sprints
+              <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> Unlimited Timed Questions (FLASH)
             </li>
             <li className="flex items-center gap-2">
-              <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> Full step-by-step walkthrough explanations
+              <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> Clear step-by-step answer explanations
             </li>
             <li className="flex items-center gap-2">
-              <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> Unlimited Saved Questions &amp; all adaptive Full-Length Tests
+              <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> Unlimited saved questions &amp; all Full-Length Tests
             </li>
           </ul>
 
@@ -134,24 +118,15 @@ export function UpgradePromptModal({ onNavigate }: UpgradePromptModalProps) {
             </p>
           </div>
 
-          {actionError && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
-              {actionError}
-            </div>
-          )}
-
           <div className="flex flex-col gap-2 pt-1">
             {canActivateTrial && (
               <button
                 type="button"
                 onClick={handleActivateTrial}
-                disabled={trialLoading}
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-sm font-semibold transition-colors"
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold transition-colors"
               >
                 <Sparkles className="h-4 w-4" />
-                <span>
-                  {trialLoading ? 'Activating 3-Day Free Trial...' : 'Activate 3-Day Free Trial'}
-                </span>
+                <span>Activate 3-Day Free Trial</span>
               </button>
             )}
 
@@ -159,7 +134,6 @@ export function UpgradePromptModal({ onNavigate }: UpgradePromptModalProps) {
               <button
                 type="button"
                 onClick={handleClose}
-                disabled={trialLoading}
                 className="flex-1 py-2.5 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-semibold transition-colors"
               >
                 Cancel
@@ -167,8 +141,7 @@ export function UpgradePromptModal({ onNavigate }: UpgradePromptModalProps) {
               <button
                 type="button"
                 onClick={handleSubscribeNow}
-                disabled={trialLoading}
-                className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors"
+                className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors"
               >
                 <span>Subscribe</span>
                 <ArrowRight className="h-4 w-4" />

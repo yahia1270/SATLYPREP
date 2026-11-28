@@ -16,11 +16,15 @@ export const users = pgTable('users', {
   uid: text('uid').notNull().unique(),
   memberNumber: integer('member_number'),
   email: text('email').notNull(),
+  canonicalEmail: text('canonical_email'),
   displayName: text('display_name').notNull().default('Student'),
   usernameUpdatedAt: timestamp('username_updated_at'),
   photoUrl: text('photo_url'),
   role: text('role').notNull().default('student'), // 'student' | 'admin'
   trialUsed: boolean('trial_used').notNull().default(false),
+  trialStartedAt: timestamp('trial_started_at'),
+  trialExpiresAt: timestamp('trial_expires_at'),
+  signupRiskScore: integer('signup_risk_score').notNull().default(0),
   hideFromLeaderboard: boolean('hide_from_leaderboard').notNull().default(false),
   forceOnLeaderboard: boolean('force_on_leaderboard').notNull().default(false),
   leaderboardBonusPoints: integer('leaderboard_bonus_points').notNull().default(0),
@@ -53,7 +57,9 @@ export const users = pgTable('users', {
   twoFactorEnabledAt: timestamp('two_factor_enabled_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (table) => [
+  index('users_canonical_email_idx').on(table.canonicalEmail),
+]);
 
 export const userSessions = pgTable(
   'user_sessions',
@@ -66,6 +72,7 @@ export const userSessions = pgTable(
     userAgent: text('user_agent').notNull().default('Unknown device'),
     ipAddress: text('ip_address').notNull().default(''),
     twoFactorVerified: boolean('two_factor_verified').notNull().default(false),
+    emailLoginVerified: boolean('email_login_verified').notNull().default(true),
     adminGateVerified: boolean('admin_gate_verified').notNull().default(false),
     adminGateVerifiedAt: timestamp('admin_gate_verified_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -106,6 +113,87 @@ export const adminGateSmsChallenges = pgTable(
   },
   (table) => [
     index('admin_gate_sms_user_created_idx').on(table.requestedByUserId, table.createdAt),
+  ]
+);
+
+export const trialPhoneClaims = pgTable(
+  'trial_phone_claims',
+  {
+    id: serial('id').primaryKey(),
+    phoneNormalized: text('phone_normalized').notNull().unique(),
+    phoneMasked: text('phone_masked').notNull(),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    userEmail: text('user_email').notNull(),
+    verificationMethod: text('verification_method').notNull().default('firebase_otp'),
+    claimedAt: timestamp('claimed_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('trial_phone_claims_phone_idx').on(table.phoneNormalized),
+    index('trial_phone_claims_user_idx').on(table.userId),
+  ]
+);
+
+export const trialPhoneOtpChallenges = pgTable(
+  'trial_phone_otp_challenges',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    phoneNormalized: text('phone_normalized').notNull(),
+    otpHash: text('otp_hash').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: timestamp('expires_at').notNull(),
+    consumedAt: timestamp('consumed_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('trial_phone_otp_user_created_idx').on(table.userId, table.createdAt),
+    index('trial_phone_otp_phone_created_idx').on(table.phoneNormalized, table.createdAt),
+  ]
+);
+
+export const trialClaims = pgTable(
+  'trial_claims',
+  {
+    id: serial('id').primaryKey(),
+    canonicalEmail: text('canonical_email').notNull().unique(),
+    email: text('email').notNull(),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    ipHash: text('ip_hash'),
+    deviceFingerprintHash: text('device_fingerprint_hash'),
+    riskScore: integer('risk_score').notNull().default(0),
+    riskReasonsJson: jsonb('risk_reasons_json').$type<string[]>().notNull().default([]),
+    trialStartedAt: timestamp('trial_started_at').notNull(),
+    trialExpiresAt: timestamp('trial_expires_at').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('trial_claims_canonical_email_idx').on(table.canonicalEmail),
+    index('trial_claims_user_idx').on(table.userId),
+    index('trial_claims_ip_created_idx').on(table.ipHash, table.createdAt),
+    index('trial_claims_fp_created_idx').on(table.deviceFingerprintHash, table.createdAt),
+  ]
+);
+
+export const emailLoginChallenges = pgTable(
+  'email_login_challenges',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    sessionId: integer('session_id')
+      .references(() => userSessions.id, { onDelete: 'cascade' })
+      .notNull(),
+    otpHash: text('otp_hash').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: timestamp('expires_at').notNull(),
+    consumedAt: timestamp('consumed_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('email_login_challenges_session_idx').on(table.sessionId, table.createdAt),
   ]
 );
 
@@ -580,7 +668,8 @@ export const surveys = pgTable('surveys', {
   id: serial('id').primaryKey(),
   title: text('title').notNull(),
   description: text('description').notNull().default(''),
-  targetAudience: text('target_audience').notNull().default('students'), // 'students' | 'all'
+  targetAudience: text('target_audience').notNull().default('students'), // 'students' | 'all' | 'specific_users'
+  targetUserIdsJson: jsonb('target_user_ids_json').$type<number[]>().notNull().default([]),
   isActive: boolean('is_active').notNull().default(true),
   showAsPopup: boolean('show_as_popup').notNull().default(true),
   allowEdit: boolean('allow_edit').notNull().default(false),
@@ -826,7 +915,8 @@ export const newsAnnouncements = pgTable(
     promoCode: text('promo_code'),
     ctaLabel: text('cta_label'),
     ctaRoute: text('cta_route').notNull().default('none'), // 'none' | 'subscribe' | 'settings' | 'question-bank' | 'rush' | 'tests' | 'referral' | 'planner'
-    targetAudience: text('target_audience').notNull().default('all'), // 'all' | 'new_users' | 'free_users' | 'premium_users'
+    targetAudience: text('target_audience').notNull().default('all'), // 'all' | 'new_users' | 'free_users' | 'premium_users' | 'specific_users'
+    targetUserIdsJson: jsonb('target_user_ids_json').$type<number[]>().notNull().default([]),
     showToGuests: boolean('show_to_guests').notNull().default(true),
     showAsPopup: boolean('show_as_popup').notNull().default(true),
     showOnce: boolean('show_once').notNull().default(true),

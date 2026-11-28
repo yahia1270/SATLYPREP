@@ -1,13 +1,18 @@
-import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
-import { questionAttempts, referrals, rushSettings, subscriptions } from '../../db/schema.ts';
-import { REFERRAL_REQUIRED_QUESTIONS, REFERRAL_REWARD_DAYS } from '../../lib/referrals.ts';
+import { questionAttempts, referrals, rushSettings, subscriptions, users } from '../../db/schema.ts';
+import {
+  REFERRAL_MAX_PER_USER,
+  REFERRAL_REQUIRED_QUESTIONS,
+  REFERRAL_REWARD_DAYS,
+} from '../../lib/referrals.ts';
 
 type DbRunner = Pick<typeof db, 'select' | 'insert' | 'update'>;
 
 export interface ReferralPolicy {
   rewardDays: number;
   requiredQuestions: number;
+  maxReferralsPerUser: number;
 }
 
 export function normalizeReferralPolicy(raw?: {
@@ -25,6 +30,48 @@ export function normalizeReferralPolicy(raw?: {
       Number.isFinite(reqNum) && reqNum >= 0 && reqNum <= 500
         ? Math.round(reqNum)
         : REFERRAL_REQUIRED_QUESTIONS,
+    maxReferralsPerUser: REFERRAL_MAX_PER_USER,
+  };
+}
+
+export function hasReachedReferralCap(
+  creditedCount: number,
+  maxReferrals: number = REFERRAL_MAX_PER_USER
+): boolean {
+  return creditedCount >= maxReferrals;
+}
+
+export function computeExtendedProPeriodEnd(
+  existingSub: {
+    plan: string;
+    status: string;
+    currentPeriodEnd: Date | string | null;
+  } | null | undefined,
+  rewardDays: number,
+  now: Date = new Date()
+): { skipLifetime: boolean; newPeriodEnd: Date | null } {
+  const isLifetimeUnlimited =
+    existingSub &&
+    existingSub.plan === 'premium' &&
+    existingSub.status === 'active' &&
+    existingSub.currentPeriodEnd === null;
+
+  if (isLifetimeUnlimited) {
+    return { skipLifetime: true, newPeriodEnd: null };
+  }
+
+  const rewardMs = rewardDays * 24 * 60 * 60 * 1000;
+  const hasActiveTimedPeriod =
+    existingSub &&
+    existingSub.plan === 'premium' &&
+    (existingSub.status === 'active' || existingSub.status === 'trialing') &&
+    existingSub.currentPeriodEnd &&
+    new Date(existingSub.currentPeriodEnd).getTime() > now.getTime();
+
+  const baseDate = hasActiveTimedPeriod ? new Date(existingSub.currentPeriodEnd!) : now;
+  return {
+    skipLifetime: false,
+    newPeriodEnd: new Date(baseDate.getTime() + rewardMs),
   };
 }
 
@@ -37,6 +84,17 @@ export async function getReferralPolicy(runner: DbRunner = db): Promise<Referral
     .from(rushSettings)
     .limit(1);
   return normalizeReferralPolicy(settings);
+}
+
+export async function getCreditedReferralCountForReferrer(
+  referrerUserId: number,
+  runner: DbRunner = db
+): Promise<number> {
+  const [row] = await runner
+    .select({ total: count() })
+    .from(referrals)
+    .where(and(eq(referrals.referrerUserId, referrerUserId), eq(referrals.status, 'credited')));
+  return Number(row?.total ?? 0);
 }
 
 export async function getSolvedQuestionCountForUser(
@@ -70,83 +128,86 @@ export async function getSolvedQuestionCountMapForUsers(
   return new Map(rows.map((r) => [r.userId, Number(r.solved ?? 0)]));
 }
 
-export async function creditReferrerSubscription(
+export async function creditReferralProDays(
   runner: DbRunner,
-  referrerUserId: number,
+  userId: number,
   rewardDays: number
 ): Promise<void> {
   if (rewardDays <= 0) return;
 
-  const [referrerSub] = await runner
+  const [existingSub] = await runner
     .select()
     .from(subscriptions)
-    .where(eq(subscriptions.userId, referrerUserId))
+    .where(eq(subscriptions.userId, userId))
     .limit(1);
 
   const now = new Date();
-  const isLifetimeUnlimited =
-    referrerSub &&
-    referrerSub.plan === 'premium' &&
-    referrerSub.status === 'active' &&
-    referrerSub.currentPeriodEnd === null;
+  const { skipLifetime, newPeriodEnd } = computeExtendedProPeriodEnd(existingSub, rewardDays, now);
+  if (skipLifetime || !newPeriodEnd) return;
 
-  if (isLifetimeUnlimited) return;
+  const preserveProvider =
+    existingSub?.provider &&
+    existingSub.provider !== 'free' &&
+    existingSub.provider !== 'trial'
+      ? existingSub.provider
+      : 'referral';
 
-  const rewardMs = rewardDays * 24 * 60 * 60 * 1000;
-  const hasActiveTimedPeriod =
-    referrerSub &&
-    referrerSub.plan === 'premium' &&
-    (referrerSub.status === 'active' || referrerSub.status === 'trialing') &&
-    referrerSub.currentPeriodEnd &&
-    new Date(referrerSub.currentPeriodEnd).getTime() > now.getTime();
-
-  const baseDate = hasActiveTimedPeriod ? new Date(referrerSub.currentPeriodEnd!) : now;
-  const newPeriodEnd = new Date(baseDate.getTime() + rewardMs);
-
-  const nextProvider =
-    referrerSub?.provider &&
-    referrerSub.provider !== 'free' &&
-    referrerSub.provider !== 'trial'
-      ? referrerSub.provider
+  const preservePlanId =
+    existingSub?.planId &&
+    existingSub.planId !== 'free' &&
+    existingSub.planId !== 'trial'
+      ? existingSub.planId
       : 'referral';
 
   await runner
     .insert(subscriptions)
     .values({
-      userId: referrerUserId,
+      userId,
       plan: 'premium',
+      planId: preservePlanId,
+      billingType: 'one_time',
       status: 'active',
-      provider: nextProvider,
-      currentPeriodStart: referrerSub?.currentPeriodStart ?? now,
+      provider: preserveProvider,
+      autoRenew: false,
+      currentPeriodStart: existingSub?.currentPeriodStart ?? now,
       currentPeriodEnd: newPeriodEnd,
       cancelAtPeriodEnd: false,
+      gracePeriodEndsAt: null,
       updatedAt: now,
     })
     .onConflictDoUpdate({
       target: subscriptions.userId,
       set: {
         plan: 'premium',
+        planId: preservePlanId,
+        billingType: 'one_time',
         status: 'active',
-        provider: nextProvider,
-        currentPeriodStart: referrerSub?.currentPeriodStart ?? now,
+        provider: preserveProvider,
+        autoRenew: false,
+        currentPeriodStart: existingSub?.currentPeriodStart ?? now,
         currentPeriodEnd: newPeriodEnd,
         cancelAtPeriodEnd: false,
+        gracePeriodEndsAt: null,
         updatedAt: now,
       },
     });
 }
+
+// Backwards-compatible alias
+export const creditReferrerSubscription = creditReferralProDays;
 
 export async function evaluateReferralQualificationForUser(
   referredUserId: number
 ): Promise<{
   qualified: boolean;
   creditedNow: boolean;
+  limitReached?: boolean;
   rewardDays?: number;
   solvedCount?: number;
   requiredQuestions?: number;
 }> {
   const [pending] = await db
-    .select({ id: referrals.id })
+    .select({ id: referrals.id, referrerUserId: referrals.referrerUserId })
     .from(referrals)
     .where(and(eq(referrals.referredUserId, referredUserId), eq(referrals.status, 'pending')))
     .limit(1);
@@ -156,7 +217,34 @@ export async function evaluateReferralQualificationForUser(
   }
 
   return db.transaction(async (tx) => {
+    // Serialize concurrent qualifications targeting the same referrer to enforce max 5 cap
+    await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, pending.referrerUserId))
+      .for('update');
+
     const policy = await getReferralPolicy(tx);
+    const creditedCount = await getCreditedReferralCountForReferrer(pending.referrerUserId, tx);
+
+    if (hasReachedReferralCap(creditedCount, policy.maxReferralsPerUser)) {
+      await tx
+        .update(referrals)
+        .set({
+          status: 'capped',
+          rewardDaysGranted: 0,
+          creditedAt: null,
+        })
+        .where(and(eq(referrals.id, pending.id), eq(referrals.status, 'pending')));
+
+      return {
+        qualified: false,
+        creditedNow: false,
+        limitReached: true,
+        requiredQuestions: policy.requiredQuestions,
+      };
+    }
+
     const solvedCount = await getSolvedQuestionCountForUser(referredUserId, tx);
 
     if (solvedCount < policy.requiredQuestions) {
@@ -189,7 +277,10 @@ export async function evaluateReferralQualificationForUser(
       };
     }
 
-    await creditReferrerSubscription(tx, creditedRow.referrerUserId, policy.rewardDays);
+    // Both inviter (referrer) and invited user receive Pro days!
+    await creditReferralProDays(tx, creditedRow.referrerUserId, policy.rewardDays);
+    await creditReferralProDays(tx, referredUserId, policy.rewardDays);
+
     return {
       qualified: true,
       creditedNow: true,

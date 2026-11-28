@@ -43,6 +43,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
     apiFetch,
     refreshAccount,
     refreshPricing,
+    openTrialModal,
     signInWithGoogle,
   } = useAuth();
 
@@ -65,7 +66,6 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
 
   const [selectedKey, setSelectedKey] = useState<string>('1m');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
-  const [trialLoading, setTrialLoading] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -315,18 +315,11 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
       await signInWithGoogle();
       return;
     }
-    setTrialLoading(true);
     setError(null);
     setNotice(null);
-    try {
-      await apiFetch('/api/account/trial/start', { method: 'POST' });
-      await refreshAccount();
+    openTrialModal(() => {
       setNotice('Your 3-Day Free Trial is now active! Enjoy unlimited SatlyPrep Pro access.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not activate 3-day free trial.');
-    } finally {
-      setTrialLoading(false);
-    }
+    });
   };
 
   const supportSubject = encodeURIComponent(
@@ -357,14 +350,24 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
     <div className="max-w-6xl mx-auto space-y-8 pb-12">
       {/* Header */}
       <div className="space-y-3">
-        <button
-          type="button"
-          onClick={() => onNavigate('settings')}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Back to Account Settings</span>
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => onNavigate('dashboard')}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Dashboard</span>
+          </button>
+          <span className="text-slate-300 dark:text-slate-700">·</span>
+          <button
+            type="button"
+            onClick={() => onNavigate('settings')}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors"
+          >
+            <span>Account Settings</span>
+          </button>
+        </div>
 
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
@@ -376,7 +379,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
               Choose Your Pro Pass
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-              Pick a fixed One-Time pass (1–12 months or SAT exam-date pass). Single payment, no recurring auto-renewals.
+              Pick a pass that fits your study schedule—just one payment, with no automatic renewals.
             </p>
           </div>
 
@@ -409,10 +412,10 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Clock className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                <span>One-Time Duration Passes</span>
+                <span>Study Passes</span>
               </h2>
               <span className="text-xs text-slate-500 dark:text-slate-400">
-                Single payment · No automatic charges
+                Pay once · No automatic renewals
               </span>
             </div>
 
@@ -474,10 +477,10 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <Calendar className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                    <span>Approved SAT Exam-Date Passes</span>
+                    <span>Pass Until Your SAT Date</span>
                   </h2>
                   <span className="text-xs text-slate-500 dark:text-slate-400">
-                    Pro-rated by exam date · Approved dates only
+                    Priced to match your exact test date
                   </span>
                 </div>
 
@@ -687,7 +690,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
               <button
                 type="button"
                 onClick={handlePaymobCheckout}
-                disabled={checkoutLoading || trialLoading}
+                disabled={checkoutLoading}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors"
               >
                 <CheckCircle2 className="h-4 w-4" />
@@ -699,7 +702,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
               <button
                 type="button"
                 onClick={handlePaymobCheckout}
-                disabled={checkoutLoading || trialLoading}
+                disabled={checkoutLoading}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors"
               >
                 <CreditCard className="h-4 w-4" />
@@ -719,17 +722,15 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
               </a>
             )}
 
-            {profile && !profile.trialUsed && !isPremium && (
+            {profile && !profile.trialUsed && profile.trialEligible !== false && !isPremium && (
               <button
                 type="button"
                 onClick={handleStartTrial}
-                disabled={trialLoading || checkoutLoading}
+                disabled={checkoutLoading}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
               >
                 <Sparkles className="h-4 w-4" />
-                <span>
-                  {trialLoading ? 'Activating 3-Day Free Trial...' : 'Or Start 3-Day Free Trial First'}
-                </span>
+                <span>Or Start 3-Day Free Trial First</span>
               </button>
             )}
           </div>

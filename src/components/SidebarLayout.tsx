@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
+import { isRouteHidden } from '../lib/uiSettings.ts';
+import { TopPromoBanner } from './TopPromoBanner.tsx';
 
 export type NavRoute =
   | 'dashboard'
@@ -56,7 +58,8 @@ export function SidebarLayout({
   children,
 }: SidebarLayoutProps) {
   const { theme, toggleTheme } = useTheme();
-  const { profile, subscription, isPremium, openAuthModal, loading, authError } = useAuth();
+  const { profile, subscription, isPremium, openAuthModal, loading, authError, hiddenTabs, activePromo } =
+    useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [legalModalOpen, setLegalModalOpen] = useState(false);
 
@@ -80,11 +83,11 @@ export function SidebarLayout({
     { id: 'planner', label: 'Study Planner', icon: Calendar },
     { id: 'student-grades', label: 'Student Results', icon: Award },
     { id: 'referral', label: 'Referral', icon: Gift },
+    { id: 'subscribe', label: 'Upgrade', icon: Crown },
     {
       id: 'settings',
       label: 'Account Settings',
       icon: Settings,
-      matchRoutes: ['settings', 'subscribe'],
     },
   ];
 
@@ -145,11 +148,14 @@ export function SidebarLayout({
 
         {/* Main Navigation */}
         <nav className="space-y-1" aria-label="Main navigation">
-          {navItems.map((item) => {
+          {navItems
+            .filter((item) => !isRouteHidden(item.id, hiddenTabs))
+            .map((item) => {
             const Icon = item.icon;
             const isActive = item.matchRoutes
               ? item.matchRoutes.includes(activeRoute)
               : activeRoute === item.id;
+            const isUpgradeTab = item.id === 'subscribe';
             return (
               <a
                 key={item.id}
@@ -159,11 +165,32 @@ export function SidebarLayout({
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                   isActive
                     ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                    : isUpgradeTab
+                    ? 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-200 dark:hover:text-white dark:hover:bg-slate-800/70'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/70'
                 } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600`}
               >
-                <Icon className="h-4 w-4 shrink-0" />
+                <Icon
+                  className={`h-4 w-4 shrink-0 ${
+                    isUpgradeTab && !isActive
+                      ? 'text-amber-500 dark:text-amber-400'
+                      : ''
+                  }`}
+                />
                 <span className="truncate">{item.label}</span>
+                {isUpgradeTab && (
+                  <span
+                    className={`ml-auto px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                      isPremium
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                        : activePromo
+                        ? 'bg-amber-400 text-slate-950 px-2 py-0.5 rounded-full text-[10px] font-bold shadow-xs animate-pulse'
+                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                    }`}
+                  >
+                    {isPremium ? 'Active' : activePromo ? '50% Off' : 'Pro'}
+                  </span>
+                )}
               </a>
             );
           })}
@@ -194,12 +221,12 @@ export function SidebarLayout({
               <Crown className="h-3.5 w-3.5 text-amber-500" />
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-2.5 leading-relaxed">
-              Unlock unlimited Question Bank, FLASH drills, and all adaptive tests.
+              Unlock unlimited questions, Timed Questions (FLASH), and all practice tests.
             </p>
             <a
-              href="#settings"
-            onClick={(e) => navLinkClick(e, () => handleNav('settings'))}
-              className="inline-block w-full py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+              href="#subscribe"
+            onClick={(e) => navLinkClick(e, () => handleNav('subscribe'))}
+              className="inline-block w-full py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 text-center"
             >
               Upgrade to Premium
             </a>
@@ -242,7 +269,6 @@ export function SidebarLayout({
                 {profile.displayName}
               </p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                {profile.memberNumber ? `#${profile.memberNumber} · ` : ''}
                 {profile.role === 'admin'
                   ? 'Admin · Unlimited'
                   : isPremium
@@ -288,6 +314,9 @@ export function SidebarLayout({
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Floating Promo Banner */}
+        {!focusMode && <TopPromoBanner onNavigate={onNavigate} />}
+
         {/* Mobile Header Bar */}
         {!focusMode && (
           <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-3 bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur border-b border-slate-200 dark:border-slate-800">

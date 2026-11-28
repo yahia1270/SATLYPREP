@@ -24,6 +24,8 @@ import {
   subjects,
   subscriptions,
   topics,
+  trialClaims,
+  trialPhoneClaims,
   users,
 } from '../../db/schema.ts';
 import { ensureSeeded } from '../../db/seed.ts';
@@ -55,6 +57,8 @@ import {
   setRequire2faForSensitiveActions,
   verifiedAdminRateLimit,
 } from '../helpers/adminSecurity.ts';
+import { getHiddenTabs, setHiddenTabs } from '../helpers/uiSettings.ts';
+import { HIDEABLE_TAB_IDS } from '../../lib/uiSettings.ts';
 import {
   EXAM_MODULE_DEFS,
   type ExamModuleKey,
@@ -2297,6 +2301,54 @@ router.get('/referrals', async (_req: AuthRequest, res) => {
 });
 
 // User & Subscription Management
+router.get('/users/picker', async (_req: AuthRequest, res) => {
+  try {
+    await backfillMemberNumbers();
+    const allUsers = await db
+      .select({
+        id: users.id,
+        memberNumber: users.memberNumber,
+        displayName: users.displayName,
+        email: users.email,
+        role: users.role,
+        isBanned: users.isBanned,
+        createdAt: users.createdAt,
+      })
+      .from(users)
+      .where(eq(users.isBanned, false))
+      .orderBy(asc(users.memberNumber), asc(users.createdAt), asc(users.id));
+
+    const allSubs = await db
+      .select({
+        userId: subscriptions.userId,
+        plan: subscriptions.plan,
+        status: subscriptions.status,
+      })
+      .from(subscriptions);
+    const subMap = new Map(allSubs.map((s) => [s.userId, s]));
+
+    res.json({
+      users: allUsers.map((u, idx) => {
+        const sub = subMap.get(u.id);
+        const isPremiumPlan =
+          u.role === 'admin' ||
+          (sub?.plan === 'premium' && ['active', 'trialing', 'past_due'].includes(sub.status));
+        return {
+          id: u.id,
+          memberNumber: u.memberNumber ?? idx + 1,
+          displayName: u.displayName,
+          email: u.email,
+          role: u.role === 'admin' ? 'admin' : 'student',
+          plan: isPremiumPlan ? 'premium' : 'free',
+        };
+      }),
+    });
+  } catch (error) {
+    console.error('Error loading user picker list:', error);
+    res.status(500).json({ error: 'Failed to load users list.' });
+  }
+});
+
 router.get('/users', async (_req: AuthRequest, res) => {
   try {
     await backfillMemberNumbers();
@@ -2643,6 +2695,8 @@ router.patch('/users/:id/profile', async (req: AuthRequest, res) => {
     }
     if (parsed.data.resetTrial) {
       updates.trialUsed = false;
+      updates.trialStartedAt = null;
+      updates.trialExpiresAt = null;
     }
     if (parsed.data.resetUsernameCooldown) {
       updates.usernameUpdatedAt = null;
@@ -2652,11 +2706,17 @@ router.patch('/users/:id/profile', async (req: AuthRequest, res) => {
       updates.onboardingCompletedAt = null;
     }
 
-    const [updated] = await db
-      .update(users)
-      .set(updates)
-      .where(eq(users.id, id))
-      .returning();
+    const [updated] = await db.transaction(async (tx) => {
+      if (parsed.data.resetTrial) {
+        await tx.delete(trialClaims).where(eq(trialClaims.userId, id));
+        await tx.delete(trialPhoneClaims).where(eq(trialPhoneClaims.userId, id));
+      }
+      return tx
+        .update(users)
+        .set(updates)
+        .where(eq(users.id, id))
+        .returning();
+    });
 
     res.json({ user: sanitizeAccountUser(updated) });
   } catch (error) {
@@ -3087,6 +3147,42 @@ router.patch(
     }
   }
 );
+
+// UI Navigation & Tab Visibility Settings
+router.get('/ui-settings', async (_req: AuthRequest, res) => {
+  try {
+    const hiddenTabs = await getHiddenTabs();
+    res.json({ hiddenTabs });
+  } catch (error) {
+    console.error('Error loading admin UI settings:', error);
+    res.status(500).json({ error: 'Failed to load tab visibility settings.' });
+  }
+});
+
+router.patch('/ui-settings', async (req: AuthRequest, res) => {
+  try {
+    const parsed = z
+      .object({
+        hiddenTabs: z.array(z.enum(HIDEABLE_TAB_IDS)).max(20),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid hidden tabs configuration.' });
+    }
+    const hiddenTabs = await setHiddenTabs(parsed.data.hiddenTabs, req.dbUser!.email);
+    await logSecurityEvent({
+      req,
+      eventType: 'ADMIN_UI_SETTINGS_UPDATED',
+      severity: 'info',
+      endpoint: req.originalUrl,
+      details: { hiddenTabs },
+    });
+    res.json({ hiddenTabs });
+  } catch (error) {
+    console.error('Error updating admin UI settings:', error);
+    res.status(500).json({ error: 'Failed to update tab visibility settings.' });
+  }
+});
 
 // Reported Questions
 router.get('/reports', async (_req: AuthRequest, res) => {

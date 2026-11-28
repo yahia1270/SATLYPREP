@@ -180,7 +180,7 @@ export function DailyGoalBar({ variant = 'card', className = '' }: DailyGoalBarP
                 ·
               </span>
               <span className="hidden sm:inline text-xs text-slate-400 dark:text-slate-500 tabular-nums">
-                Free quota: {usage.dailyQuestionAttempts}/{usage.dailyQuestionLimit}
+                Free daily limit: {usage.dailyQuestionAttempts}/{usage.dailyQuestionLimit}
               </span>
             </>
           )}

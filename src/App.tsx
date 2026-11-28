@@ -14,6 +14,7 @@ import {
 import { ThemeProvider } from './context/ThemeContext.tsx';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { NavRoute, SidebarLayout } from './components/SidebarLayout.tsx';
+import { isRouteHidden } from './lib/uiSettings.ts';
 import { DashboardPage } from './pages/DashboardPage.tsx';
 import { QuestionBankHomePage } from './pages/QuestionBankHomePage.tsx';
 import { SubjectBankPage } from './pages/SubjectBankPage.tsx';
@@ -36,6 +37,7 @@ import { StudentOnboardingModal } from './components/StudentOnboardingModal.tsx'
 import { CustomSurveyPopupModal } from './components/CustomSurveyPopupModal.tsx';
 import { NewsPopupModal } from './components/NewsPopupModal.tsx';
 import { AuthModal } from './components/AuthModal.tsx';
+import { TrialActivationModal } from './components/TrialActivationModal.tsx';
 
 const VALID_ROUTES: NavRoute[] = [
   'dashboard',
@@ -90,6 +92,8 @@ function SatlyShell() {
     refreshAccount,
     resendVerificationEmail,
     refreshEmailVerification,
+    verifyEmailLoginCode,
+    resendEmailLoginCode,
     verifyAdminTwoFactor,
     verifyAdminGate,
     sessionTimeoutWarningSeconds,
@@ -99,6 +103,7 @@ function SatlyShell() {
     openAuthModal,
     signOut,
     legalStatus,
+    hiddenTabs,
   } = useAuth();
   const [extendingSession, setExtendingSession] = useState(false);
   const [activeRoute, setActiveRoute] = useState<NavRoute>(getInitialRoute);
@@ -122,6 +127,12 @@ function SatlyShell() {
   const [verifyMessage, setVerifyMessage] = useState<string | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
 
+  // Email login 6-digit code verification state
+  const [emailLoginCode, setEmailLoginCode] = useState('');
+  const [emailLoginBusy, setEmailLoginBusy] = useState(false);
+  const [emailLoginMessage, setEmailLoginMessage] = useState<string | null>(null);
+  const [emailLoginError, setEmailLoginError] = useState<string | null>(null);
+
   // Admin 2FA verification modal state
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [twoFactorBusy, setTwoFactorBusy] = useState(false);
@@ -133,26 +144,28 @@ function SatlyShell() {
   const [adminGateError, setAdminGateError] = useState<string | null>(null);
 
   const performNavigate = (route: NavRoute) => {
-    if (route !== 'rush') {
+    const targetRoute: NavRoute = isRouteHidden(route, hiddenTabs) ? 'dashboard' : route;
+    if (targetRoute !== 'rush') {
       setRushFocusMode(false);
     }
-    setActiveRoute(route);
+    setActiveRoute(targetRoute);
     if (typeof window !== 'undefined') {
-      if (route !== 'payment-result' && window.location.pathname !== '/') {
-        window.history.replaceState({}, '', `/#${route}`);
+      if (targetRoute !== 'payment-result' && window.location.pathname !== '/') {
+        window.history.replaceState({}, '', `/#${targetRoute}`);
       } else {
-        window.location.hash = route;
+        window.location.hash = targetRoute;
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
   const navigate = (route: NavRoute) => {
+    const targetRoute: NavRoute = isRouteHidden(route, hiddenTabs) ? 'dashboard' : route;
     if (activeRoute === 'rush' && activeRushSession) {
-      setPendingNavRoute(route);
+      setPendingNavRoute(targetRoute);
       return;
     }
-    performNavigate(route);
+    performNavigate(targetRoute);
   };
 
   const handleLeaveFlash = () => {
@@ -223,8 +236,21 @@ function SatlyShell() {
     }
   }, [refreshAccount]);
 
+  useEffect(() => {
+    if (isRouteHidden(activeRoute, hiddenTabs)) {
+      setRushFocusMode(false);
+      setActiveRoute('dashboard');
+      if (typeof window !== 'undefined' && window.location.hash !== '#dashboard') {
+        window.location.hash = 'dashboard';
+      }
+    }
+  }, [activeRoute, hiddenTabs]);
+
   const renderPage = () => {
-    switch (activeRoute) {
+    const effectiveRoute: NavRoute = isRouteHidden(activeRoute, hiddenTabs)
+      ? 'dashboard'
+      : activeRoute;
+    switch (effectiveRoute) {
       case 'dashboard':
         return <DashboardPage onNavigate={navigate} />;
       case 'question-bank':
@@ -274,16 +300,24 @@ function SatlyShell() {
   const needsEmailVerification = Boolean(
     firebaseUser && profile && !securityStatus.emailVerified
   );
+  const needsEmailLoginVerify = Boolean(
+    firebaseUser &&
+      profile &&
+      !needsEmailVerification &&
+      securityStatus.requiresEmailLoginVerify
+  );
   const needsAdminTwoFactor = Boolean(
     firebaseUser &&
       profile?.role === 'admin' &&
       !needsEmailVerification &&
+      !needsEmailLoginVerify &&
       securityStatus.requiresTwoFactor
   );
   const needsAdminGate = Boolean(
     firebaseUser &&
       profile?.role === 'admin' &&
       !needsEmailVerification &&
+      !needsEmailLoginVerify &&
       !needsAdminTwoFactor &&
       securityStatus.requiresAdminGate
   );
@@ -317,6 +351,37 @@ function SatlyShell() {
       setVerifyError(err instanceof Error ? err.message : 'Could not resend verification email.');
     } finally {
       setVerifyBusy(false);
+    }
+  };
+
+  const handleVerifyEmailLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = emailLoginCode.replace(/\D/g, '');
+    if (clean.length !== 6) return;
+    setEmailLoginBusy(true);
+    setEmailLoginError(null);
+    setEmailLoginMessage(null);
+    try {
+      await verifyEmailLoginCode(clean);
+      setEmailLoginCode('');
+    } catch (err) {
+      setEmailLoginError(err instanceof Error ? err.message : 'Invalid verification code.');
+    } finally {
+      setEmailLoginBusy(false);
+    }
+  };
+
+  const handleResendEmailLoginCode = async () => {
+    setEmailLoginBusy(true);
+    setEmailLoginError(null);
+    setEmailLoginMessage(null);
+    try {
+      await resendEmailLoginCode();
+      setEmailLoginMessage(`A fresh 6-digit verification code was sent to ${profile?.email}.`);
+    } catch (err) {
+      setEmailLoginError(err instanceof Error ? err.message : 'Could not resend verification code.');
+    } finally {
+      setEmailLoginBusy(false);
     }
   };
 
@@ -385,11 +450,18 @@ function SatlyShell() {
         {renderPage()}
       </SidebarLayout>
       <AuthModal />
-      <UpgradePromptModal onNavigate={navigate} />
-      {!needsEmailVerification && activeRoute !== 'terms' && activeRoute !== 'privacy' && (
-        <LegalAcceptanceModal />
+      <TrialActivationModal />
+      {!needsEmailVerification && !needsEmailLoginVerify && (
+        <UpgradePromptModal onNavigate={navigate} />
       )}
       {!needsEmailVerification &&
+        !needsEmailLoginVerify &&
+        activeRoute !== 'terms' &&
+        activeRoute !== 'privacy' && (
+          <LegalAcceptanceModal />
+        )}
+      {!needsEmailVerification &&
+        !needsEmailLoginVerify &&
         !needsAdminTwoFactor &&
         !needsAdminGate &&
         !legalStatus?.needsAcceptance && (
@@ -478,6 +550,100 @@ function SatlyShell() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Email Sign-In 6-Digit Verification Challenge Modal */}
+      {needsEmailLoginVerify && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="verify-email-login-title"
+            onSubmit={handleVerifyEmailLoginSubmit}
+            className="modal-panel w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                <Mail className="h-5 w-5" />
+              </div>
+              <div>
+                <h2
+                  id="verify-email-login-title"
+                  className="text-base font-display font-bold text-slate-900 dark:text-white"
+                >
+                  Verify Your Email Sign-In
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Enter the 6-digit code sent to {profile?.email}
+                </p>
+              </div>
+            </div>
+
+            {emailLoginMessage && (
+              <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>{emailLoginMessage}</span>
+              </div>
+            )}
+
+            {emailLoginError && (
+              <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+                {emailLoginError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+                6-Digit Verification Code
+              </label>
+              <div className="relative">
+                <KeyRound className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  required
+                  autoFocus
+                  maxLength={6}
+                  value={emailLoginCode}
+                  onChange={(e) => setEmailLoginCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="123456"
+                  className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-base font-mono tracking-[0.25em]"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="submit"
+                disabled={emailLoginBusy || emailLoginCode.length !== 6}
+                className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+              >
+                {emailLoginBusy ? 'Verifying...' : 'Verify & Continue'}
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={emailLoginBusy}
+                  onClick={handleResendEmailLoginCode}
+                  className="flex-1 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                >
+                  Resend Code
+                </button>
+                <button
+                  type="button"
+                  disabled={emailLoginBusy}
+                  onClick={signOut}
+                  className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
       )}
 

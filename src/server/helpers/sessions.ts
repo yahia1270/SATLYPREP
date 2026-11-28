@@ -196,6 +196,7 @@ export async function createDbSession(params: {
   userAgent?: string;
   ipAddress?: string;
   twoFactorVerified?: boolean;
+  emailLoginVerified?: boolean;
   adminGateVerified?: boolean;
 }) {
   const rawToken = crypto.randomBytes(32).toString('hex');
@@ -211,6 +212,7 @@ export async function createDbSession(params: {
       userAgent: summarizeUserAgent(params.userAgent),
       ipAddress: (params.ipAddress || '').slice(0, 64),
       twoFactorVerified: Boolean(params.twoFactorVerified),
+      emailLoginVerified: params.emailLoginVerified ?? true,
       adminGateVerified: Boolean(params.adminGateVerified),
       adminGateVerifiedAt: params.adminGateVerified ? now : null,
       createdAt: now,
@@ -229,6 +231,7 @@ export async function rotateDbSession(params: {
   userAgent?: string;
   ipAddress?: string;
   twoFactorVerified?: boolean;
+  emailLoginVerified?: boolean;
   adminGateVerified?: boolean;
 }) {
   const rawToken = crypto.randomBytes(32).toString('hex');
@@ -276,6 +279,7 @@ export async function rotateDbSession(params: {
         userAgent: summarizeUserAgent(params.userAgent),
         ipAddress: (params.ipAddress || '').slice(0, 64),
         twoFactorVerified: Boolean(params.twoFactorVerified),
+        emailLoginVerified: params.emailLoginVerified ?? true,
         adminGateVerified: Boolean(params.adminGateVerified),
         adminGateVerifiedAt: params.adminGateVerified ? now : null,
         createdAt: now,

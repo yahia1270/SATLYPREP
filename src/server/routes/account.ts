@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { and, asc, count, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
@@ -25,6 +25,7 @@ import {
   resolveSubscriptionPlan,
 } from '../../lib/subscriptionPlans.ts';
 import { getUsernameCooldownStatus, validateDisplayName } from '../../lib/usernameValidation.ts';
+import { getActivePromoForUser } from '../helpers/promos.ts';
 import {
   AuthRequest,
   optionalAuth,
@@ -54,6 +55,8 @@ import {
 } from '../helpers/billingService.ts';
 import { evaluateDiscountCodeForPlan } from '../helpers/discounts.ts';
 import { isAdminUser } from '../helpers/dbPermissions.ts';
+import { getHiddenTabs } from '../helpers/uiSettings.ts';
+import { isUserTargetedByNews, isUserTargetedBySurvey } from '../../lib/targeting.ts';
 import { createAuditedRateLimiter } from '../helpers/securityAudit.ts';
 import { createRateLimiter } from '../middleware/rateLimit.ts';
 import {
@@ -67,10 +70,14 @@ import referralsRouter from './referrals.ts';
 import { LEGAL_DOCUMENTS_VERSION } from '../../lib/legal.ts';
 import { getClientIp } from '../middleware/rateLimit.ts';
 import { getLegalStatus, recordLegalAcceptance } from '../helpers/legalAcceptance.ts';
+import { logSecurityEvent } from '../helpers/securityAudit.ts';
+import { verifyTurnstileToken } from '../helpers/turnstile.ts';
+import {
+  activateServerTrialForUser,
+  evaluateServerTrialEligibility,
+} from '../helpers/trialService.ts';
 const router = Router();
 router.use('/referrals', referralsRouter);
-
-const TRIAL_DURATION_MS = 3 * 24 * 60 * 60 * 1000;
 
 const checkoutLimiter = createAuditedRateLimiter({
   bucket: 'billing:checkout',
@@ -111,6 +118,16 @@ router.get('/pricing', async (_req, res) => {
   }
 });
 
+router.get('/ui-settings', async (_req, res) => {
+  try {
+    const hiddenTabs = await getHiddenTabs();
+    res.json({ hiddenTabs });
+  } catch (error) {
+    console.error('Error in GET /api/account/ui-settings:', error);
+    res.json({ hiddenTabs: [] });
+  }
+});
+
 router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
@@ -125,6 +142,8 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
     const recurringConfigured = isPaymobRecurringConfigured();
     const monthlyPriceEgp = await getConfiguredMonthlyPriceEgp();
 
+    const emailLoginVerified = req.dbSession ? req.dbSession.emailLoginVerified : true;
+    const requiresEmailLoginVerify = Boolean(user.emailVerified && !emailLoginVerified);
     const twoFactorEnabled = Boolean(user.twoFactorEnabled);
     const twoFactorVerified = twoFactorEnabled ? Boolean(req.twoFactorVerified) : true;
     const requiresTwoFactor = user.role === 'admin' && twoFactorEnabled && !twoFactorVerified;
@@ -141,6 +160,11 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
       setCsrfCookie(res, req, csrfToken);
     }
 
+    const trialEligibility = await evaluateServerTrialEligibility({
+      userId: user.id,
+      ipAddress: getClientIp(req),
+    });
+
     res.json({
       csrfToken,
       user: {
@@ -153,7 +177,11 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
         usernameUpdatedAt: user.usernameUpdatedAt,
         photoUrl: user.photoUrl,
         role: user.role,
-        trialUsed: user.trialUsed,
+        trialUsed: trialEligibility.trialUsed,
+        trialStartedAt: trialEligibility.trialStartedAt,
+        trialExpiresAt: trialEligibility.trialExpiresAt,
+        trialEligible: trialEligibility.eligible,
+        trialIneligibleReason: trialEligibility.reason ?? null,
         targetScore: user.targetScore,
         previousScore: user.previousScore,
         gradeLevel: user.gradeLevel,
@@ -169,6 +197,8 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
       },
       security: {
         emailVerified: Boolean(user.emailVerified),
+        emailLoginVerified,
+        requiresEmailLoginVerify,
         twoFactorEnabled,
         twoFactorVerified,
         requiresTwoFactor,
@@ -188,6 +218,7 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
       inGracePeriod,
       usage,
       legal: await getLegalStatus(user.id),
+      hiddenTabs: await getHiddenTabs(),
       billing: {
         paymobConfigured,
         recurringConfigured,
@@ -601,111 +632,97 @@ router.get('/billing', requireAuth, billingActionLimiter, async (req: AuthReques
   }
 });
 
-// Self-serve 3-Day Free Trial activation (1 per user)
-router.post('/trial/start', requireAuth, async (req: AuthRequest, res) => {
+const trialActivationLimiter = createAuditedRateLimiter({
+  bucket: 'trial:zero-cost-activation',
+  windowMs: 15 * 60_000,
+  maxAttempts: 10,
+  message: 'Too many trial activation attempts. Please wait a few minutes before trying again.',
+});
+
+// Server-side 72-hour free trial eligibility check (no cookies/localStorage trusted)
+router.get('/trial/eligibility', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
+  try {
+    const fp =
+      typeof req.query.deviceFingerprintHash === 'string'
+        ? req.query.deviceFingerprintHash.slice(0, 128)
+        : undefined;
+    const eligibility = await evaluateServerTrialEligibility({
+      userId: req.dbUser!.id,
+      ipAddress: getClientIp(req),
+      deviceFingerprintHash: fp,
+    });
+    res.json(eligibility);
+  } catch (error) {
+    console.error('Error in GET /api/account/trial/eligibility:', error);
+    res.status(500).json({ error: 'Failed to check trial eligibility.' });
+  }
+});
+
+// Self-serve server-side 72-Hour Free Trial activation (requires verified email + Cloudflare Turnstile when configured; NO credit cards or SMS OTP)
+router.post('/trial/start', requireAuth, trialActivationLimiter, async (req: AuthRequest, res) => {
   try {
     const user = req.dbUser!;
-    const currentSub = await getEffectiveSubscription(user.id);
-    const currentlyPremium =
-      currentSub.plan === 'premium' &&
-      (currentSub.status === 'active' || currentSub.status === 'trialing') &&
-      (!currentSub.currentPeriodEnd ||
-        new Date(currentSub.currentPeriodEnd).getTime() > Date.now());
-
-    if (currentlyPremium) {
-      return res.status(400).json({ error: 'Your account already has active Premium access.' });
+    const schema = z.object({
+      turnstileToken: z.string().max(4096).optional(),
+      deviceFingerprintHash: z.string().trim().max(128).optional(),
+    });
+    const parsed = schema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid free trial activation request.' });
     }
 
-    if (user.trialUsed) {
-      return res
-        .status(409)
-        .json({ error: 'Your 3-day free trial has already been used on this account.' });
-    }
-
-    const now = new Date();
-    const periodEnd = new Date(now.getTime() + TRIAL_DURATION_MS);
-
-    let updatedSub;
-    try {
-      updatedSub = await db.transaction(async (tx) => {
-        const [claimed] = await tx
-          .update(users)
-          .set({ trialUsed: true, updatedAt: now })
-          .where(and(eq(users.id, user.id), eq(users.trialUsed, false)))
-          .returning({ id: users.id });
-
-        if (!claimed) {
-          throw new Error('TRIAL_ALREADY_USED');
-        }
-
-        const [subRow] = await tx
-          .insert(subscriptions)
-          .values({
-            userId: user.id,
-            plan: 'premium',
-            planId: 'trial',
-            billingType: 'one_time',
-            status: 'trialing',
-            provider: 'trial',
-            autoRenew: false,
-            currentPeriodStart: now,
-            currentPeriodEnd: periodEnd,
-            cancelAtPeriodEnd: false,
-            cancelledAt: null,
-            gracePeriodEndsAt: null,
-            updatedAt: now,
-          })
-          .onConflictDoUpdate({
-            target: subscriptions.userId,
-            set: {
-              plan: 'premium',
-              planId: 'trial',
-              billingType: 'one_time',
-              status: 'trialing',
-              provider: 'trial',
-              autoRenew: false,
-              currentPeriodStart: now,
-              currentPeriodEnd: periodEnd,
-              cancelAtPeriodEnd: false,
-              cancelledAt: null,
-              gracePeriodEndsAt: null,
-              updatedAt: now,
-            },
-          })
-          .returning();
-
-        if (subRow) {
-          await recordSubscriptionHistoryEntry(tx, {
-            userId: user.id,
-            subscriptionId: subRow.id,
-            planId: 'trial',
-            billingType: 'one_time',
-            status: 'trialing',
-            eventType: 'trial_started',
-            startsAt: now,
-            expiresAt: periodEnd,
-          });
-        }
-
-        return subRow;
+    const ip = getClientIp(req);
+    const tsResult = await verifyTurnstileToken({
+      token: parsed.data.turnstileToken,
+      remoteIp: ip,
+      expectedAction: 'trial_start',
+    });
+    if (!tsResult.ok) {
+      return res.status(tsResult.status || 403).json({
+        error: tsResult.error,
+        code: tsResult.code,
       });
-    } catch (txErr) {
-      if (txErr instanceof Error && txErr.message === 'TRIAL_ALREADY_USED') {
-        return res
-          .status(409)
-          .json({ error: 'Your 3-day free trial has already been used on this account.' });
-      }
-      throw txErr;
+    }
+
+    const activation = await activateServerTrialForUser({
+      userId: user.id,
+      ipAddress: ip,
+      deviceFingerprintHash: parsed.data.deviceFingerprintHash,
+    });
+
+    if (!activation.ok) {
+      return res.status(activation.status).json({
+        error: activation.error,
+        code: activation.code,
+      });
+    }
+
+    if (activation.riskLevel !== 'low') {
+      void logSecurityEvent({
+        eventType: 'TRIAL_ACTIVATED_WITH_RISK_SIGNAL',
+        severity: activation.riskLevel === 'high' ? 'warning' : 'info',
+        req,
+        userId: user.id,
+        userEmail: user.email,
+        endpoint: 'POST /api/account/trial/start',
+        details: {
+          riskScore: activation.riskScore,
+          riskLevel: activation.riskLevel,
+          riskReasons: activation.riskReasons,
+        },
+      });
     }
 
     res.json({
-      subscription: updatedSub,
+      subscription: activation.subscription,
       isPremium: true,
       trialUsed: true,
+      trialStartedAt: activation.trialStartedAt,
+      trialExpiresAt: activation.trialExpiresAt,
     });
   } catch (error) {
     console.error('Error in POST /api/account/trial/start:', error);
-    res.status(500).json({ error: 'Failed to activate 3-day free trial.' });
+    res.status(500).json({ error: 'Failed to activate 72-hour free trial.' });
   }
 });
 
@@ -878,8 +895,8 @@ router.get('/surveys', requireAuth, async (req: AuthRequest, res) => {
       .where(eq(surveys.isActive, true))
       .orderBy(desc(surveys.createdAt), desc(surveys.id));
 
-    const eligibleSurveys = activeSurveys.filter(
-      (s) => s.targetAudience === 'all' || currentUser.role === 'student' || currentUser.role === 'admin'
+    const eligibleSurveys = activeSurveys.filter((s) =>
+      isUserTargetedBySurvey(s, currentUser)
     );
 
     if (eligibleSurveys.length === 0) {
@@ -907,11 +924,17 @@ router.get('/surveys', requireAuth, async (req: AuthRequest, res) => {
 
     const formatted = eligibleSurveys.map((s) => {
       const resp = respMap.get(s.id) ?? null;
+      const targetAudience =
+        s.targetAudience === 'all'
+          ? 'all'
+          : s.targetAudience === 'specific_users'
+          ? 'specific_users'
+          : 'students';
       return {
         id: s.id,
         title: s.title,
         description: s.description,
-        targetAudience: s.targetAudience === 'all' ? 'all' : 'students',
+        targetAudience,
         isActive: s.isActive,
         showAsPopup: s.showAsPopup,
         allowEdit: s.allowEdit,
@@ -934,12 +957,13 @@ router.get('/surveys', requireAuth, async (req: AuthRequest, res) => {
     });
 
     const pendingPopupSurvey =
-      formatted.find(
-        (s) =>
-          s.showAsPopup &&
-          !s.myResponse &&
-          (s.targetAudience === 'all' || currentUser.role === 'student')
-      ) ?? null;
+      formatted.find((s) => {
+        if (!s.showAsPopup || s.myResponse) return false;
+        const rawSurvey = eligibleSurveys.find((orig) => orig.id === s.id);
+        return rawSurvey
+          ? isUserTargetedBySurvey(rawSurvey, currentUser, { forPopup: true })
+          : false;
+      }) ?? null;
 
     res.json({ surveys: formatted, pendingPopupSurvey });
   } catch (error) {
@@ -957,11 +981,12 @@ router.post('/surveys/:id/submit', requireAuth, async (req: AuthRequest, res) =>
     }
 
     const [survey] = await db.select().from(surveys).where(eq(surveys.id, surveyId)).limit(1);
-    if (!survey || (!survey.isActive && !isAdminUser(currentUser, req.twoFactorVerified, req.adminGateVerified))) {
+    const adminBypass = isAdminUser(currentUser, req.twoFactorVerified, req.adminGateVerified);
+    if (!survey || (!survey.isActive && !adminBypass)) {
       return res.status(404).json({ error: 'Survey not found or no longer active.' });
     }
 
-    if (survey.targetAudience === 'students' && currentUser.role !== 'student' && currentUser.role !== 'admin') {
+    if (!isUserTargetedBySurvey(survey, currentUser) && !adminBypass) {
       return res.status(403).json({ error: 'This survey is not assigned to your account.' });
     }
 
@@ -1086,6 +1111,36 @@ router.post('/surveys/:id/submit', requireAuth, async (req: AuthRequest, res) =>
 
 const NEW_USER_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
+router.get('/active-promo', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const currentUser = req.dbUser;
+    let isPremiumUser = false;
+    let isNewUser = false;
+    const now = new Date();
+
+    if (currentUser) {
+      const effectiveSub = await getEffectiveSubscription(currentUser.id);
+      isPremiumUser =
+        currentUser.role === 'admin' || computeSubscriptionEntitlement(effectiveSub).isPremium;
+      isNewUser =
+        !isPremiumUser &&
+        now.getTime() - new Date(currentUser.createdAt).getTime() <= NEW_USER_WINDOW_MS;
+    }
+
+    const promo = await getActivePromoForUser({
+      user: currentUser || null,
+      isPremium: isPremiumUser,
+      isNewUser,
+    });
+
+    res.json({ promo });
+  } catch (error) {
+    console.error('Error in GET /api/account/active-promo:', error);
+    res.json({ promo: null });
+  }
+});
+
 router.get('/news', optionalAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
@@ -1134,21 +1189,18 @@ router.get('/news', optionalAuth, async (req: AuthRequest, res) => {
       dismissedSet = new Set(dismissals.map((d) => d.newsId));
     }
 
-    const eligibleRows = scheduledRows.filter((row) => {
-      if (!currentUser) {
-        return Boolean(
-          row.showToGuests &&
-            (row.targetAudience === 'all' ||
-              row.targetAudience === 'new_users' ||
-              row.targetAudience === 'free_users')
-        );
-      }
-      if (row.targetAudience === 'all') return true;
-      if (row.targetAudience === 'new_users') return isNewUser || currentUser.role === 'admin';
-      if (row.targetAudience === 'free_users') return !isPremiumUser || currentUser.role === 'admin';
-      if (row.targetAudience === 'premium_users') return isPremiumUser || currentUser.role === 'admin';
-      return true;
-    });
+    const targetingUser = currentUser
+      ? {
+          id: currentUser.id,
+          role: currentUser.role,
+          isNewUser,
+          isPremiumUser,
+        }
+      : null;
+
+    const eligibleRows = scheduledRows.filter((row) =>
+      isUserTargetedByNews(row, targetingUser)
+    );
 
     const items: NewsAnnouncementDTO[] = eligibleRows.map((row) => ({
       id: row.id,
@@ -1186,6 +1238,28 @@ router.post('/news/:id/dismiss', requireAuthAllowUnverified, async (req: AuthReq
     const newsId = Number(req.params.id);
     if (!Number.isInteger(newsId) || newsId <= 0) {
       return res.status(400).json({ error: 'Invalid announcement ID.' });
+    }
+
+    const [newsRow] = await db
+      .select()
+      .from(newsAnnouncements)
+      .where(eq(newsAnnouncements.id, newsId))
+      .limit(1);
+
+    if (!newsRow) {
+      return res.status(404).json({ error: 'Announcement not found.' });
+    }
+
+    if (newsRow.targetAudience === 'specific_users') {
+      const allowed = isUserTargetedByNews(newsRow, {
+        id: user.id,
+        role: user.role,
+        isNewUser: false,
+        isPremiumUser: false,
+      });
+      if (!allowed) {
+        return res.status(404).json({ error: 'Announcement not found.' });
+      }
     }
 
     await db

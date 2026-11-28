@@ -106,6 +106,7 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
     monthlyPriceEgp,
     apiFetch,
     openAuthModal,
+    openTrialModal,
     signInWithGoogle,
     signOut,
     deleteAccount,
@@ -128,7 +129,6 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
   const [billing, setBilling] = useState<BillingData | null>(null);
   const [subHistory, setSubHistory] = useState<SubscriptionHistoryItem[]>([]);
   const [saving, setSaving] = useState(false);
-  const [trialLoading, setTrialLoading] = useState(false);
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
   const [cancelingSub, setCancelingSub] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -290,20 +290,13 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
     }
   };
 
-  const handleStartFreeTrial = async () => {
-    setTrialLoading(true);
+  const handleStartFreeTrial = () => {
     setError(null);
     setFeedback(null);
-    try {
-      await apiFetch('/api/account/trial/start', { method: 'POST' });
-      await refreshAccount();
+    openTrialModal(async () => {
       await loadBilling();
-      setFeedback('Your 3-Day Free Trial is now active! Enjoy unlimited SatlyPrep Premium access.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not start 3-day free trial.');
-    } finally {
-      setTrialLoading(false);
-    }
+      setFeedback('Your 3-Day Free Trial is now active! Enjoy unlimited SatlyPrep Pro access.');
+    });
   };
 
   const handleDeleteAccount = async () => {
@@ -383,9 +376,6 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
             <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
               Profile &amp; SAT Goals
             </h2>
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-xs font-mono font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
-              Member #{profile.memberNumber ?? profile.id}
-            </span>
           </div>
           <div className="flex items-center gap-3">
             <button
@@ -870,16 +860,16 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
             </div>
             <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-400">
               <li className="flex items-center gap-2">
-                <Check className="h-3.5 w-3.5 text-emerald-500" /> {usage?.dailyQuestionLimit ?? 25} Question Bank submissions per day
+                <Check className="h-3.5 w-3.5 text-emerald-500" /> {usage?.dailyQuestionLimit ?? 25} practice questions per day
               </li>
               <li className="flex items-center gap-2">
-                <Check className="h-3.5 w-3.5 text-emerald-500" /> {usage?.dailyRushLimit ?? 3} timed FLASH drills per day
+                <Check className="h-3.5 w-3.5 text-emerald-500" /> {usage?.dailyRushLimit ?? 3} Timed Questions (FLASH) sessions per day
               </li>
               <li className="flex items-center gap-2">
-                <Check className="h-3.5 w-3.5 text-emerald-500" /> Up to {usage?.bookmarkLimit ?? 15} Saved Questions
+                <Check className="h-3.5 w-3.5 text-emerald-500" /> Save up to {usage?.bookmarkLimit ?? 15} questions
               </li>
               <li className="flex items-center gap-2">
-                <Check className="h-3.5 w-3.5 text-emerald-500" /> Full-Length Adaptive Practice Test #1
+                <Check className="h-3.5 w-3.5 text-emerald-500" /> Full-Length Practice Test #1
               </li>
             </ul>
           </div>
@@ -887,41 +877,40 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
           <div className="rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/20 p-5 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-3">
-                <h3 className="font-display font-bold text-slate-900 dark:text-white">SatlyPrep Premium</h3>
+                <h3 className="font-display font-bold text-slate-900 dark:text-white">SatlyPrep Pro</h3>
                 <span className="font-mono text-sm font-bold text-blue-600 dark:text-blue-400 tabular-nums">
                   Starting at {getStartingPriceEgp(new Date(), monthlyPriceEgp).toLocaleString()} EGP
                 </span>
               </div>
               <ul className="space-y-2 text-xs text-slate-700 dark:text-slate-300 mb-5">
                 <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 text-blue-600" /> Unlimited Question Bank practice &amp; analytics
+                  <Check className="h-3.5 w-3.5 text-blue-600" /> Unlimited Question Bank practice &amp; insights
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 text-blue-600" /> Unlimited FLASH timed sprints
+                  <Check className="h-3.5 w-3.5 text-blue-600" /> Unlimited Timed Questions (FLASH)
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 text-blue-600" /> Unlimited Saved Questions &amp; Mistake Review
+                  <Check className="h-3.5 w-3.5 text-blue-600" /> Save unlimited questions &amp; review mistakes
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 text-blue-600" /> All Adaptive Full-Length Practice Tests
+                  <Check className="h-3.5 w-3.5 text-blue-600" /> All Full-Length Practice Tests
                 </li>
               </ul>
             </div>
 
             {!isPremium && (
               <div className="space-y-2.5">
-                {!profile.trialUsed ? (
+                {!profile.trialUsed && profile.trialEligible !== false ? (
                   <button
                     onClick={handleStartFreeTrial}
-                    disabled={trialLoading}
-                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold transition-colors"
                   >
                     <Sparkles className="h-4 w-4" />
-                    <span>{trialLoading ? 'Activating 3-Day Free Trial...' : 'Start 3-Day Free Trial'}</span>
+                    <span>Start 3-Day Free Trial (72 Hours)</span>
                   </button>
                 ) : (
                   <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
-                    Your 3-day free trial has been used.
+                    {profile.trialIneligibleReason || 'Your 3-day free trial has been used.'}
                   </div>
                 )}
 

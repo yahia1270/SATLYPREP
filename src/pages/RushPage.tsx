@@ -1611,7 +1611,7 @@ export function RushPage({
             What is FLASH?
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-            FLASH is a fast practice mode for Digital SAT skills. Pick your subject, topics, difficulty, and question count — each question automatically paces you against the real average student solving time (or the expected Digital SAT time when no student attempts exist yet). Each third of the timer earns a star (★★★ → ★★ → ★), and exceeding the timer awards 0 stars without ending your drill.
+            FLASH helps you build speed with Timed Questions. Pick your subject, topics, and question count, then beat the timer to earn up to 3 stars on every question (and don&apos;t worry—running out of time won&apos;t end your session).
           </p>
         </div>
       </div>
@@ -1724,7 +1724,7 @@ export function RushPage({
           </div>
         ) : (
           <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 px-5 py-4 text-xs text-slate-500 dark:text-slate-400">
-            No unfinished FLASH drills. Start Reading &amp; Writing or Math above.
+            No unfinished sessions right now. Choose Reading &amp; Writing or Math above to start!
           </div>
         )}
       </section>
@@ -1795,7 +1795,7 @@ export function RushPage({
           </div>
         ) : (
           <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 px-5 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-            Complete a FLASH drill to view your speed, stars, and accuracy history here.
+            Finish a FLASH session to see your speed, stars, and accuracy here.
           </div>
         )}
       </section>

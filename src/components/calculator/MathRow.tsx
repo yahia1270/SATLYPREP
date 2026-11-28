@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import katex from 'katex';
-import { editingLatex, lenientLatex, lineToLatex } from '../../lib/calc/latex.ts';
+import { editingLatex, lenientLatex, lineToLatex, selectionLatex } from '../../lib/calc/latex.ts';
 import { BUILTIN_FUNCTIONS } from '../../lib/calc/parser.ts';
 
 /** Names treated as one unit by the cursor and backspace (sin, sqrt, arcsin, …). */
@@ -74,6 +74,112 @@ function moveCaretFrom(value: string, from: number, dir: 1 | -1): number {
     return from - 2;
   }
   return Math.max(0, Math.min(value.length, from + dir * stepSize(value, from, dir)));
+}
+
+function caretStops(value: string): number[] {
+  const stops = [0];
+  let pos = 0;
+  while (pos < value.length) {
+    const next = moveCaretFrom(value, pos, 1);
+    if (next <= pos) break;
+    stops.push(next);
+    pos = next;
+  }
+  return stops;
+}
+
+const TOKEN_RE = /[A-Za-zπθτ]+(?:_(?:\{[A-Za-z0-9]+\}|[A-Za-z0-9]+))?|\d+(?:\.\d+)?|\.\d+|<=|>=|\S/g;
+
+function tokenizeForSelect(value: string): Array<{ start: number; end: number }> {
+  const out: Array<{ start: number; end: number }> = [];
+  TOKEN_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = TOKEN_RE.exec(value)) !== null) {
+    out.push({ start: m.index, end: m.index + m[0].length });
+  }
+  return out;
+}
+
+function tokenRangeAt(value: string, idx: number): [number, number] {
+  const tokens = tokenizeForSelect(value);
+  if (tokens.length === 0) return [0, value.length];
+  for (const t of tokens) {
+    if (t.start < idx && idx < t.end) return [t.start, t.end];
+  }
+  for (const t of tokens) {
+    if (t.start === idx) return [t.start, t.end];
+  }
+  for (const t of tokens) {
+    if (t.end === idx) return [t.start, t.end];
+  }
+  let best = tokens[0];
+  let bestDist = Infinity;
+  for (const t of tokens) {
+    const d = idx < t.start ? t.start - idx : idx - t.end;
+    if (d < bestDist) {
+      bestDist = d;
+      best = t;
+    }
+  }
+  return [best.start, best.end];
+}
+
+interface StopPos {
+  idx: number;
+  x: number;
+  top: number;
+  bottom: number;
+}
+
+function nearestStop(stops: StopPos[], relX: number, relY: number): number {
+  if (stops.length === 0) return 0;
+  let best = stops[0];
+  let bestScore = Infinity;
+  for (const s of stops) {
+    const dx = Math.abs(relX - s.x);
+    const dy = relY < s.top ? s.top - relY : relY > s.bottom ? relY - s.bottom : 0;
+    const score = dx + dy * 1.5;
+    if (score < bestScore - 0.5 || (Math.abs(score - bestScore) <= 0.5 && s.idx > best.idx)) {
+      bestScore = score;
+      best = s;
+    }
+  }
+  return best.idx;
+}
+
+function tokenRangeForPoint(value: string, stops: StopPos[], relX: number, relY: number): [number, number] {
+  const tokens = tokenizeForSelect(value);
+  if (tokens.length === 0) return [0, value.length];
+  if (stops.length >= 2) {
+    let bestTok: { start: number; end: number } | null = null;
+    let bestScore = Infinity;
+    let bestSpan = Infinity;
+    for (const t of tokens) {
+      const inTok = stops.filter((s) => s.idx >= t.start && s.idx <= t.end);
+      if (inTok.length < 2) continue;
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const s of inTok) {
+        if (s.x < minX) minX = s.x;
+        if (s.x > maxX) maxX = s.x;
+        if (s.top < minY) minY = s.top;
+        if (s.bottom > maxY) maxY = s.bottom;
+      }
+      const dx = relX < minX ? minX - relX : relX > maxX ? relX - maxX : 0;
+      const dy = relY < minY ? minY - relY : relY > maxY ? relY - maxY : 0;
+      const score = dx + dy * 1.5;
+      const span = maxX - minX;
+      if (score < bestScore - 0.5 || (Math.abs(score - bestScore) <= 0.5 && span < bestSpan)) {
+        bestScore = score;
+        bestSpan = span;
+        bestTok = t;
+      }
+    }
+    if (bestTok) return [bestTok.start, bestTok.end];
+  }
+  return tokenRangeAt(value, nearestStop(stops, relX, relY));
 }
 
 type ExpandedKind = 'nthroot' | 'sqrt' | 'cbrt' | 'abs' | 'sum' | 'prod' | 'int';
@@ -198,12 +304,20 @@ export function MathRow({
     moved: boolean;
   } | null>(null);
   const suppressClickRef = useRef(false);
-  const [caret, setCaret] = useState(value.length);
+  const [sel, setSel] = useState<[number, number]>([value.length, value.length]);
+  const [selRect, setSelRect] = useState<{ left: number; width: number; top: number; height: number } | null>(null);
   const [blink, setBlink] = useState(true);
+  const selStart = Math.min(sel[0], sel[1], value.length);
+  const selEnd = Math.min(Math.max(sel[0], sel[1]), value.length);
+  const hasSelection = focused && selStart < selEnd;
+  const caret = selStart;
 
   const syncCaret = () => {
     const el = inputRef.current;
-    if (el) setCaret(el.selectionStart ?? el.value.length);
+    if (!el) return;
+    const s = el.selectionStart ?? el.value.length;
+    const e = el.selectionEnd ?? s;
+    setSel([Math.min(s, e), Math.max(s, e)]);
   };
 
   /**
@@ -211,17 +325,20 @@ export function MathRow({
    * in a layout effect (not a later animation frame) means the next keystroke, even a very fast
    * one, always lands in the right place.
    */
-  const pendingSel = useRef<number | null>(null);
+  const pendingSel = useRef<[number, number] | null>(null);
   const justExpanded = useRef<{ caret: number; kind: ExpandedKind; len: number } | null>(null);
 
-  const setSelection = (pos: number) => {
-    pendingSel.current = pos;
+  const setSelection = (start: number, end = start) => {
+    const lo = Math.min(start, end);
+    const hi = Math.max(start, end);
+    pendingSel.current = [lo, hi];
     const el = inputRef.current;
     if (el) {
-      el.focus();
-      const clamped = Math.min(pos, el.value.length);
-      el.setSelectionRange(clamped, clamped);
-      setCaret(clamped);
+      if (document.activeElement !== el) el.focus();
+      const cLo = Math.max(0, Math.min(lo, el.value.length));
+      const cHi = Math.max(cLo, Math.min(hi, el.value.length));
+      el.setSelectionRange(cLo, cHi);
+      setSel([cLo, cHi]);
     }
   };
 
@@ -231,9 +348,10 @@ export function MathRow({
     if (pos === null || !el) return;
     pendingSel.current = null;
     if (document.activeElement !== el) el.focus();
-    const clamped = Math.min(pos, el.value.length);
-    el.setSelectionRange(clamped, clamped);
-    setCaret(clamped);
+    const cLo = Math.max(0, Math.min(pos[0], el.value.length));
+    const cHi = Math.max(cLo, Math.min(pos[1], el.value.length));
+    el.setSelectionRange(cLo, cHi);
+    setSel([cLo, cHi]);
   });
 
   const apply = (next: string, pos: number) => {
@@ -325,23 +443,89 @@ export function MathRow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [registerHandle]);
 
-  // Blink the caret only while focused
+  // Blink the caret only while focused with a collapsed selection
   useEffect(() => {
-    if (!focused) return;
+    if (!focused || hasSelection) return;
     setBlink(true);
     const t = setInterval(() => setBlink((b) => !b), 530);
     return () => clearInterval(t);
-  }, [focused, value, caret]);
+  }, [focused, hasSelection, value, caret]);
+
+  // Measure caret positions in rendered KaTeX for accurate pointer click / drag / double-click
+  const measureCaretStops = (targetRelX?: number): StopPos[] => {
+    const container = scrollRef.current;
+    const parent = container?.parentElement;
+    if (!container || !parent || !value) return [];
+    const allStops = caretStops(value);
+    const probe = document.createElement('div');
+    probe.className = 'calc-math whitespace-nowrap pointer-events-none invisible absolute left-0 top-0';
+    parent.appendChild(probe);
+
+    const measureSingle = (idx: number): StopPos | null => {
+      const tex = editingLatex(value, idx, userFunctions, groupDigits);
+      if (!tex) return null;
+      const rendered = renderTex(tex);
+      if (!rendered) return null;
+      probe.innerHTML = rendered;
+      const ruleEl = probe.querySelector('.katex-rule, .rule') as HTMLElement | null;
+      if (!ruleEl) return null;
+      const pRect = probe.getBoundingClientRect();
+      const rRect = ruleEl.getBoundingClientRect();
+      return {
+        idx,
+        x: (rRect.left + rRect.right) / 2 - pRect.left,
+        top: rRect.top - pRect.top,
+        bottom: rRect.bottom - pRect.top,
+      };
+    };
+
+    try {
+      const out: StopPos[] = [];
+      if (allStops.length <= 140) {
+        for (const idx of allStops) {
+          const pos = measureSingle(idx);
+          if (pos) out.push(pos);
+        }
+        return out;
+      }
+      // For very long expressions, sample coarsely first then refine around targetRelX
+      const stride = Math.ceil(allStops.length / 70);
+      const coarse: Array<{ pos: StopPos; stopIdx: number }> = [];
+      for (let i = 0; i < allStops.length; i += stride) {
+        const pos = measureSingle(allStops[i]);
+        if (pos) coarse.push({ pos, stopIdx: i });
+      }
+      if (targetRelX === undefined || coarse.length === 0) return coarse.map((c) => c.pos);
+      let bestCoarse = coarse[0];
+      let bestDx = Infinity;
+      for (const c of coarse) {
+        const dx = Math.abs(targetRelX - c.pos.x);
+        if (dx < bestDx) {
+          bestDx = dx;
+          bestCoarse = c;
+        }
+      }
+      const lo = Math.max(0, bestCoarse.stopIdx - stride);
+      const hi = Math.min(allStops.length - 1, bestCoarse.stopIdx + stride);
+      for (let i = lo; i <= hi; i++) {
+        const pos = measureSingle(allStops[i]);
+        if (pos) out.push(pos);
+      }
+      return out;
+    } finally {
+      probe.remove();
+    }
+  };
 
   // Keep the KaTeX caret visible inside the overflow container when moving with the keyboard or typing
   useLayoutEffect(() => {
     const container = scrollRef.current;
-    if (!container || !focused) return;
+    if (!container || !focused || hasSelection) return;
     if (container.scrollWidth <= container.clientWidth) {
       if (container.scrollLeft !== 0) container.scrollLeft = 0;
       return;
     }
-    const caretEl = container.querySelector('.rule') as HTMLElement | null;
+    const caretEl = container.querySelector('.katex-rule, .rule') as HTMLElement | null;
     if (!caretEl) return;
     const cRect = container.getBoundingClientRect();
     const kRect = caretEl.getBoundingClientRect();
@@ -351,15 +535,83 @@ export function MathRow({
     } else if (kRect.left < cRect.left + pad) {
       container.scrollLeft -= cRect.left + pad - kRect.left;
     }
-  }, [value, caret, focused]);
+  }, [value, caret, focused, hasSelection]);
 
   const html = useMemo(() => {
     if (!value) return '';
-    const tex = focused
-      ? editingLatex(value, caret, userFunctions, groupDigits)
-      : lineToLatex(value, userFunctions, groupDigits) ?? lenientLatex(value, userFunctions, groupDigits);
+    const tex = !focused
+      ? lineToLatex(value, userFunctions, groupDigits) ?? lenientLatex(value, userFunctions, groupDigits)
+      : hasSelection
+      ? selectionLatex(value, selStart, selEnd, userFunctions, groupDigits) ??
+        lineToLatex(value, userFunctions, groupDigits) ??
+        lenientLatex(value, userFunctions, groupDigits)
+      : editingLatex(value, caret, userFunctions, groupDigits);
     return tex ? renderTex(tex) : '';
-  }, [value, caret, focused, userFunctions, groupDigits]);
+  }, [value, caret, selStart, selEnd, hasSelection, focused, userFunctions, groupDigits]);
+
+  // Measure the rendered selection bounds so we can paint a highlight box behind the KaTeX math
+  useLayoutEffect(() => {
+    const container = scrollRef.current;
+    if (!hasSelection || !container || !html) {
+      setSelRect((prev) => (prev === null ? prev : null));
+      return;
+    }
+    const cRect = container.getBoundingClientRect();
+    const katexEl = container.querySelector('.katex') as HTMLElement | null;
+    const kRect = katexEl?.getBoundingClientRect() ?? cRect;
+    const top = Math.max(2, kRect.top - cRect.top - 2);
+    const height = Math.max(16, Math.min(cRect.height - 4, kRect.height + 4));
+
+    const startEl = container.querySelector('[style*="#010101"], [style*="rgb(1, 1, 1)"]') as HTMLElement | null;
+    const endEl = container.querySelector('[style*="#010102"], [style*="rgb(1, 1, 2)"]') as HTMLElement | null;
+
+    let left: number | null = null;
+    let right: number | null = null;
+    if (startEl && endEl) {
+      const sRect = startEl.getBoundingClientRect();
+      const eRect = endEl.getBoundingClientRect();
+      left = Math.min(sRect.left, eRect.left) - cRect.left + container.scrollLeft;
+      right = Math.max(sRect.right, eRect.right) - cRect.left + container.scrollLeft;
+    } else if (selStart === 0 && selEnd === value.length && katexEl) {
+      left = kRect.left - cRect.left + container.scrollLeft;
+      right = kRect.right - cRect.left + container.scrollLeft;
+    } else {
+      const stops = measureCaretStops();
+      if (stops.length > 0) {
+        const findX = (target: number) => {
+          let best = stops[0];
+          let d = Infinity;
+          for (const s of stops) {
+            const dist = Math.abs(s.idx - target);
+            if (dist < d) {
+              d = dist;
+              best = s;
+            }
+          }
+          return best.x;
+        };
+        const x1 = findX(selStart);
+        const x2 = findX(selEnd);
+        left = Math.min(x1, x2);
+        right = Math.max(x1, x2);
+      }
+    }
+
+    if (left === null || right === null) {
+      setSelRect((prev) => (prev === null ? prev : null));
+      return;
+    }
+    const next = { left, width: Math.max(4, right - left), top, height };
+    setSelRect((prev) =>
+      prev &&
+      Math.abs(prev.left - next.left) < 0.5 &&
+      Math.abs(prev.width - next.width) < 0.5 &&
+      Math.abs(prev.top - next.top) < 0.5 &&
+      Math.abs(prev.height - next.height) < 0.5
+        ? prev
+        : next
+    );
+  }, [value, selStart, selEnd, hasSelection, focused, html]);
 
   const fallbackText = value && !html ? value : '';
 
@@ -383,9 +635,9 @@ export function MathRow({
         }
       }}
       onPointerDown={(e) => {
+        if (e.pointerType === 'mouse') return;
         const container = scrollRef.current;
         if (!container || container.scrollWidth <= container.clientWidth) return;
-        if (e.pointerType === 'mouse' && e.button !== 0) return;
         dragRef.current = {
           pointerId: e.pointerId,
           startX: e.clientX,
@@ -427,22 +679,58 @@ export function MathRow({
         dragRef.current = null;
       }}
       onMouseDown={(e) => {
-        // Clicking the typeset math focuses the row and puts the cursor at the end.
-        if (e.target !== inputRef.current) {
+        // Fallback if a click lands outside the transparent input
+        if (e.target !== inputRef.current && e.button === 0) {
           e.preventDefault();
-          setSelection(inputRef.current?.value.length ?? 0);
+          const container = scrollRef.current;
+          if (!container || !value) {
+            setSelection(value.length);
+            return;
+          }
+          const cRect = container.getBoundingClientRect();
+          const relX = e.clientX - cRect.left + container.scrollLeft;
+          const relY = e.clientY - cRect.top + container.scrollTop;
+          const stops = measureCaretStops(relX);
+          if (e.detail >= 3) {
+            setSelection(0, value.length);
+          } else if (e.detail === 2) {
+            const [s, en] = tokenRangeForPoint(value, stops, relX, relY);
+            setSelection(s, en);
+          } else {
+            const idx = stops.length > 0 ? nearestStop(stops, relX, relY) : value.length;
+            setSelection(idx);
+          }
         }
       }}
     >
       <div
         ref={scrollRef}
-        className={`calc-math ${blink ? '' : 'calc-math-nocaret'} no-scrollbar overflow-x-auto overflow-y-hidden whitespace-nowrap`}
+        className={`relative calc-math ${blink && !hasSelection ? '' : 'calc-math-nocaret'} no-scrollbar overflow-x-auto overflow-y-hidden whitespace-nowrap`}
         aria-hidden="true"
       >
+        {html && selRect && (
+          <span
+            className="pointer-events-none absolute rounded-[2px] bg-[#2f72dc]/22"
+            style={{
+              left: `${selRect.left}px`,
+              width: `${selRect.width}px`,
+              top: `${selRect.top}px`,
+              height: `${selRect.height}px`,
+            }}
+          />
+        )}
         {html ? (
-          <span dangerouslySetInnerHTML={{ __html: html }} />
+          <span className="relative" dangerouslySetInnerHTML={{ __html: html }} />
         ) : fallbackText ? (
-          <span className="italic">{fallbackText}</span>
+          hasSelection ? (
+            <span className="italic">
+              {fallbackText.slice(0, selStart)}
+              <span className="rounded-[2px] bg-[#2f72dc]/22">{fallbackText.slice(selStart, selEnd)}</span>
+              {fallbackText.slice(selEnd)}
+            </span>
+          ) : (
+            <span className="italic">{fallbackText}</span>
+          )
         ) : focused ? (
           <span className="inline-block h-[1.15em] w-[2px] translate-y-[3px] bg-[#2f6fb5]" style={{ opacity: blink ? 1 : 0 }} />
         ) : null}
@@ -466,6 +754,51 @@ export function MathRow({
         }}
         onBlur={onBlur}
         onSelect={syncCaret}
+        onMouseDown={(e) => {
+          if (e.button !== 0 || suppressClickRef.current) return;
+          e.preventDefault();
+          const container = scrollRef.current;
+          if (!container || !value) {
+            setSelection(0, 0);
+            return;
+          }
+          const cRect = container.getBoundingClientRect();
+          const relX = e.clientX - cRect.left + container.scrollLeft;
+          const relY = e.clientY - cRect.top + container.scrollTop;
+          const stops = measureCaretStops(relX);
+          if (e.detail >= 3) {
+            setSelection(0, value.length);
+            return;
+          }
+          if (e.detail === 2) {
+            const [s, en] = tokenRangeForPoint(value, stops, relX, relY);
+            setSelection(s, en);
+            return;
+          }
+          const anchor = stops.length > 0 ? nearestStop(stops, relX, relY) : value.length;
+          setSelection(anchor, anchor);
+          const startX = e.clientX;
+          const startY = e.clientY;
+          let dragging = false;
+          const onMove = (ev: MouseEvent) => {
+            if (!dragging && Math.abs(ev.clientX - startX) <= 3 && Math.abs(ev.clientY - startY) <= 3) return;
+            dragging = true;
+            const curRect = container.getBoundingClientRect();
+            const curX = ev.clientX - curRect.left + container.scrollLeft;
+            const curY = ev.clientY - curRect.top + container.scrollTop;
+            const cur = stops.length > 0 ? nearestStop(stops, curX, curY) : value.length;
+            setSelection(Math.min(anchor, cur), Math.max(anchor, cur));
+          };
+          const onUp = () => {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+          };
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mouseup', onUp);
+        }}
+        onDoubleClick={(e) => {
+          e.preventDefault();
+        }}
         onClick={(e) => {
           if (suppressClickRef.current) {
             e.preventDefault();
@@ -477,6 +810,7 @@ export function MathRow({
         onChange={(e) => {
           const nextVal = e.target.value;
           const nextCaret = e.target.selectionStart ?? nextVal.length;
+          const nextEnd = e.target.selectionEnd ?? nextCaret;
           const shortcut = expandTypedShortcut(value, nextVal, nextCaret);
           if (shortcut) {
             justExpanded.current = shortcut.expanded ?? null;
@@ -485,7 +819,7 @@ export function MathRow({
           }
           justExpanded.current = null;
           onChange(nextVal);
-          setCaret(nextCaret);
+          setSel([Math.min(nextCaret, nextEnd), Math.max(nextCaret, nextEnd)]);
         }}
         onKeyDown={(e) => {
           const el = e.currentTarget;

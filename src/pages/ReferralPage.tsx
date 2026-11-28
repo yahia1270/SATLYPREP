@@ -16,6 +16,7 @@ import {
 import { useAuth } from '../context/AuthContext.tsx';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 import {
+  REFERRAL_MAX_PER_USER,
   REFERRAL_REQUIRED_QUESTIONS,
   REFERRAL_REWARD_DAYS,
   buildReferralInviteUrl,
@@ -30,7 +31,7 @@ interface ReferralSignupRow {
   rewardDaysGranted: number;
   questionsSolved: number;
   requiredQuestions: number;
-  status: 'pending' | 'credited' | string;
+  status: 'pending' | 'credited' | 'capped' | string;
   creditedAt: string | null;
   createdAt: string;
 }
@@ -40,6 +41,9 @@ interface ReferralDashboardData {
   codeCreatedAt: string | null;
   rewardDaysPerSignup: number;
   requiredQuestions: number;
+  maxReferrals: number;
+  remainingReferrals: number;
+  limitReached: boolean;
   totalSignups: number;
   qualifiedSignups: number;
   pendingSignups: number;
@@ -103,6 +107,8 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
     referrerDisplayName: string;
     rewardDaysPerSignup: number;
     requiredQuestions: number;
+    limitReached?: boolean;
+    errorMessage?: string;
   } | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -135,14 +141,26 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
     }
     let cancelled = false;
     fetch(`/api/account/referrals/validate/${encodeURIComponent(pendingReferralCode)}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((payload) => {
-        if (!cancelled && payload?.valid) {
+      .then(async (res) => {
+        const payload = await res.json().catch(() => null);
+        if (cancelled || !payload) return;
+        if (res.ok && payload.valid) {
           setPendingInviteInfo({
             code: payload.code,
             referrerDisplayName: payload.referrerDisplayName || 'a SatlyPrep student',
             rewardDaysPerSignup: Number(payload.rewardDaysPerSignup) || REFERRAL_REWARD_DAYS,
             requiredQuestions: Number(payload.requiredQuestions ?? REFERRAL_REQUIRED_QUESTIONS),
+          });
+        } else if (payload.limitReached) {
+          setPendingInviteInfo({
+            code: pendingReferralCode,
+            referrerDisplayName: 'this inviter',
+            rewardDaysPerSignup: REFERRAL_REWARD_DAYS,
+            requiredQuestions: REFERRAL_REQUIRED_QUESTIONS,
+            limitReached: true,
+            errorMessage:
+              payload.error ||
+              `This invite link has reached the maximum of ${REFERRAL_MAX_PER_USER} referrals.`,
           });
         }
       })
@@ -192,7 +210,7 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
       try {
         await navigator.share({
           title: 'Join me on SatlyPrep',
-          text: 'Practice Digital SAT questions, FLASH drills, and adaptive tests on SatlyPrep.',
+          text: 'Practice Digital SAT questions, Timed Questions, and full-length practice tests on SatlyPrep.',
           url: inviteUrl,
         });
         return;
@@ -230,12 +248,12 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
       await Promise.all([loadReferrals(), refreshAccount()]);
       if (res.status === 'credited') {
         setFeedback(
-          `Invite code applied! ${res.referrerDisplayName} earned +${pluralize(res.rewardDaysGranted, 'day')} of SatlyPrep Pro.`
+          `Invite code applied! Both you and ${res.referrerDisplayName} earned +${pluralize(res.rewardDaysGranted, 'day')} of SatlyPrep Pro!`
         );
       } else {
         const remaining = Math.max(0, res.requiredQuestions - res.questionsSolved);
         setFeedback(
-          `Invite code linked to ${res.referrerDisplayName}! Solve ${remaining} more question${remaining === 1 ? '' : 's'} (${res.questionsSolved}/${res.requiredQuestions}) to unlock their +${res.rewardDaysPerSignup} Pro days.`
+          `Invite code linked to ${res.referrerDisplayName}! Solve ${remaining} more question${remaining === 1 ? '' : 's'} (${res.questionsSolved}/${res.requiredQuestions}) so both of you unlock +${res.rewardDaysPerSignup} days of SatlyPrep Pro.`
         );
       }
     } catch (err) {
@@ -251,16 +269,36 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
     return (
       <div className="max-w-2xl mx-auto mt-6 space-y-5">
         {pendingInviteInfo && (
-          <div className="rounded-2xl border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/30 p-5 space-y-1.5">
-            <p className="text-xs font-semibold text-blue-700 dark:text-blue-300">
-              Pending Referral Invite · Code {pendingInviteInfo.code}
+          <div
+            className={`rounded-2xl border p-5 space-y-1.5 ${
+              pendingInviteInfo.limitReached
+                ? 'border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30'
+                : 'border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/30'
+            }`}
+          >
+            <p
+              className={`text-xs font-semibold ${
+                pendingInviteInfo.limitReached
+                  ? 'text-amber-700 dark:text-amber-300'
+                  : 'text-blue-700 dark:text-blue-300'
+              }`}
+            >
+              {pendingInviteInfo.limitReached
+                ? `Invite Limit Reached · Code ${pendingInviteInfo.code}`
+                : `Pending Referral Invite · Code ${pendingInviteInfo.code}`}
             </p>
             <p className="text-sm text-slate-800 dark:text-slate-100">
-              You were invited by{' '}
-              <span className="font-semibold">{pendingInviteInfo.referrerDisplayName}</span>. Sign in to create your SatlyPrep account
-              {guestReqQuestions > 0
-                ? ` and solve at least ${guestReqQuestions} questions to credit them +${guestRewardDays} days of Premium access.`
-                : ` and credit them +${guestRewardDays} days of Premium access.`}
+              {pendingInviteInfo.limitReached ? (
+                pendingInviteInfo.errorMessage
+              ) : (
+                <>
+                  You were invited by{' '}
+                  <span className="font-semibold">{pendingInviteInfo.referrerDisplayName}</span>. Sign in to create your SatlyPrep account
+                  {guestReqQuestions > 0
+                    ? ` and solve at least ${guestReqQuestions} questions—both of you will get +${guestRewardDays} days of SatlyPrep Pro!`
+                    : `—both of you will get +${guestRewardDays} days of SatlyPrep Pro!`}
+                </>
+              )}
             </p>
           </div>
         )}
@@ -271,11 +309,11 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
           </div>
           <div className="space-y-1.5">
             <h1 className="text-2xl font-display font-bold text-slate-900 dark:text-white text-balance">
-              Invite Friends &amp; Earn Extra Premium Days
+              Invite Friends &amp; You Both Get Pro
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
-              Sign in with Google to generate your unique invite link and earn +{guestRewardDays} days of SatlyPrep Pro for every friend who joins
-              {guestReqQuestions > 0 ? ` and solves at least ${guestReqQuestions} questions.` : '.'}
+              Sign in with Google to get your personal invite link. Up to {REFERRAL_MAX_PER_USER} friends can join—and when a friend signs up
+              {guestReqQuestions > 0 ? ` and solves ${guestReqQuestions} questions` : ''}, you both earn +{guestRewardDays} days of SatlyPrep Pro!
             </p>
           </div>
           <button
@@ -296,6 +334,9 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
   const remainingLabel = formatRemainingTime(periodEnd);
   const rewardDaysPerSignup = data?.rewardDaysPerSignup ?? REFERRAL_REWARD_DAYS;
   const requiredQuestions = data?.requiredQuestions ?? REFERRAL_REQUIRED_QUESTIONS;
+  const maxReferrals = data?.maxReferrals ?? REFERRAL_MAX_PER_USER;
+  const qualifiedSignups = data?.qualifiedSignups ?? 0;
+  const limitReached = data?.limitReached ?? qualifiedSignups >= maxReferrals;
   const inviteUrl = data?.activeCode ? buildReferralInviteUrl(data.activeCode) : '';
 
   const membershipSummary = isPremium
@@ -316,14 +357,16 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
             Referral Program
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Generate a unique invite link and earn{' '}
+            Share your link with up to{' '}
             <span className="font-semibold text-slate-900 dark:text-white">
-              +{rewardDaysPerSignup} extra days of Premium access
-            </span>{' '}
-            for each new student who signs up
-            {requiredQuestions > 0
-              ? ` and solves at least ${requiredQuestions} questions.`
-              : '.'}
+              {maxReferrals} friends
+            </span>
+            . For each friend who signs up
+            {requiredQuestions > 0 ? ` and solves ${requiredQuestions} questions` : ''},{' '}
+            <span className="font-semibold text-slate-900 dark:text-white">
+              you both get +{rewardDaysPerSignup} days of SatlyPrep Pro
+            </span>
+            !
           </p>
         </div>
 
@@ -355,29 +398,31 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Invited Signups</span>
+            <span>Referrals Used</span>
             <Users className="h-4 w-4 text-blue-600 dark:text-blue-400" />
           </div>
           <div className="text-2xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-2">
-            {loading && !data ? '—' : data?.totalSignups ?? 0}
+            {loading && !data ? '—' : `${qualifiedSignups} / ${maxReferrals}`}
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
             {data
-              ? `${data.qualifiedSignups} qualified · ${data.pendingSignups} pending`
-              : 'Accounts joined via your link'}
+              ? limitReached
+                ? `Limit of ${maxReferrals} referrals reached`
+                : `${data.remainingReferrals} remaining · ${data.pendingSignups} pending`
+              : `Max ${maxReferrals} referrals per account`}
           </p>
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Premium Days Earned</span>
+            <span>Pro Days Earned</span>
             <Gift className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
           </div>
           <div className="text-2xl font-display font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-2">
             {loading && !data ? '—' : `+${pluralize(data?.totalDaysEarned ?? 0, 'day')}`}
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-            +{rewardDaysPerSignup} days after {requiredQuestions} solved Qs
+            +{rewardDaysPerSignup} days for you &amp; your friend
           </p>
         </div>
 
@@ -394,7 +439,7 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
               ? `Valid through ${new Date(periodEnd).toLocaleDateString()}`
               : isPremium
               ? 'Unlimited Pro access active'
-              : `Earn +${rewardDaysPerSignup}d per qualified friend`}
+              : `Earn +${rewardDaysPerSignup}d Pro each`}
           </p>
         </div>
       </div>
@@ -408,11 +453,11 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
               <span>Your Unique Invite Link</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Share this link with friends preparing for the Digital SAT. Rewards stack directly onto any active Premium time once they qualify.
+              Share this link with up to {maxReferrals} friends. Once they qualify, both you and your friend receive +{rewardDaysPerSignup} days of SatlyPrep Pro!
             </p>
           </div>
 
-          {data?.activeCode && (
+          {data?.activeCode && !limitReached && (
             <button
               type="button"
               disabled={generating}
@@ -427,10 +472,15 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
 
         {loading && !data ? (
           <div className="h-12 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
+        ) : limitReached ? (
+          <div className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 px-4 py-3 text-xs sm:text-sm text-amber-800 dark:text-amber-200">
+            You&apos;ve reached the maximum of <span className="font-semibold">{maxReferrals} referrals</span> and earned{' '}
+            <span className="font-semibold">+{pluralize(data?.totalDaysEarned ?? 0, 'day')}</span> of SatlyPrep Pro!
+          </div>
         ) : !data?.activeCode ? (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-2">
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              You have not generated an invite link yet. Create your personal link in one click to start inviting friends.
+              You haven&apos;t created an invite link yet. Generate your personal link in one click to invite up to {maxReferrals} friends.
             </p>
             <button
               type="button"
@@ -526,10 +576,10 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
           </div>
           <div>
             <p className="font-semibold text-slate-900 dark:text-white">
-              03. Earn +{rewardDaysPerSignup} Premium days
+              03. Both of you get +{rewardDaysPerSignup} Pro days
             </p>
             <p className="text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-              Extra Pro days are automatically credited and added onto any existing membership period.
+              Both you and your friend receive +{rewardDaysPerSignup} days of SatlyPrep Pro (up to {maxReferrals} referrals total).
             </p>
           </div>
         </div>
@@ -546,8 +596,8 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Since your account was created within the last 24 hours, you can apply a friend&apos;s invite code below.
               {requiredQuestions > 0
-                ? ` Once you solve ${requiredQuestions} questions, they receive +${rewardDaysPerSignup} Pro days.`
-                : ''}
+                ? ` Once you solve ${requiredQuestions} questions, both you and your friend get +${rewardDaysPerSignup} days of SatlyPrep Pro!`
+                : ` Both you and your friend get +${rewardDaysPerSignup} days of SatlyPrep Pro!`}
             </p>
           </div>
 
@@ -587,11 +637,15 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
                 {Math.max(0, data.referredBy.requiredQuestions - data.referredBy.questionsSolved)}{' '}
                 more question
                 {data.referredBy.requiredQuestions - data.referredBy.questionsSolved === 1 ? '' : 's'}{' '}
-                ({data.referredBy.questionsSolved}/{data.referredBy.requiredQuestions}) to unlock +{rewardDaysPerSignup} Pro days for your friend!
+                ({data.referredBy.questionsSolved}/{data.referredBy.requiredQuestions}) so both you and your friend unlock +{rewardDaysPerSignup} days of Pro!
+              </p>
+            ) : data.referredBy.status === 'capped' ? (
+              <p className="text-slate-600 dark:text-slate-400 font-medium">
+                Your friend reached the {maxReferrals}-referral limit before this invite qualified.
               </p>
             ) : (
               <p className="text-emerald-700 dark:text-emerald-300 font-medium">
-                Qualification complete ({data.referredBy.questionsSolved} solved) — +{data.referredBy.rewardDaysGranted} Pro days credited to your referrer.
+                Unlocked! ({data.referredBy.questionsSolved} solved) — Both you and your friend received +{data.referredBy.rewardDaysGranted} days of SatlyPrep Pro.
               </p>
             )}
           </div>
@@ -720,7 +774,11 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
                       <td className="py-3 px-4">
                         {isCredited ? (
                           <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                            Credited
+                            Credited (Both got Pro)
+                          </span>
+                        ) : row.status === 'capped' ? (
+                          <span className="font-semibold text-slate-500 dark:text-slate-400">
+                            Limit Reached
                           </span>
                         ) : (
                           <span className="font-semibold text-amber-600 dark:text-amber-400">

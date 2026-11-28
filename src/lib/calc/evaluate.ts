@@ -1,4 +1,4 @@
-import { CONSTANTS, type Node } from './parser.ts';
+import { CONSTANTS, type Condition, type Node, type RelOp } from './parser.ts';
 import { DIST_NAMES, makeDist, makeDiscrete, type Dist } from './dist.ts';
 import { runTest, TEST_NAMES, type TestResult } from './infer.ts';
 import { det, inverse, isRect, multiply, power, rref, transpose, type Matrix } from './linalg.ts';
@@ -9,6 +9,7 @@ export type NumFn = (scope: Scope) => number;
 export interface UserFunction {
   params: string[];
   body: Node;
+  restrict?: Condition[];
 }
 
 export interface EvalEnv {
@@ -146,6 +147,33 @@ function variance(xs: number[], sample: boolean): number {
   if (n < (sample ? 2 : 1)) return NaN;
   const mu = mean(xs);
   return xs.reduce((a, x) => a + (x - mu) ** 2, 0) / (sample ? n - 1 : n);
+}
+
+const holdsOp = (a: number, op: RelOp, b: number) =>
+  op === '<' ? a < b : op === '>' ? a > b : op === '<=' ? a <= b + 1e-12 : op === '>=' ? a >= b - 1e-12 : Math.abs(a - b) < 1e-9;
+
+function compileConditions(
+  conds: Condition[],
+  env: EvalEnv,
+  active: ReadonlySet<string>
+): (s: Scope) => boolean {
+  type Compiled = { fs: Array<(s: Scope) => number>; ops: RelOp[]; or?: Compiled };
+  const comp = (c: Condition): Compiled => ({
+    fs: c.nodes.map((n) => compile(n, env, active)),
+    ops: c.ops,
+    or: c.or && comp(c.or),
+  });
+  const orHolds = (t: Compiled | undefined, sc: Scope): boolean => {
+    if (!t) return false;
+    const v = t.fs.map((f) => f(sc));
+    return t.ops.every((op, i) => holdsOp(v[i], op, v[i + 1])) || orHolds(t.or, sc);
+  };
+  const tests = conds.map((c) => comp(c));
+  return (sc: Scope) =>
+    tests.every((t) => {
+      const v = t.fs.map((f) => f(sc));
+      return t.ops.every((op, i) => holdsOp(v[i], op, v[i + 1])) || orHolds(t.or, sc);
+    });
 }
 
 /**
@@ -290,12 +318,15 @@ export function compile(node: Node, env: EvalEnv, active: ReadonlySet<string> = 
       if (user) {
         // Recursive definitions (f calls f) aren't supported: they'd never finish.
         if (active.has(node.name) || active.size > MAX_CALL_DEPTH) return () => NaN;
+        const nextActive = new Set([...active, node.name]);
         const argFns = node.args.map((a) => compile(a, env, active));
-        const body = compile(user.body, env, new Set([...active, node.name]));
+        const body = compile(user.body, env, nextActive);
+        const check = user.restrict && user.restrict.length > 0 ? compileConditions(user.restrict, env, nextActive) : null;
         const params = user.params;
         return (s) => {
           const inner: Scope = Object.create(s);
           for (let i = 0; i < params.length; i++) inner[params[i]] = argFns[i] ? argFns[i](s) : NaN;
+          if (check && !check(inner)) return NaN;
           return body(inner);
         };
       }
@@ -524,12 +555,22 @@ export function compileComplex(node: Node, env: EvalEnv, active: ReadonlySet<str
     case 'call': {
       const user = env.functions[node.name];
       if (user && !active.has(node.name) && active.size <= MAX_CALL_DEPTH) {
+        const nextActive = new Set([...active, node.name]);
         const argFns = node.args.map((a) => compileComplex(a, env, active));
-        const body = compileComplex(user.body, env, new Set([...active, node.name]));
+        const body = compileComplex(user.body, env, nextActive);
+        const check = user.restrict && user.restrict.length > 0 ? compileConditions(user.restrict, env, nextActive) : null;
         const params = user.params;
         return (s, cv) => {
           const nextCv: Record<string, Complex> = { ...(cv ?? {}) };
-          for (let k = 0; k < params.length; k++) nextCv[params[k]] = argFns[k] ? argFns[k](s, cv) : [NaN, NaN];
+          const innerScope: Scope | null = check ? Object.create(s) : null;
+          for (let k = 0; k < params.length; k++) {
+            const val = argFns[k] ? argFns[k](s, cv) : ([NaN, NaN] as Complex);
+            nextCv[params[k]] = val;
+            if (innerScope) {
+              innerScope[params[k]] = Math.abs(val[1]) < 1e-12 ? val[0] : NaN;
+            }
+          }
+          if (check && innerScope && !check(innerScope)) return [NaN, NaN];
           return body(s, nextCv);
         };
       }

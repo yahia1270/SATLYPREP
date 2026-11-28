@@ -54,7 +54,7 @@ const finite = (v: number) => Number.isFinite(v);
 // ---------------------------------------------------------------------------
 
 export function curveFromItem(it: ModelItem): Curve | null {
-  if (it.hidden) return null;
+  if (it.hidden || it.suppressGraph) return null;
   switch (it.kind) {
     case 'explicit-y':
     case 'funcdef':

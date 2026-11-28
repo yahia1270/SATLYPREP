@@ -108,7 +108,7 @@ export function securityHeadersMiddleware(req: Request, res: Response, next: Nex
       "object-src 'none'",
       "base-uri 'self'",
       `form-action 'self' ${paymobJoin}`,
-      `frame-src 'self' ${paymobJoin} https://*.firebaseapp.com https://accounts.google.com`,
+      `frame-src 'self' ${paymobJoin} https://*.firebaseapp.com https://accounts.google.com https://challenges.cloudflare.com`,
     ].join('; ')
   );
 

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import katex from 'katex';
 import {
   ChevronsDown,
   ChevronsLeft,
@@ -17,6 +18,7 @@ import { buildModel, type ModelItem } from '../../lib/calc/model.ts';
 import { curvesFrom, findIntersections } from '../../lib/calc/intersect.ts';
 import { applyPointAnchors, dragOnCurve, formatPoint, roundToPixel, specialPointsOn, type PointAnchor } from '../../lib/calc/points.ts';
 import { compile, formatComplex, formatNumber, groupDigits, toFraction } from '../../lib/calc/evaluate.ts';
+import { formatParam } from '../../lib/calc/regression.ts';
 import { parseExpression } from '../../lib/calc/parser.ts';
 import {
   keyPoints as computeKeyPoints,
@@ -43,6 +45,30 @@ const SLIDER_SPEEDS = [0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 4, 8] as const;
 function formatBoundDisplay(v: number): string {
   const clean = Number.isFinite(v) ? Number(v.toPrecision(7)) : 0;
   return String(clean).replace('-', '−');
+}
+
+function tex(src: string): string {
+  try {
+    return katex.renderToString(src, { throwOnError: false, output: 'html' });
+  } catch {
+    return src;
+  }
+}
+
+function toTexVar(name: string): string {
+  const idx = name.indexOf('_');
+  if (idx < 0) return name === 'theta' ? '\\theta' : name;
+  const base = name.slice(0, idx);
+  const sub = name.slice(idx + 1);
+  const texBase = base === 'theta' ? '\\theta' : base;
+  return `${texBase}_{${sub}}`;
+}
+
+function toTexVal(val: number): string {
+  const s = formatParam(val);
+  const m = /^(-?\d+(?:\.\d+)?)e([+-]?\d+)$/i.exec(s);
+  if (!m) return s === 'undefined' ? '\\text{undefined}' : s;
+  return `${m[1]}\\times 10^{${Number(m[2])}}`;
 }
 
 function snapSliderValue(raw: number, min: number, max: number, step?: number): number {
@@ -554,6 +580,8 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
   }, [tableData]);
 
   const baseModel = useMemo(() => buildModel(exprRows, angleMode, lists, complexMode), [exprRows, angleMode, lists, complexMode]);
+  const [plotResidualsMap, setPlotResidualsMap] = useState<Record<string, boolean>>({});
+
   const extras: ExtraCurve[] = useMemo(() => {
     const list: ExtraCurve[] = [];
     for (const t of tableRows) {
@@ -567,8 +595,22 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
         }
       }
     }
+    for (const item of baseModel.items) {
+      if (item.kind === 'fit' && item.fit && !item.hidden && plotResidualsMap[item.id]) {
+        const xs =
+          (item.fit.indepVar ? lists[item.fit.indepVar] : undefined) ??
+          (item.fit.table ? lists[`x_${item.fit.table}`] : undefined);
+        if (xs && xs.length > 0 && item.fit.residuals.length > 0) {
+          list.push({
+            id: `${item.id}-res`,
+            color: item.color,
+            points: xs.slice(0, item.fit.residuals.length).map((x, i) => [x, item.fit!.residuals[i]]),
+          });
+        }
+      }
+    }
     return list;
-  }, [tableRows, tableData]);
+  }, [tableRows, tableData, baseModel.items, plotResidualsMap, lists]);
 
   // Automatic intersections. The solver works on a window 3× the viewport, so panning inside it
   // needs no recalculation; leaving it, or zooming a lot, recomputes after a short debounce.
@@ -619,7 +661,7 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
     if (scientific || !selectedId) return [];
     const sel = itemById.get(selectedId);
     if (sel?.hidden) return [];
-    if (sel?.fx && ['explicit-y', 'funcdef', 'fit'].includes(sel.kind)) {
+    if (sel?.fx && !sel.suppressGraph && ['explicit-y', 'funcdef', 'fit'].includes(sel.kind)) {
       return computeKeyPoints(sel.fx, view.xmin, view.xmax)
         .map((p) => ({ ...p, color: sel.color }))
         .slice(0, 40);
@@ -1005,6 +1047,7 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
   const renderResult = (item: ModelItem, row: ExprRow) => {
     if (item.kind === 'empty') return null;
     if (item.kind === 'error') {
+      if (item.missing.length === 0 && item.hint !== 'table') return null;
       return (
         <div className="space-y-1.5 pt-0.5 pb-1.5">
           {item.missing.length > 0 && (
@@ -1020,9 +1063,8 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
                   }}
                   className="min-w-[34px] h-[27px] px-2.5 rounded-[3px] bg-gradient-to-b from-white to-[#f2f2f2] border border-[#c6c6c6] text-[#1f1f1f] italic leading-none flex items-center justify-center hover:from-white hover:to-[#e9e9e9] hover:border-[#a8a8a8] shadow-[0_1px_0_rgba(0,0,0,0.03)]"
                   style={{ fontFamily: MATH_FONT, fontSize: 16 }}
-                >
-                  {m}
-                </button>
+                  dangerouslySetInnerHTML={{ __html: tex(toTexVar(m)) }}
+                />
               ))}
               {item.missing.length > 1 && (
                 <button
@@ -1037,10 +1079,6 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
                 </button>
               )}
             </div>
-          )}
-          {/* Errors stay visible; "incomplete" ones wait until the student leaves the row (they're still typing). */}
-          {item.missing.length === 0 && item.error && !(item.incomplete && focusedId === row.id) && (
-            <p role="alert" className="text-[12px] text-[#b4472f]" style={{ fontFamily: 'Arial, sans-serif' }}>{item.error}</p>
           )}
           {item.hint === 'table' && (
             <button
@@ -1145,14 +1183,82 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
     if (item.kind === 'vardef' && item.complex) return resultBox(formatComplex(item.complex[0], item.complex[1], 12), true);
     if (item.kind === 'vardef' && item.value !== undefined) return resultBox(formatNumber(item.value, 12), true);
     if (item.kind === 'fit' && item.fit) {
+      const fit = item.fit;
+      const isPlotActive = Boolean(plotResidualsMap[row.id]);
+      const resIdx = fit.residualIndex ?? fit.table ?? 1;
+      const paramEntries = Object.entries(fit.params);
+
       return (
-        <div className="pb-1 text-[14px] text-[#333] space-y-0.5" style={{ fontFamily: 'Arial, sans-serif' }}>
-          {Object.entries(item.fit.params).map(([k, v]) => (
-            <div key={k}>
-              <i style={{ fontFamily: '"Times New Roman", serif' }}>{k}</i> = {fmt(v)}
+        <div className="pt-1 pb-1.5 text-[14px] text-[#222] select-text space-y-2.5" style={{ fontFamily: 'Arial, "DM Sans", sans-serif' }}>
+          <div>
+            <div className="text-[11px] font-medium tracking-wider text-[#6b6b6b] uppercase">
+              REGRESSION PARAMETERS
             </div>
-          ))}
-          <div className="text-[#777]">R² = {fmt(item.fit.r2)}</div>
+            <div className="mt-0.5 flex flex-wrap items-baseline gap-x-6 gap-y-0.5 text-[16px] text-[#111]">
+              {paramEntries.map(([k, v]) => (
+                <div
+                  key={k}
+                  dangerouslySetInnerHTML={{ __html: tex(`${toTexVar(k)} = ${toTexVal(v)}`) }}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-x-4 items-start">
+            <div>
+              <div className="text-[11px] font-medium tracking-wider text-[#6b6b6b] uppercase">
+                STATISTICS
+              </div>
+              <div className="mt-0.5 space-y-0.5 text-[15.5px] text-[#222]">
+                {fit.r2 !== undefined && (
+                  <div dangerouslySetInnerHTML={{ __html: tex(`r^{2} = ${toTexVal(fit.r2)}`) }} />
+                )}
+                {fit.r !== undefined && (
+                  <div dangerouslySetInnerHTML={{ __html: tex(`r = ${toTexVal(fit.r)}`) }} />
+                )}
+                <div dangerouslySetInnerHTML={{ __html: tex(`RMSE = ${toTexVal(fit.rmse)}`) }} />
+              </div>
+            </div>
+
+            <div>
+              <div className="text-[11px] font-medium tracking-wider text-[#6b6b6b] uppercase">
+                RESIDUALS
+              </div>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[15.5px] text-[#222]">
+                {fit.isScalar ? (
+                  fit.residuals.length === 1 && Math.abs(fit.residuals[0]) > 1e-12 ? (
+                    <span dangerouslySetInnerHTML={{ __html: tex(`e_{${resIdx}} = ${toTexVal(fit.residuals[0])}`) }} />
+                  ) : (
+                    <span dangerouslySetInnerHTML={{ __html: tex(`e_{${resIdx}}`) }} />
+                  )
+                ) : (
+                  <>
+                    <span dangerouslySetInnerHTML={{ __html: tex(`e_{${resIdx}}`) }} />
+                    <button
+                      type="button"
+                      aria-pressed={isPlotActive}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPlotResidualsMap((prev) => ({ ...prev, [row.id]: !prev[row.id] }));
+                      }}
+                      className={`px-2.5 py-0.5 rounded border text-[13px] font-medium transition-colors cursor-pointer ${
+                        isPlotActive
+                          ? 'bg-[#3e73cc] border-[#3e73cc] text-white shadow-sm'
+                          : 'bg-[#f1f1f1] border-[#c3c3c3] text-[#222] hover:bg-[#e6e6e6]'
+                      }`}
+                    >
+                      plot
+                    </button>
+                    {isPlotActive && fit.residuals.length > 0 && (
+                      <span className="text-[12px] text-[#666]">
+                        (<span dangerouslySetInnerHTML={{ __html: tex(`${toTexVar(fit.indepVar ?? `x_${fit.table ?? 1}`)}, e_{${resIdx}}`) }} />) graphed
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       );
     }
@@ -1170,7 +1276,8 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
       item &&
         (['explicit-y', 'explicit-x', 'ineq-y', 'relation', 'points', 'funcdef', 'fit', 'polygon', 'plot'].includes(item.kind) ||
           ((item.kind === 'value' || item.kind === 'vardef') && Boolean(item.complex && item.points?.length))) &&
-        !(item.kind === 'funcdef' && !item.fx)
+        !(item.kind === 'funcdef' && !item.fx) &&
+        !(item.kind === 'fit' && (!item.fx || item.suppressGraph))
     );
 
   const toolbarBtn = 'h-9 w-9 flex items-center justify-center rounded-md text-[#555] hover:bg-black/5 disabled:text-[#b4b4b4] disabled:hover:bg-transparent';
@@ -1368,7 +1475,36 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
 
           const icon = (() => {
             if (editMode) return <ColorDot color={row.color} />;
-            if (hasError) return <WarningIcon />;
+            if (hasError) {
+              const errMsg = item?.error ?? 'This expression has a problem.';
+              return (
+                <div className="group/warn relative flex items-center justify-center">
+                  <button
+                    type="button"
+                    aria-label={errMsg}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedId(row.id);
+                    }}
+                    className="flex items-center justify-center rounded focus:outline-none cursor-default"
+                  >
+                    <WarningIcon />
+                  </button>
+                  <div
+                    role="tooltip"
+                    className="pointer-events-none absolute top-full left-0 z-40 mt-2 w-max max-w-[235px] opacity-0 transition-opacity duration-100 group-hover/warn:opacity-100"
+                  >
+                    <div
+                      className="relative rounded-[4px] bg-[#111111] px-3 py-2 text-center text-[13px] leading-[1.3] text-white shadow-lg"
+                      style={{ fontFamily: 'Arial, "DM Sans", sans-serif' }}
+                    >
+                      <span className="absolute -top-[5px] left-[7px] border-x-[5px] border-b-[5px] border-x-transparent border-b-[#111111]" />
+                      {errMsg}
+                    </div>
+                  </div>
+                </div>
+              );
+            }
             if (row.type === 'table') {
               const ptCount = tableData.get(row.id)?.xs.length ?? 0;
               if (!row.regression && ptCount >= 2) {
@@ -1492,7 +1628,7 @@ export function SatCalculator({ variant = 'graphing', stacked = false }: Props) 
             <li
               key={row.id}
               data-row-id={row.id}
-              className={`group relative flex border-b border-[#dcdcdc] ${selected ? 'ring-1 ring-inset ring-[#3e73cc]' : ''}`}
+              className={`group relative flex border-b border-[#dcdcdc] ${selected ? 'ring-1 ring-inset ring-[#3e73cc]' : ''} ${hasError ? 'hover:z-30' : ''}`}
               onClick={() => {
                 if (sliderJustDraggedRef.current) return;
                 setSelectedId(row.id);

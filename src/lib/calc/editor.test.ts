@@ -3,7 +3,8 @@
 // editor draws, the parser read the same text, so the picture and the answer can't disagree.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { editingLatex, lineToLatex, lenientLatex } from './latex.ts';
+import katex from 'katex';
+import { editingLatex, lineToLatex, lenientLatex, selectionLatex } from './latex.ts';
 import { buildModel } from './model.ts';
 
 const U = new Set<string>();
@@ -81,4 +82,37 @@ test('visual layer and evaluation never disagree on what is valid', () => {
     // and a row the engine calls incomplete is always drawable with placeholders
     if (item.incomplete) assert.notEqual(lenientLatex(t, U), null, `"${t}" is incomplete, so show it with boxes`);
   }
+});
+
+test('caret next to numbers never inserts a spurious multiplication dot', () => {
+  for (const pos of [5, 6, 7, 8]) {
+    const tex = caretAt('x_1 ~ 56', pos)!;
+    assert.ok(tex && !tex.includes('\\cdot'), `caret at ${pos} in "x_1 ~ 56" should not emit \\cdot: ${tex}`);
+  }
+  assert.ok(!caretAt('56', 1)!.includes('\\cdot'), 'caret inside number 5|6 has no dot');
+  assert.ok(!caretAt('1/2', 2)!.includes('\\cdot'), 'caret after fraction bar 1/|2 has no dot');
+  assert.ok(!caretAt('x_1^2', 4)!.includes('\\cdot'), 'caret after ^ in x_1^|2 has no dot');
+  assert.ok(caretAt('2*3', 2)!.includes('\\cdot'), 'explicit 2*3 still preserves \\cdot when editing');
+});
+
+test('selectionLatex wraps selected spans without spurious dots', () => {
+  const selNum = selectionLatex('x_1 ~ 56', 6, 8, U)!;
+  assert.ok(selNum.includes('#010101') && selNum.includes('#010102'), 'contains selection markers');
+  assert.ok(!selNum.includes('\\cdot'), 'selection around 56 should not emit \\cdot');
+  const selSub = selectionLatex('x_1 ~ 56', 0, 3, U)!;
+  assert.ok(selSub.includes('#010101') && selSub.includes('#010102'), 'selection around x_1 contains markers');
+});
+
+test('subscript vertical position stays fixed across all cursor and selection positions', () => {
+  const subOffset = (tex: string) => {
+    const html = katex.renderToString(tex, { throwOnError: true, displayMode: false, output: 'html' });
+    return html.match(/<span style="top:([^"]+)">.*?pstrut" style="height:([^"]+)/)?.slice(1, 3);
+  };
+  const base = subOffset(lineToLatex('x_1 ~ 56', U)!)!;
+  assert.ok(base);
+  for (const pos of [0, 2, 3, 4, 5, 6, 7, 8]) {
+    assert.deepEqual(subOffset(caretAt('x_1 ~ 56', pos)!), base, `caret at ${pos} must not shift subscript`);
+  }
+  assert.deepEqual(subOffset(selectionLatex('x_1 ~ 56', 0, 3, U)!), base, 'selecting x_1 must not shift subscript');
+  assert.deepEqual(subOffset(selectionLatex('x_1 ~ 56', 2, 3, U)!), base, 'selecting 1 must not shift subscript');
 });

@@ -1009,7 +1009,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
             About SatlyPrep&apos;s full-length tests
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-            Full 98-question, 134-minute adaptive simulations modeled on the Digital SAT format: four modules across Reading &amp; Writing and Math, with Module 2 difficulty routed by your Module 1 performance.
+            Experience the real Digital SAT format with 4 adaptive modules across Reading &amp; Writing and Math—just like test day, Module 2 adjusts to your Module 1 score.
           </p>
         </div>
       </div>
@@ -1032,7 +1032,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                 Full-length tests are coming soon
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                In the meantime, build your baseline with FLASH or the Question Bank.
+                In the meantime, practice with FLASH or the Question Bank to build your skills!
               </p>
             </div>
           )}

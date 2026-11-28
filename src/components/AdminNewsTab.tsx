@@ -18,6 +18,7 @@ import type {
   NewsTargetAudience,
 } from '../lib/newsTypes.ts';
 import { normalizeDiscountCode } from '../lib/discountCodes.ts';
+import { AdminUserPicker } from './AdminUserPicker.tsx';
 
 export interface AdminNewsDiscountOption {
   id: number;
@@ -47,6 +48,7 @@ const AUDIENCE_OPTIONS: Array<{ value: NewsTargetAudience; label: string }> = [
   { value: 'new_users', label: 'New Users (≤ 7 days)' },
   { value: 'free_users', label: 'Free Plan Users' },
   { value: 'premium_users', label: 'Pro Subscribers' },
+  { value: 'specific_users', label: 'Specific Users (Select Accounts)' },
 ];
 
 const CTA_ROUTE_OPTIONS: Array<{ value: NewsCtaRoute; label: string }> = [
@@ -116,6 +118,7 @@ export function AdminNewsTab({
   const [ctaLabel, setCtaLabel] = useState('');
   const [ctaRoute, setCtaRoute] = useState<NewsCtaRoute>('none');
   const [targetAudience, setTargetAudience] = useState<NewsTargetAudience>('all');
+  const [targetUserIds, setTargetUserIds] = useState<number[]>([]);
   const [showToGuests, setShowToGuests] = useState(true);
   const [showAsPopup, setShowAsPopup] = useState(true);
   const [showOnce, setShowOnce] = useState(true);
@@ -149,6 +152,7 @@ export function AdminNewsTab({
     setCtaLabel('');
     setCtaRoute('none');
     setTargetAudience('all');
+    setTargetUserIds([]);
     setShowToGuests(true);
     setShowAsPopup(true);
     setShowOnce(true);
@@ -176,6 +180,7 @@ export function AdminNewsTab({
     setCtaLabel('Claim 50% Off');
     setCtaRoute('subscribe');
     setTargetAudience('new_users');
+    setTargetUserIds([]);
     setShowToGuests(true);
     setShowAsPopup(true);
     setShowOnce(true);
@@ -194,6 +199,7 @@ export function AdminNewsTab({
     setCtaLabel('Open Question Bank');
     setCtaRoute('question-bank');
     setTargetAudience('all');
+    setTargetUserIds([]);
     setShowToGuests(false);
     setShowAsPopup(true);
     setShowOnce(true);
@@ -210,7 +216,8 @@ export function AdminNewsTab({
     setCtaLabel(item.ctaLabel || '');
     setCtaRoute(item.ctaRoute);
     setTargetAudience(item.targetAudience);
-    setShowToGuests(item.showToGuests);
+    setTargetUserIds(Array.isArray(item.targetUserIds) ? [...item.targetUserIds] : []);
+    setShowToGuests(item.targetAudience === 'specific_users' ? false : item.showToGuests);
     setShowAsPopup(item.showAsPopup);
     setShowOnce(item.showOnce);
     setIsActive(item.isActive);
@@ -236,7 +243,8 @@ export function AdminNewsTab({
       ctaLabel: ctaLabel.trim() || (ctaRoute !== 'none' ? 'Learn More' : null),
       ctaRoute,
       targetAudience,
-      showToGuests,
+      targetUserIds: targetAudience === 'specific_users' ? targetUserIds : [],
+      showToGuests: targetAudience === 'specific_users' ? false : showToGuests,
       showAsPopup: true,
       showOnce,
       isActive,
@@ -254,6 +262,10 @@ export function AdminNewsTab({
       onError('Please enter a headline title for the announcement.');
       return;
     }
+    if (targetAudience === 'specific_users' && targetUserIds.length === 0) {
+      onError('Please select at least one user for a specific-users pop-out or announcement.');
+      return;
+    }
 
     setSaving(true);
     try {
@@ -266,7 +278,8 @@ export function AdminNewsTab({
         ctaLabel: ctaLabel.trim() || null,
         ctaRoute,
         targetAudience,
-        showToGuests,
+        targetUserIds: targetAudience === 'specific_users' ? targetUserIds : [],
+        showToGuests: targetAudience === 'specific_users' ? false : showToGuests,
         showAsPopup,
         showOnce,
         isActive,
@@ -486,7 +499,13 @@ export function AdminNewsTab({
             </label>
             <select
               value={targetAudience}
-              onChange={(e) => setTargetAudience(e.target.value as NewsTargetAudience)}
+              onChange={(e) => {
+                const next = e.target.value as NewsTargetAudience;
+                setTargetAudience(next);
+                if (next === 'specific_users') {
+                  setShowToGuests(false);
+                }
+              }}
               className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
             >
               {AUDIENCE_OPTIONS.map((opt) => (
@@ -496,7 +515,9 @@ export function AdminNewsTab({
               ))}
             </select>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-              &ldquo;New Users&rdquo; targets non-Pro accounts created within the last 7 days.
+              {targetAudience === 'specific_users'
+                ? 'Only the selected signed-in users below will see this announcement or pop-out.'
+                : '“New Users” targets non-Pro accounts created within the last 7 days.'}
             </p>
           </div>
 
@@ -532,6 +553,15 @@ export function AdminNewsTab({
             </div>
           </div>
         </div>
+
+        {targetAudience === 'specific_users' && (
+          <AdminUserPicker
+            selectedIds={targetUserIds}
+            onChange={setTargetUserIds}
+            disabled={saving}
+            label="Pop-Out & News Recipients"
+          />
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
@@ -569,14 +599,24 @@ export function AdminNewsTab({
               />
               <span>Show as Pop-Up</span>
             </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
+            <label
+              className={`inline-flex items-center gap-2 ${
+                targetAudience === 'specific_users'
+                  ? 'opacity-50 cursor-not-allowed'
+                  : 'cursor-pointer'
+              }`}
+            >
               <input
                 type="checkbox"
-                checked={showToGuests}
+                disabled={targetAudience === 'specific_users'}
+                checked={targetAudience === 'specific_users' ? false : showToGuests}
                 onChange={(e) => setShowToGuests(e.target.checked)}
                 className="rounded border-slate-300 text-blue-600"
               />
-              <span>Show to Guests</span>
+              <span>
+                Show to Guests
+                {targetAudience === 'specific_users' ? ' (Disabled for specific users)' : ''}
+              </span>
             </label>
             <label className="inline-flex items-center gap-2 cursor-pointer">
               <input
@@ -652,8 +692,10 @@ export function AdminNewsTab({
             {items.map((item) => {
               const status = getNewsStatusInfo(item);
               const audienceLabel =
-                AUDIENCE_OPTIONS.find((a) => a.value === item.targetAudience)?.label ||
-                item.targetAudience;
+                item.targetAudience === 'specific_users'
+                  ? `Specific Users (${item.targetUserIds?.length ?? item.targetUsers?.length ?? 0})`
+                  : AUDIENCE_OPTIONS.find((a) => a.value === item.targetAudience)?.label ||
+                    item.targetAudience;
               return (
                 <div
                   key={item.id}
@@ -698,6 +740,20 @@ export function AdminNewsTab({
                         {item.body}
                       </p>
                     )}
+                    {item.targetAudience === 'specific_users' &&
+                      item.targetUsers &&
+                      item.targetUsers.length > 0 && (
+                        <p className="text-[11px] text-blue-700 dark:text-blue-300 truncate">
+                          Recipients:{' '}
+                          {item.targetUsers
+                            .slice(0, 4)
+                            .map((u) => `${u.displayName} (${u.email})`)
+                            .join(', ')}
+                          {item.targetUsers.length > 4
+                            ? ` +${item.targetUsers.length - 4} more`
+                            : ''}
+                        </p>
+                      )}
 
                     <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 pt-0.5 tabular-nums">
                       <span>Dismissed: {item.dismissalCount ?? 0}</span>

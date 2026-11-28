@@ -30,6 +30,7 @@ export interface AuthRequest extends Request {
   firebaseUser?: DecodedIdToken;
   dbSession?: typeof userSessions.$inferSelect;
   twoFactorVerified?: boolean;
+  emailLoginVerified?: boolean;
   adminGateVerified?: boolean;
   dbUser?: NonNullable<Awaited<ReturnType<typeof getUserWithSubscription>>>;
 }
@@ -200,6 +201,7 @@ async function resolveAuth(
         req.dbUser = dbUser;
         req.dbSession = dbSession;
         req.twoFactorVerified = dbSession.twoFactorVerified;
+        req.emailLoginVerified = dbSession.emailLoginVerified;
         req.adminGateVerified = adminGateVerified;
         return { ok: true };
       }
@@ -236,6 +238,7 @@ async function resolveAuth(
       uid: decoded.uid,
       email: decoded.email || `${decoded.uid}@users.satly.app`,
       emailVerified: decoded.email_verified === true,
+      enforcePasswordEmailVerified: decoded.firebase?.sign_in_provider === 'password',
       displayName: decoded.name || null,
       photoUrl: decoded.picture || null,
     });
@@ -316,6 +319,7 @@ async function resolveAuth(
 
     req.dbSession = matchingSession;
     req.twoFactorVerified = twoFactorVerified;
+    req.emailLoginVerified = matchingSession ? matchingSession.emailLoginVerified : true;
     req.adminGateVerified = adminGateVerified;
     return { ok: true };
   } catch (error) {
@@ -383,6 +387,12 @@ export const requireAuth = async (
     return res.status(403).json({
       error: 'Please verify your email address before continuing.',
       code: 'EMAIL_NOT_VERIFIED',
+    });
+  }
+  if (req.dbSession && req.dbSession.emailLoginVerified === false) {
+    return res.status(403).json({
+      error: 'Please enter the verification code sent to your email to finish signing in.',
+      code: 'EMAIL_LOGIN_VERIFY_REQUIRED',
     });
   }
   next();
