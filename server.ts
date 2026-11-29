@@ -20,7 +20,7 @@ import { studentGradesRouter } from './src/server/routes/studentGrades.ts';
 import { resolveTrustProxyConfig } from './src/server/middleware/rateLimit.ts';
 import { validatePaymobEnv } from './src/server/services/paymob.ts';
 import { initTwoFactorKey } from './src/server/helpers/totp.ts';
-import { getDatabaseConnectionInfo } from './src/db/index.ts';
+import { getDatabaseConnectionInfo, pool } from './src/db/index.ts';
 import { ensurePerformanceIndexes } from './src/db/ensureIndexes.ts';
 import { ensureSchemaColumns } from './src/db/ensureSchema.ts';
 import {
@@ -50,6 +50,26 @@ async function startServer() {
   }
 
   if (dbInfo.configured) void ensurePerformanceIndexes();
+  if (dbInfo.configured) {
+    // Latency probe: each API call makes several sequential DB round trips, so a high number
+    // here (server and database in different regions, or a sleeping Neon compute) explains slow saves.
+    void (async () => {
+      try {
+        const samples: number[] = [];
+        for (let i = 0; i < 4; i++) {
+          const t0 = performance.now();
+          await pool.query('SELECT 1');
+          samples.push(Math.round(performance.now() - t0));
+        }
+        console.log(
+          `[DB] Round-trip latency (ms): first=${samples[0]} (cold), then ${samples.slice(1).join(', ')}.` +
+            ` Warm values above ~50ms mean the database is far from this server.`
+        );
+      } catch (err) {
+        console.error('[DB] Latency probe failed:', err);
+      }
+    })();
+  }
   await initTwoFactorKey();
   validatePaymobEnv({
     log: true,
@@ -70,6 +90,22 @@ async function startServer() {
   app.use(compression());
   app.use(enforceHttpsInProduction);
   app.use(securityHeadersMiddleware);
+  // Timing: visible as "Server-Timing" in the browser's Network tab; slow calls are also logged.
+  app.use('/api', (req, res, next) => {
+    const start = performance.now();
+    const originalWriteHead = res.writeHead.bind(res);
+    res.writeHead = ((...args: Parameters<typeof res.writeHead>) => {
+      if (!res.headersSent) {
+        res.setHeader('Server-Timing', `app;dur=${(performance.now() - start).toFixed(0)}`);
+      }
+      return originalWriteHead(...args);
+    }) as typeof res.writeHead;
+    res.on('finish', () => {
+      const ms = performance.now() - start;
+      if (ms > 800) console.warn(`[SLOW] ${req.method} ${req.originalUrl} ${res.statusCode} ${ms.toFixed(0)}ms`);
+    });
+    next();
+  });
   app.use('/api', corsPolicyMiddleware);
   app.use('/api', csrfProtectionMiddleware);
   app.use(
