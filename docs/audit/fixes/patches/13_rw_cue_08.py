@@ -1,0 +1,49 @@
+# Batch 13-08: second pass on items still flagged after 13-01..07 (distractors lengthened further).
+P = {}
+W = 'Answer-length cue: the key was much longer than every other choice. Distractors lengthened to match, each still embodying the same misreading.'
+def C(code, **ch):
+    assert CUR[code]['correctChoice'] not in ch, code
+    P[code] = {**{'choice' + L: v for L, v in ch.items()}, '_why': W}
+
+C('RW-TSP-078', A='It describes the discovery of the Chicxulub crater and then explains the methods that scientists used to date it precisely.',
+  B='It argues that volcanic eruptions in India, rather than an asteroid impact, were the sole cause of the extinction of the dinosaurs.')
+C('RW-TSP-103', B='It argues that people in the Middle Ages were actually cleaner than most people are today, despite their reputation.',
+  D='It describes medieval medicine and explains why physicians of the period often recommended bathing to their patients.')
+C('RW-RSY-014', D='Faith Ringgold’s story quilt Tar Beach (1988), which depicts a girl imagining herself flying over New York City, was adapted into a children’s book in 1991.')
+C('RW-RSY-016', C='Participants who walked at least 7,000 steps a day had a 50 to 70 percent lower risk of dying during the ten-year study than participants who walked fewer steps each day.')
+C('RW-RSY-020', D='The first basketball games were played using peach baskets instead of the modern hoops with nets that are used in the sport today.')
+C('RW-RSY-032', A='Things Fall Apart (1958) is set among the Igbo people of what is now Nigeria, while Weep Not, Child (1964) is set in Kenya during the Mau Mau uprising.')
+C('RW-RSY-036', A='Axolotls, salamanders native to lakes near Mexico City that are now critically endangered in the wild, typically remain in their aquatic larval form throughout their lives.')
+C('RW-RSY-052', A='Spaced repetition is the name researchers give to an effect they studied in Study A, in which students’ memory of the material they studied was tested a week later.',
+  D='In Study A, students who studied the material in one long session remembered only 50 percent of it when they were tested on it a week later.')
+C('RW-RSY-055', D='Venus has an average surface temperature of about 465°C, while Earth, a rocky planet of similar size, has an average surface temperature of about 15°C.')
+C('RW-RSY-058', B='When some cicada species emerge from underground after 13 or 17 years, billions of them appear at the same time across a wide area.')
+C('RW-RSY-059', D='Elected to the U.S. Congress in 1968, Shirley Chisholm ran for president four years later, in 1972, with the campaign slogan "Unbought and Unbossed."')
+C('RW-RSY-061', A='Eratosthenes, an ancient Greek astronomer who lived in Egypt around 240 BCE, calculated Earth’s circumference with surprising accuracy.')
+C('RW-RSY-063', B='The Event Horizon Telescope, a network of radio telescopes around the world, released the first image of a black hole, located in the galaxy M87, in 2019.')
+C('RW-RSY-070', C='Some measurements suggest that the Amazon, usually listed at about 6,400 kilometers, is actually longer than the Nile, which is usually listed at about 6,650 kilometers.')
+C('RW-RSY-076', A='Sequoyah, a Cherokee silversmith, completed a writing system with 85 characters for the Cherokee language around 1821, after years of work.')
+C('RW-RSY-080', A='The 1980 eruption of Mount St. Helens removed about 400 meters from the top of the mountain and created a vast blast zone in the surrounding forest.')
+C('RW-RSY-082', A='Today, a complete human genome can be sequenced in a single day for a few hundred dollars, making genetic testing widely available to patients.')
+C('RW-RSY-085', B='Maria Sibylla Merian (1647–1717), a German-born naturalist and artist, traveled to Suriname in South America in 1699 to study its insects.')
+C('RW-RSY-093', A='Chinampas, which farmers in the Valley of Mexico built in shallow lake beds, could produce several harvests of crops each year for the Aztecs.',
+  C='Canals that ran between the chinampas provided a steady supply of water for the crops grown on them and allowed farmers to travel by canoe.')
+C('RW-RSY-095', B='In 1921, Bessie Coleman, who was born in Texas in 1892, became the first African American woman to earn an international pilot’s license.')
+C('RW-RSY-098', C='Göbekli Tepe, an archaeological site in southeastern Turkey, has large carved stone pillars erected roughly 11,000 years ago, before farming developed there.')
+C('RW-RSY-104', B='Follow-up studies of Mischel’s experiments found that children who waited longer for a second marshmallow tended to have higher test scores later in life.')
+C('RW-RSY-107', C='Artemisinin, the drug that Tu Youyou’s team extracted from the sweet wormwood plant, became an important treatment for malaria worldwide.')
+C('RW-RSY-116', D='G. H. Hardy, a mathematician at the University of Cambridge, recognized that many of the results Ramanujan sent him in a letter in 1913 were new and important.')
+C('RW-RSY-118', C='Chimpanzees that Jane Goodall began observing at Gombe, in present-day Tanzania, in 1960 used twigs to fish termites out of their mounds.')
+C('RW-RSY-122', B='The Apollo 11 Moon landing, which took place in 1969, relied on the onboard flight software developed by a team led by NASA’s Margaret Hamilton.')
+C('RW-RSY-123', C='Some scholars had argued that early Polynesians reached distant islands in the Pacific mainly by drifting there accidentally on ocean currents, rather than by navigating deliberately with the stars and swells.')
+C('RW-RSY-127', A='In a 2011 study, Polistes fuscatus paper wasps, whose facial markings vary greatly from one wasp to another, learned to tell apart images of wasp faces more quickly than images of other patterns.')
+C('RW-RSY-132', A='American chemist Willard Libby developed radiocarbon dating, a method used on once-living material, in the late 1940s and received a Nobel Prize for it in 1960.')
+C('RW-RSY-143', A='Anglerfish, lanternfish, and vampire squid, all of which live in the deep sea, produce light through chemical reactions, a process known as bioluminescence.')
+C('RW-RSY-145', B='Trees planted in large soil volumes beneath sidewalks grew about twice as fast and lived longer than trees planted in small pits, according to a ten-year study.')
+C('RW-RSY-146', B='The Channel Tunnel, which opened in 1994 and connects England and France, is about 50 kilometers long in total.')
+C('RW-RSY-147', B='Researchers concluded that honeybees can learn to associate particular scents with food such as sugar water and will extend their tongues in response.')
+C('RW-RSY-148', D='Between about 11,000 and 5,000 years ago, the Sahara received much more rainfall than it does today, before shifts in Earth’s orbit reduced it.')
+C('RW-RSY-150', B='By 2020, City A’s bike-sharing program, introduced in 2018, averaged four times as many daily trips per bike as City B’s program did.')
+C('RW-RSY-152', A='Spider silk is stronger than steel by weight, and scientists have inserted spider-silk genes into bacteria, though making long, strong fibers remains difficult.')
+C('RW-RSY-154', C='Wind turbines generate electricity only when the wind blows, and solar panels generate it only when the sun shines, so some planners pair the two at the same sites.')
+C('RW-RSY-155', B='In a laboratory study, researchers placed a slime mold, a single-celled organism that can grow to cover large areas, in a maze that had food at two of its exits.')

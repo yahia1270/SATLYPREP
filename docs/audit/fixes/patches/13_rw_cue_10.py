@@ -1,0 +1,52 @@
+# Batch 13-10: answer-length cue (Command of Evidence). Data distractors restate only values in each item's table.
+P = {}
+W = 'Answer-length cue: the key was much longer than every other choice. Distractors lengthened to match, each still embodying the same misreading.'
+def C(code, **ch):
+    assert CUR[code]['correctChoice'] not in ch, code
+    P[code] = {**{'choice' + L: v for L, v in ch.items()}, '_why': W}
+
+C('RW-COE-078', A='Packs of 2-3 wolves had the fewest successful hunts of any group, with 10 out of 40 hunts observed.',
+  D='Packs of 4-6 wolves had the most successful hunts of any group, with 22 out of the 55 hunts observed.')
+C('RW-COE-079', C='The forest lost about 10 percent of its total area to development and logging over the past twenty years.',
+  A='Cowbirds also lay their eggs in the nests of several other bird species that live in and around the forest.')
+C('RW-COE-080', B='phone sales were the highest of any of the company’s products in every year shown, though they fell from 50 to 45 million units.',
+  D='tablet sales rose slightly between 2021 and 2022, from 20 to 21 million units, before falling to 19 million in 2023.')
+C('RW-COE-082', C='Friday had the longest wait time before online check-in, at 52 minutes, compared with 48 on Monday.',
+  B='Wait times were below 30 minutes on every day shown after the clinic introduced online check-in.')
+C('RW-COE-083', A='At its peak, the city’s population was larger than that of any of the rival port cities along the same stretch of coast.',
+  D='A rival city built a larger and deeper harbor during the same period, attracting some merchants away from the port.')
+C('RW-COE-084', A='January had the fewest trips both before and after the new lanes were built, with 10,000 and 11,000.',
+  C='July had the most trips both before and after the new lanes were built, with 70,000 and 96,000.')
+C('RW-COE-085', C='The harder-shelled food became abundant on the island shortly before the lizards’ head sizes began to increase.',
+  D='Lizards on the island ate the harder-shelled food more often than any other food available to them.')
+C('RW-COE-086', C='the farm field had the fewest bird species observed per hour of any habitat both before and after restoration, with 6.',
+  A='the restored wetland had the most bird species observed per hour of any of the three habitats after restoration.')
+C('RW-COE-087', D='Octopuses can change the color and texture of their skin in a fraction of a second to match their surroundings, an ability that helps them hide from predators and ambush prey.',
+  A='Octopuses kept in aquariums often escape from their tanks at night, sometimes squeezing through gaps much smaller than their bodies and returning before morning.')
+C('RW-COE-089', A='Country R’s renewable share more than quadrupled between 2005 and 2023, rising from 2 percent to 9 percent.',
+  D='Country P had the highest renewable share of the three countries in 2023, at 41 percent, up from 22 percent in 2015.')
+C('RW-COE-090', C='The newspaper that published the speech had a large readership, and the speech was later reprinted in several other newspapers.',
+  A='The politician gave many speeches during his long career, several of which were published in newspapers of the period.')
+C('RW-COE-091', D='prices fell in every year shown, from 2.00 dollars per watt in 2010 to 0.27 dollars per watt in 2022, less than one-seventh of the 2010 level.')
+C('RW-COE-092', D='The plant’s stomata were observed opening shortly after sunset and closing again around dawn, when temperatures began to rise.')
+C('RW-COE-094', A='Eastside averaged 510 visitors per day on weekends, the highest figure for any branch in the table, compared with 340 on weekdays.')
+C('RW-COE-095', D='reaching 13% of commuters in 2024, about the same share as walking, which reached 14%.',
+  C='while the share of commuters who drove fell from 71% in 2015 to 58% in 2024.')
+C('RW-COE-096', C='After 10 years, seeds stored at 5°C germinated at a rate of 66%, compared with only 18% for seeds stored at 20°C, a difference of 48 points.')
+C('RW-COE-098', D='The average weeknight sleep for all four age groups fell within a narrow range, between 6.9 hours for those aged 14–17 and 7.2 hours for those aged 41–65.')
+C('RW-COE-099', D='At both Site A and Site B, the estimated population of the wading bird was lower in 2016 than it had been in 2014.',
+  C='The population at Site A grew by 70 birds from 2018 to 2020, rising from 290 to 360, the highest figure for either site.')
+C('RW-COE-100', D='Spinach had the highest organic share of the four products in both 2019 and 2023, rising from 21% to 30%.',
+  B='Bananas had the lowest organic share of the four products in both years shown, at 5% in 2019 and 6% in 2023.')
+C('RW-COE-101', A='In every year shown, the Central district had the fastest average response time of the three districts, at under 7 minutes each year.')
+C('RW-COE-102', B='Garden 4 had the highest proportion of native plants of the four gardens, at 85%, and Garden 1 had the lowest, at 15%.',
+  D='Gardens 3 and 4 together recorded 57 native bee species, while Gardens 1 and 2 together recorded 26.')
+C('RW-COE-103', C='Participants took 63 seconds to solve word puzzles with background music, the longest time in the table for any puzzle type or room.')
+C('RW-COE-104', C='The theater staged four productions in both 2021–2022 and 2022–2023, one fewer than the five it staged in 2019–2020.',
+  B='Total attendance rose from 6,000 in 2019–2020 to 6,400 in 2021–2022 and then to 7,600 in 2022–2023.')
+C('RW-COE-105', D='More butterflies were recovered from the Texas release, 90, than from either of the other locations, 75 from Kansas and 60 from Minnesota.')
+C('RW-COE-107', D='The irrigated field reached its highest yield, 5.3 tons per hectare, when 150 kg of fertilizer was applied, up from 3.1 tons with none.')
+C('RW-COE-108', B='Retirees volunteered more hours than any other group in every month shown, with 340, 330, and 360 hours.')
+C('RW-COE-109', A='Respondents aged 18–29 had the highest rate of correct identification of any age group, whether or not a source label was shown.')
+C('RW-COE-111', A='Participants in Group 4 had the most screen time before bed, at 150 minutes per night, and the lowest sleep quality score, 72.')
+C('RW-COE-112', B='Whole wheat was the adults’ most preferred recipe, chosen by 27 of the 60 adult tasters, compared with 21 for sourdough.')

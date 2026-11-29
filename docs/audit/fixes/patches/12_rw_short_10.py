@@ -1,0 +1,69 @@
+# Batch 12-10: Inference and Rhetorical Synthesis items with thin explanations and easy-to-dismiss distractors.
+P = {}
+def X(code, body, hints, choices=None, pre='', post='', **kw): rwext(CUR, P, code, pre, post, body, hints, choices=choices, **kw)
+def KC(c): return CUR[c]['choice' + CUR[c]['correctChoice']]
+
+X('RW-INF-026', 'The text says woodpeckers peck thousands of times a day without apparent brain injury and that their skulls contain spongy bone that "absorbs impact." The logical conclusion is that this bone helps protect the brain from the force of pecking (choice D). Choice A reverses the function of the bone. Choice B concerns flight, and choice C contradicts the statement that woodpeckers peck thousands of times a day.',
+  {'A': 'Bone that absorbs impact would protect the skull and brain, not make the skull fragile.', 'B': 'The text links the spongy bone to absorbing impact, not to flight.', 'C': 'The text says woodpeckers strike trees thousands of times a day.'},
+  choices=['makes the bird’s skull more likely to crack when it pecks especially hard wood.',
+           'reduces the weight of the bird’s head, which allows woodpeckers to fly faster.',
+           'causes woodpeckers to peck less often than birds with denser skull bones.', KC('RW-INF-026')])
+X('RW-INF-029', 'The new lights use half as much electricity, and the bill fell by nearly half the next year, so the most likely cause is the more efficient lights (choice B). Choice A would have raised the bill, not lowered it. Choice C would also have raised it. Choice D concerns home electricity, which is not part of the street-lighting bill.',
+  {'A': 'Higher electricity prices would make the bill rise, not fall.', 'C': 'Adding streetlights would increase the electricity used for street lighting.', 'D': 'Home electricity use is not included in the city’s street-lighting bill.'},
+  choices=['a rise in the price the city pays for each unit of electricity.', KC('RW-INF-029'),
+           'an increase in the number of streetlights the city operates.', 'residents using more electricity in their homes during the evening.'])
+X('RW-INF-030', 'Arctic foxes are white in the snowy winter and brown in summer, when the snow has melted and the ground is bare. The most logical conclusion is that the change helps them blend in with their surroundings in each season (choice D). Choice B is contradicted by the thinner summer fur, and choices A and C introduce mating and swimming, which the text never connects to fur color.',
+  {'A': 'The text does not connect fur color to attracting mates.', 'B': 'Thinner summer fur would help the foxes stay cool, not warm.', 'C': 'The text does not mention swimming.'},
+  choices=['attract mates during the winter, when white fur is most visible to other foxes.',
+           'stay warm during the summer, when brown fur absorbs more heat from the sun.',
+           'swim in icy water during the winter, when thick fur keeps them dry.', KC('RW-INF-030')])
+X('RW-INF-032', 'Heart rate rises when the heart must work harder. Because her heart rate rose sharply uphill and fell on flat ground, uphill running most likely required more effort from her heart (choice D). Choice A reverses the evidence. Choice B contradicts the changing readings. Choice C offers an explanation that the consistent pattern gives no reason to suspect.',
+  {'A': 'Her heart rate was lower on flat ground, which suggests flat running was less demanding.', 'B': 'The watch showed her heart rate rising and falling.', 'C': 'The readings changed in a consistent way with the terrain, which gives no sign of malfunction.'},
+  choices=['running on flat ground was more tiring for her than running uphill.', 'her heart rate stayed about the same whatever terrain she ran on.',
+           'her watch was recording her heart rate incorrectly during the run.', KC('RW-INF-032')])
+X('RW-INF-033', 'The text says moss in the Northern Hemisphere tends to grow on the north side of trees, where there is more shade and moisture. A hiker who sees moss mostly on one side of many trees could reasonably infer that side faces north (choice A). Choice C reverses the direction. Choice B contradicts the link between moss and moisture, and choice D is unsupported.',
+  {'B': 'Moss grows where there is moisture, so it does not suggest a lack of rain.', 'C': 'The text says moss grows on the north side, not the south side.', 'D': 'The text gives no reason to think the trees are dead.'},
+  choices=[KC('RW-INF-033'), 'the area has received little rain over the past several weeks.', 'that side probably faces south, toward the sun.', 'the trees on that slope are dying and losing their bark.'])
+X('RW-INF-034', 'Removing sugary drinks and seeing fewer complaints of afternoon fatigue suggests that students had fewer of the energy crashes that can follow sugar spikes (choice C). Choice A is unsupported, choice B contradicts the removal of sugary drinks, and choice D contradicts the statement that the machines were restocked with water and milk.',
+  {'A': 'Nothing in the text suggests that students skipped afternoon classes.', 'B': 'The school replaced the sugary drinks, so students had fewer of them available.', 'D': 'The machines were restocked with water and milk, not removed.'},
+  choices=['students began skipping afternoon classes after the vending machines changed.', 'students brought more sugary drinks from home to make up for the change.',
+           KC('RW-INF-034'), 'the school removed its vending machines from the building entirely.'])
+X('RW-INF-064', 'Because Kyoto was removed from the list of bombing targets, its old temples and shrines were spared, so they likely survived the war and can still be seen today (choice D). Choice A introduces a relocation the text never mentions. Choice B contradicts the city being spared. Choice C contradicts the statement that some are more than a thousand years old.',
+  {'A': 'The text does not mention moving the temples; it says the city itself was spared.', 'B': 'The city was removed from the target list, so its temples were not destroyed by the bomb.', 'C': 'The text says some temples are more than a thousand years old.'},
+  choices=['were taken apart and moved to Tokyo for safekeeping during the war.', 'were destroyed in 1945 despite Stimson’s efforts to protect the city.',
+           'were rebuilt after the war using designs based on older photographs.', KC('RW-INF-064')])
+X('RW-INF-076', 'The two groups differed only in whether they expected a test, and they recalled about the same number of words. That suggests knowing about the test did not improve memorization (choice A). Choice D contradicts the result. Choice B is contradicted by the fact that recall was measured. Choice C contradicts the statement that students were asked to memorize the list.',
+  {'B': 'The study measured how many words each group recalled.', 'C': 'Both groups were asked to memorize the words.', 'D': 'Both groups recalled about the same number of words.'},
+  choices=[KC('RW-INF-076'), 'memory is too variable to be measured reliably in a short experiment.',
+           'the students in both groups did not try very hard to memorize the words.', 'students who expected a test remembered far more words than the others.'])
+X('RW-INF-078', 'Kangaroo rats get most of their water from their food. If they ate mostly moist plants, their food would supply more water than dry desert seeds do (choice B). Choice A is unsupported. Choice C overstates what the text says about how quickly their kidneys would change. Choice D reverses the effect: moist food would reduce their need to drink.',
+  {'A': 'Nothing suggests kangaroo rats could not digest moist plants.', 'C': 'The text gives no basis for an immediate change in kidney function.', 'D': 'Moist food would supply water, reducing rather than increasing the need to drink.'},
+  choices=['be unable to digest the moist plants and lose weight quickly.', KC('RW-INF-078'),
+           'stop producing concentrated urine within a single day.', 'need to drink much more water than other rodents of their size.'])
+X('RW-INF-080', 'Ancient Greek wine sealed with pine resin took on a distinctive taste, and modern retsina, flavored with pine resin, tastes similar. Historians therefore suggest retsina’s flavor may have originated in the ancient practice (choice A). Choice B ignores the similarity that suggests a connection. Choice C contradicts the fact that retsina is flavored with pine resin. Choice D introduces metal containers, which the text never mentions.',
+  {'B': 'The similar taste suggests a connection to the ancient practice.', 'C': 'The text says retsina is flavored with pine resin.', 'D': 'The text never mentions metal containers.'},
+  choices=[KC('RW-INF-080'), 'was invented in the twentieth century with no connection to ancient practices.',
+           'has nothing to do with pine trees and comes instead from local grape varieties.', 'comes from aging the wine in metal containers for several years.'])
+X('RW-INF-084', 'Scurvy is caused by a lack of vitamin C, and sailors given citrus recovered while others did not. The logical explanation is that citrus fruits contain vitamin C (choice B). Choice A contradicts the result that the other remedies failed. Choice C reverses the cause of scurvy. Choice D is unsupported.',
+  {'A': 'If the other remedies had more vitamin C, those sailors would have recovered too.', 'C': 'The text says scurvy is caused by a lack of vitamin C.', 'D': 'Nothing suggests the sailors given citrus stopped sailing.'},
+  choices=['the other remedies contained even more vitamin C than citrus fruits did.', KC('RW-INF-084'),
+           'vitamin C itself causes scurvy when sailors take too much of it.', 'sailors who ate citrus fruit left the ship and recovered on land.'])
+X('RW-INF-086', 'Most of the fruit was eaten by one bird species, which dispersed the seeds far from the parent tree. Without that bird, the tree would likely struggle to spread its seeds to new areas (choice A). Choices B and C propose changes the text gives no reason to expect. Choice D contradicts the finding that one species ate most of the fruit.',
+  {'B': 'The text gives no reason the tree would produce more fruit.', 'C': 'The text gives no basis for faster growth.', 'D': 'The text says most of the fruit was eaten by a single species.'},
+  choices=[KC('RW-INF-086'), 'produce more fruit each year to make up for the loss.', 'begin to grow faster because fewer animals would visit it.', 'be unaffected, since many other animals also eat its fruit.'])
+X('RW-INF-088', 'Strict height limits and design rules have preserved Kyoto’s historic skyline in these districts, so a visitor would likely find few modern skyscrapers there (choice A). Choice B contradicts the height limits. Choice C contradicts the preservation of temples. Choice D contradicts the evidence that the skyline has been preserved.',
+  {'B': 'The rules limit building heights, so tall glass towers would be rare.', 'C': 'The text says the temples and wooden houses have been preserved.', 'D': 'The preserved skyline suggests the rules are enforced.'},
+  choices=[KC('RW-INF-088'), 'mostly glass office towers built since the 1990s.', 'few temples or other historic buildings remaining.', 'that the building rules are rarely enforced.'])
+X('RW-RSY-021', 'The goal is to emphasize how deep the Challenger Deep is. Choice B does this by comparing its depth, about 10,900 meters, with the height of Mount Everest, about 8,850 meters. Choice A gives Everest’s height without the comparison. Choice C concerns visitors, and choice D gives only the trench’s location.',
+  {'A': 'This gives Everest’s height but does not compare it with the Challenger Deep.', 'C': 'This concerns how few people have visited, not how deep the trench is.', 'D': 'This gives the trench’s location, not its depth.'},
+  choices=['Mount Everest, the tallest mountain on land, rises about 8,850 meters above sea level.', KC('RW-RSY-021'),
+           'Only a few people have ever traveled to the Challenger Deep, the deepest point in the trench.', 'The Mariana Trench, which contains the Challenger Deep, is in the western Pacific Ocean.'])
+X('RW-RSY-023', 'The goal is to describe Kahlo’s artistic influences. Choice B states that many of her works draw on Mexican folk art. Choice A concerns her marriage, choice C concerns her subject matter (self-portraits), and choice D gives only her nationality.',
+  {'A': 'This concerns her marriage, not what influenced her art.', 'C': 'Self-portraits describe her subject matter, not her influences.', 'D': 'This gives her nationality, not her influences.'},
+  choices=['Mexican painter Frida Kahlo was married to the muralist Diego Rivera.', 'Many of Frida Kahlo’s paintings draw on the traditions of Mexican folk art.',
+           'Frida Kahlo painted about 55 self-portraits during her career.', 'Frida Kahlo was a painter from Mexico who worked in the twentieth century.'])
+X('RW-RSY-024', 'The goal is to explain what information the waggle dance communicates. Choice B names both pieces of information, the direction and the distance of food, and explains how the dance shows each. Choices A and C concern the researcher, and choice D names the dance without saying what it communicates.',
+  {'A': 'This concerns von Frisch’s Nobel Prize, not what the dance communicates.', 'C': 'This says who studied the dance, not what information it carries.', 'D': 'This names the dance but does not say what information it communicates.'},
+  choices=['Karl von Frisch, who studied how honeybees communicate with one another, won a Nobel Prize in 1973.', KC('RW-RSY-024'),
+           'Karl von Frisch spent decades studying the waggle dance that honeybees perform inside the hive.',
+           'Honeybees communicate with one another inside the hive through a behavior known as the waggle dance.'])

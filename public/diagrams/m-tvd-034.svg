@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 380" width="560" height="380" font-family="Arial, Helvetica, sans-serif" font-size="13">
+<rect width="560" height="380" fill="#ffffff"/>
+<line x1="78.0" y1="20" x2="78.0" y2="318" stroke="#e5e7eb"/>
+<text x="78.0" y="336" text-anchor="middle" fill="#111827">0</text>
+<line x1="135.2" y1="20" x2="135.2" y2="318" stroke="#e5e7eb"/>
+<text x="135.2" y="336" text-anchor="middle" fill="#111827">1</text>
+<line x1="192.5" y1="20" x2="192.5" y2="318" stroke="#e5e7eb"/>
+<text x="192.5" y="336" text-anchor="middle" fill="#111827">2</text>
+<line x1="249.8" y1="20" x2="249.8" y2="318" stroke="#e5e7eb"/>
+<text x="249.8" y="336" text-anchor="middle" fill="#111827">3</text>
+<line x1="307.0" y1="20" x2="307.0" y2="318" stroke="#e5e7eb"/>
+<text x="307.0" y="336" text-anchor="middle" fill="#111827">4</text>
+<line x1="364.2" y1="20" x2="364.2" y2="318" stroke="#e5e7eb"/>
+<text x="364.2" y="336" text-anchor="middle" fill="#111827">5</text>
+<line x1="421.5" y1="20" x2="421.5" y2="318" stroke="#e5e7eb"/>
+<text x="421.5" y="336" text-anchor="middle" fill="#111827">6</text>
+<line x1="478.8" y1="20" x2="478.8" y2="318" stroke="#e5e7eb"/>
+<text x="478.8" y="336" text-anchor="middle" fill="#111827">7</text>
+<line x1="536.0" y1="20" x2="536.0" y2="318" stroke="#e5e7eb"/>
+<text x="536.0" y="336" text-anchor="middle" fill="#111827">8</text>
+<line x1="78" y1="318.0" x2="536" y2="318.0" stroke="#e5e7eb"/>
+<text x="70" y="322.0" text-anchor="end" fill="#111827">85</text>
+<line x1="78" y1="268.3" x2="536" y2="268.3" stroke="#e5e7eb"/>
+<text x="70" y="272.3" text-anchor="end" fill="#111827">90</text>
+<line x1="78" y1="218.7" x2="536" y2="218.7" stroke="#e5e7eb"/>
+<text x="70" y="222.7" text-anchor="end" fill="#111827">95</text>
+<line x1="78" y1="169.0" x2="536" y2="169.0" stroke="#e5e7eb"/>
+<text x="70" y="173.0" text-anchor="end" fill="#111827">100</text>
+<line x1="78" y1="119.3" x2="536" y2="119.3" stroke="#e5e7eb"/>
+<text x="70" y="123.3" text-anchor="end" fill="#111827">105</text>
+<line x1="78" y1="69.7" x2="536" y2="69.7" stroke="#e5e7eb"/>
+<text x="70" y="73.7" text-anchor="end" fill="#111827">110</text>
+<line x1="78" y1="20.0" x2="536" y2="20.0" stroke="#e5e7eb"/>
+<text x="70" y="24.0" text-anchor="end" fill="#111827">115</text>
+<line x1="78" y1="318" x2="536" y2="318" stroke="#111827" stroke-width="1.5"/>
+<line x1="78" y1="20" x2="78" y2="318" stroke="#111827" stroke-width="1.5"/>
+<line x1="78.0" y1="20.0" x2="536.0" y2="258.4" stroke="#2563eb" stroke-width="2"/>
+<circle cx="118.1" cy="68.3" r="4.5" fill="#111827"/>
+<circle cx="123.8" cy="30.3" r="4.5" fill="#111827"/>
+<circle cx="129.5" cy="75.8" r="4.5" fill="#111827"/>
+<circle cx="152.4" cy="75.6" r="4.5" fill="#111827"/>
+<circle cx="204.0" cy="90.0" r="4.5" fill="#111827"/>
+<circle cx="221.1" cy="105.3" r="4.5" fill="#111827"/>
+<circle cx="335.6" cy="151.8" r="4.5" fill="#111827"/>
+<circle cx="341.3" cy="146.0" r="4.5" fill="#111827"/>
+<circle cx="455.8" cy="248.4" r="4.5" fill="#111827"/>
+<circle cx="490.2" cy="279.3" r="4.5" fill="#111827"/>
+<circle cx="501.7" cy="222.1" r="4.5" fill="#111827"/>
+<circle cx="307.0" cy="169.0" r="5.5" fill="#dc2626"/>
+<text x="317.0" y="187.0" fill="#dc2626" font-weight="bold" stroke="#ffffff" stroke-width="4" paint-order="stroke">(4, 100)</text>
+<text x="307.0" y="364" text-anchor="middle" fill="#111827">Age of car (years)</text>
+<text x="18" y="169.0" text-anchor="middle" fill="#111827" transform="rotate(-90 18 169.0)">Value (thousands of dollars)</text>
+</svg>
