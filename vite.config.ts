@@ -8,7 +8,7 @@ export default defineConfig(() => {
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     build: {
@@ -25,7 +25,12 @@ export default defineConfig(() => {
         },
       },
     },
+    preview: {
+      allowedHosts: ['satlyprep.ai.studio', '.ai.studio', 'localhost'],
+    },
     server: {
+      // Allow the custom domain (and other *.ai.studio hosts) to reach the dev server.
+      allowedHosts: ['satlyprep.ai.studio', '.ai.studio', 'localhost'],
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
