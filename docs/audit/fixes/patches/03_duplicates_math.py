@@ -218,12 +218,12 @@ P['M-EM-030'] = dict(promptText=r'Which expression is equivalent to $x^2 + 14x +
     hintB=r'Expand: $(x + 5)(x - 9) = x^2 - 4x - 45$. The constant term must be $+45$.',
     hintD=r'Expand: $(x - 5)(x - 9) = x^2 - 14x + 45$. The $x$-term has the wrong sign.',
     _why=WHY.format(other='M-EM-027'))
-P['M-EM-036'] = dict(promptText=r'Which expression is equivalent to $x^2 - 2x - 35$?',
-    choiceA=r'$(x - 7)(x - 5)$', choiceB=r'$(x - 7)(x + 5)$', choiceC=r'$(x - 35)(x + 1)$', choiceD=r'$(x + 7)(x - 5)$',
-    explanation=r'Look for two numbers whose product is $-35$ and whose sum is $-2$. The numbers $-7$ and $5$ work: $(-7)(5) = -35$ and $-7 + 5 = -2$. So $x^2 - 2x - 35 = (x - 7)(x + 5)$. Check: $x^2 + 5x - 7x - 35 = x^2 - 2x - 35$.',
-    hintA=r'Expand: $(x - 7)(x - 5) = x^2 - 12x + 35$. The constant term must be $-35$.',
-    hintC=r'Expand: $(x - 35)(x + 1) = x^2 - 34x - 35$. The numbers multiply to $-35$ but do not add to $-2$.',
-    hintD=r'Expand: $(x + 7)(x - 5) = x^2 + 2x - 35$. The $x$-term has the wrong sign.',
+P['M-EM-036'] = dict(promptText=r'Which expression is equivalent to $x^2 - 5x - 66$?',
+    choiceA=r'$(x - 11)(x - 6)$', choiceB=r'$(x - 11)(x + 6)$', choiceC=r'$(x - 66)(x + 1)$', choiceD=r'$(x + 11)(x - 6)$',
+    explanation=r'Look for two numbers whose product is $-66$ and whose sum is $-5$. The numbers $-11$ and $6$ work: $(-11)(6) = -66$ and $-11 + 6 = -5$. So $x^2 - 5x - 66 = (x - 11)(x + 6)$. Check: $x^2 + 6x - 11x - 66 = x^2 - 5x - 66$.',
+    hintA=r'Expand: $(x - 11)(x - 6) = x^2 - 17x + 66$. The constant term must be $-66$.',
+    hintC=r'Expand: $(x - 66)(x + 1) = x^2 - 65x - 66$. The numbers multiply to $-66$ but do not add to $-5$.',
+    hintD=r'Expand: $(x + 11)(x - 6) = x^2 + 5x - 66$. The $x$-term has the wrong sign.',
     _why=WHY.format(other='M-EM-007'))
 P['M-NF-397'] = dict(promptText=r'The function $f$ is defined by $f(x) = ab^x$, where $a$ and $b$ are positive constants. If $f(0) = 5$ and $f(2) = 45$, what is the value of $f(3)$?',
     choiceA=r'$45$', choiceB=r'$65$', choiceC=r'$67.5$', choiceD=r'$135$', correctChoice='D',
