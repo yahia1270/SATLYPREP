@@ -11,7 +11,7 @@ import {
   StickyNote,
   Trash2,
 } from 'lucide-react';
-import { isUpgradeRequiredError, useAuth } from '../context/AuthContext.tsx';
+import { isUpgradeRequiredError, peekStaleGet, useAuth } from '../context/AuthContext.tsx';
 import { MathText } from '../components/MathText.tsx';
 import { StepByStepExplanation } from '../components/StepByStepExplanation.tsx';
 import { EngineQuestion, QuestionEngineModal } from '../components/QuestionEngineModal.tsx';
@@ -208,16 +208,27 @@ export function SavedQuestionsPage() {
       setLoading(false);
       return;
     }
-    setLoading(true);
     setError(null);
+    const bmUrl = `/api/question-bank/bookmarks?page=${bookmarksPage}&limit=25`;
+    const mkUrl = `/api/question-bank/mistakes?page=${mistakesPage}&limit=25`;
+    type BmRes = { bookmarks: SavedItem[]; pagination?: PaginationMeta };
+    type MkRes = { mistakes: MistakeItem[]; pagination?: PaginationMeta };
+    // Both lists seen before: paint them instantly and refresh in the background.
+    const cachedBm = peekStaleGet<BmRes>(bmUrl);
+    const cachedMk = peekStaleGet<MkRes>(mkUrl);
+    if (cachedBm && cachedMk) {
+      setBookmarks(cachedBm.bookmarks);
+      if (cachedBm.pagination) setBmPagination(cachedBm.pagination);
+      setMistakes(cachedMk.mistakes);
+      if (cachedMk.pagination) setMkPagination(cachedMk.pagination);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const [bmRes, mkRes] = await Promise.all([
-        apiFetch<{ bookmarks: SavedItem[]; pagination?: PaginationMeta }>(
-          `/api/question-bank/bookmarks?page=${bookmarksPage}&limit=25`
-        ),
-        apiFetch<{ mistakes: MistakeItem[]; pagination?: PaginationMeta }>(
-          `/api/question-bank/mistakes?page=${mistakesPage}&limit=25`
-        ),
+        apiFetch<BmRes>(bmUrl),
+        apiFetch<MkRes>(mkUrl),
       ]);
       setBookmarks(bmRes.bookmarks);
       if (bmRes.pagination) setBmPagination(bmRes.pagination);

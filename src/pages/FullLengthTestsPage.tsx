@@ -18,7 +18,7 @@ import {
   TimerOff,
   XCircle,
 } from 'lucide-react';
-import { isUpgradeRequiredError, useAuth } from '../context/AuthContext.tsx';
+import { isUpgradeRequiredError, peekStaleGet, useAuth } from '../context/AuthContext.tsx';
 import { MathText } from '../components/MathText.tsx';
 import { StepByStepExplanation } from '../components/StepByStepExplanation.tsx';
 import { GraphingCalculatorPanel } from '../components/GraphingCalculatorPanel.tsx';
@@ -269,7 +269,13 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
     ) : null;
 
   const loadExams = useCallback(async () => {
-    setLoading(true);
+    const cached = peekStaleGet<{ exams: ExamSummary[] }>('/api/exams');
+    if (cached) {
+      setExamsList(cached.exams);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const res = await apiFetch<{ exams: ExamSummary[] }>('/api/exams');
       setExamsList(res.exams);

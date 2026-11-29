@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Calendar, CheckCircle2, Circle, LogIn, Plus, Save, Trash2 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext.tsx';
+import { peekStaleGet, useAuth } from '../context/AuthContext.tsx';
 
 /** Older plans were generated with "Math Rush" tasks; the feature is now called FLASH. */
 function renameLegacyRush<T extends { title: string }>(tasks: T[]): T[] {
@@ -48,7 +48,17 @@ export function StudyPlannerPage() {
       return;
     }
     let active = true;
-    setLoading(true);
+    const cachedPlan = peekStaleGet<{ plan: StudyPlan | null }>('/api/account/study-plan');
+    if (cachedPlan?.plan) {
+      setPlan({
+        title: cachedPlan.plan.title,
+        targetDate: cachedPlan.plan.targetDate,
+        weeklyHours: cachedPlan.plan.weeklyHours,
+        focusSubject: cachedPlan.plan.focusSubject,
+        tasksJson: renameLegacyRush(cachedPlan.plan.tasksJson || []),
+      });
+    }
+    setLoading(!cachedPlan);
     apiFetch<{ plan: StudyPlan | null }>('/api/account/study-plan')
       .then((res) => {
         if (active && res.plan) {
