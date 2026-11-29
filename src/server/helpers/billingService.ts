@@ -311,6 +311,27 @@ export async function createPaymentCheckoutForUser(
     };
   }
 
+  const configuredSecretKey = process.env.PAYMOB_SECRET_KEY?.trim() || '';
+  const configuredPublicKey = process.env.PAYMOB_PUBLIC_KEY?.trim() || '';
+  const secretMode = configuredSecretKey.includes('_live_')
+    ? 'Live'
+    : configuredSecretKey.includes('_test_')
+    ? 'Test'
+    : null;
+  const publicMode = configuredPublicKey.includes('_live_')
+    ? 'Live'
+    : configuredPublicKey.includes('_test_')
+    ? 'Test'
+    : null;
+  if (secretMode && publicMode && secretMode !== publicMode) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Paymob credentials mode mismatch: PAYMOB_SECRET_KEY is in ${secretMode} mode (${configuredSecretKey.slice(0, 11)}...), but PAYMOB_PUBLIC_KEY is in ${publicMode} mode (${configuredPublicKey.slice(0, 11)}...). In AI Studio Environment Variables, ensure both keys and PAYMOB_INTEGRATION_ID belong to the same mode (either all Test or all Live).`,
+      code: 'PAYMOB_MODE_MISMATCH',
+    };
+  }
+
   if (resolvedPlan.billingType === 'recurring' && !env.recurringConfigured) {
     return {
       ok: false,

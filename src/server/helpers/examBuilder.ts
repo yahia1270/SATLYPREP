@@ -185,7 +185,13 @@ export async function autoFillExamModules(examId: number): Promise<ModuleFillRep
             isPremium: questions.isPremium,
           })
           .from(questions)
-          .where(and(eq(questions.subjectId, subjectId), eq(questions.isPublished, true)))
+          .where(
+            and(
+              eq(questions.subjectId, subjectId),
+              eq(questions.isPublished, true),
+              eq(questions.approvalStatus, 'approved')
+            )
+          )
       : [];
     candidatesBySection.set(section, rows);
     return rows;
@@ -351,11 +357,23 @@ export async function backfillEmptyExamsIfReady(): Promise<void> {
     db
       .select({ n: sql<number>`count(*)::int` })
       .from(questions)
-      .where(and(eq(questions.subjectId, rwSubjectId), eq(questions.isPublished, true))),
+      .where(
+        and(
+          eq(questions.subjectId, rwSubjectId),
+          eq(questions.isPublished, true),
+          eq(questions.approvalStatus, 'approved')
+        )
+      ),
     db
       .select({ n: sql<number>`count(*)::int` })
       .from(questions)
-      .where(and(eq(questions.subjectId, mathSubjectId), eq(questions.isPublished, true))),
+      .where(
+        and(
+          eq(questions.subjectId, mathSubjectId),
+          eq(questions.isPublished, true),
+          eq(questions.approvalStatus, 'approved')
+        )
+      ),
   ]);
 
   if (Number(rwCountRow?.n ?? 0) < 81 || Number(mathCountRow?.n ?? 0) < 66) {

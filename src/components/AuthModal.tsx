@@ -327,6 +327,7 @@ export function AuthModal() {
               <span>Continue with Google</span>
             </button>
 
+
             <div className="relative flex items-center justify-center">
               <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
               <span className="px-3 bg-white dark:bg-slate-900 text-[11px] font-medium uppercase tracking-wider text-slate-400 shrink-0">

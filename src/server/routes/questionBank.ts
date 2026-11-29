@@ -124,7 +124,7 @@ router.get('/difficulty-counts', catalogReadLimiter, async (_req, res) => {
       .select({ slug: subjects.slug, difficulty: questions.difficulty, n: count() })
       .from(questions)
       .innerJoin(subjects, eq(questions.subjectId, subjects.id))
-      .where(eq(questions.isPublished, true))
+      .where(and(eq(questions.isPublished, true), eq(questions.approvalStatus, 'approved')))
       .groupBy(subjects.slug, questions.difficulty);
     const out: Record<string, Record<string, number>> = { mixed: {} };
     for (const r of rows) {
@@ -387,7 +387,13 @@ router.get('/subject/:slug', optionalAuth, catalogReadLimiter, async (req: AuthR
     const rawSubjectQuestions = await db
       .select()
       .from(questions)
-      .where(and(eq(questions.subjectId, subject.id), eq(questions.isPublished, true)));
+      .where(
+        and(
+          eq(questions.subjectId, subject.id),
+          eq(questions.isPublished, true),
+          eq(questions.approvalStatus, 'approved')
+        )
+      );
 
     const userId = req.dbUser?.id ?? null;
     const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
@@ -636,10 +642,14 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
         subjectId
           ? isAdmin
             ? eq(questions.subjectId, subjectId)
-            : and(eq(questions.subjectId, subjectId), eq(questions.isPublished, true))
+            : and(
+                eq(questions.subjectId, subjectId),
+                eq(questions.isPublished, true),
+                eq(questions.approvalStatus, 'approved')
+              )
           : isAdmin
           ? undefined
-          : eq(questions.isPublished, true)
+          : and(eq(questions.isPublished, true), eq(questions.approvalStatus, 'approved'))
       );
 
     const allPublished = rawQuestions.filter((q) =>
@@ -1935,6 +1945,7 @@ async function getOrCreateDailyPair() {
         and(
           inArray(questions.id, [existing.rwQuestionId, existing.mathQuestionId]),
           eq(questions.isPublished, true),
+          eq(questions.approvalStatus, 'approved'),
           eq(questions.isPremium, false)
         )
       );
@@ -1966,6 +1977,7 @@ async function getOrCreateDailyPair() {
       and(
         eq(questions.subjectId, rwSubject.id),
         eq(questions.isPublished, true),
+        eq(questions.approvalStatus, 'approved'),
         eq(questions.isPremium, false)
       )
     );
@@ -1976,6 +1988,7 @@ async function getOrCreateDailyPair() {
       and(
         eq(questions.subjectId, mathSubject.id),
         eq(questions.isPublished, true),
+        eq(questions.approvalStatus, 'approved'),
         eq(questions.isPremium, false)
       )
     );

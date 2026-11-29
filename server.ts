@@ -18,6 +18,7 @@ import { studentGradesRouter } from './src/server/routes/studentGrades.ts';
 import { resolveTrustProxyConfig } from './src/server/middleware/rateLimit.ts';
 import { validatePaymobEnv } from './src/server/services/paymob.ts';
 import { initTwoFactorKey } from './src/server/helpers/totp.ts';
+import { migrateToNeonOnce } from './src/server/migrateToNeon.ts';
 import {
   apiErrorHandler,
   corsPolicyMiddleware,
@@ -33,6 +34,7 @@ registerProcessErrorMonitoring();
 
 async function startServer() {
   await initTwoFactorKey();
+  await migrateToNeonOnce();
   validatePaymobEnv({
     log: true,
     strict: process.env.PAYMOB_STRICT_ENV === 'true',

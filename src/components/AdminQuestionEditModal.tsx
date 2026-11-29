@@ -1,5 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  QUESTION_APPROVAL_APPROVED,
+  QUESTION_APPROVAL_WAITING,
+  type QuestionApprovalStatus,
+} from '../lib/questionApproval.ts';
+import {
   SPR_QUESTION_TYPE,
   isSprQuestionType,
   joinAcceptedAnswers,
@@ -43,6 +48,7 @@ export interface EditableAdminQuestion {
   correctChoice: string;
   explanation: string;
   isPublished: boolean;
+  approvalStatus?: QuestionApprovalStatus;
   isPremium: boolean;
   choices: Array<{
     label: 'A' | 'B' | 'C' | 'D';
@@ -116,7 +122,16 @@ export function AdminQuestionEditModal({
   const [diagramAlt, setDiagramAlt] = useState('');
   const [diagramUploading, setDiagramUploading] = useState(false);
   const diagramFileRef = useRef<HTMLInputElement | null>(null);
-  const [isPublished, setIsPublished] = useState<boolean>(initialQuestion?.isPublished ?? true);
+  const [approvalStatus, setApprovalStatus] = useState<QuestionApprovalStatus>(
+    initialQuestion?.approvalStatus === QUESTION_APPROVAL_WAITING
+      ? QUESTION_APPROVAL_WAITING
+      : QUESTION_APPROVAL_APPROVED
+  );
+  const [isPublished, setIsPublished] = useState<boolean>(
+    initialQuestion?.approvalStatus === QUESTION_APPROVAL_WAITING
+      ? false
+      : initialQuestion?.isPublished ?? true
+  );
   const [isPremium, setIsPremium] = useState<boolean>(initialQuestion?.isPremium ?? false);
   const [diagramUrl, setDiagramUrl] = useState<string>(initialQuestion?.diagramUrl || '');
   const [diagramPreviewFailed, setDiagramPreviewFailed] = useState(false);
@@ -175,7 +190,12 @@ export function AdminQuestionEditModal({
               setCorrectChoice(q.correctChoice as 'A' | 'B' | 'C' | 'D');
             }
           }
-          setIsPublished(q.isPublished);
+          const loadedApproval: QuestionApprovalStatus =
+            q.approvalStatus === QUESTION_APPROVAL_WAITING
+              ? QUESTION_APPROVAL_WAITING
+              : QUESTION_APPROVAL_APPROVED;
+          setApprovalStatus(loadedApproval);
+          setIsPublished(loadedApproval === QUESTION_APPROVAL_WAITING ? false : q.isPublished);
           setIsPremium(q.isPremium);
           setDiagramUrl(q.diagramUrl || '');
           setDiagramPreviewFailed(false);
@@ -315,7 +335,8 @@ export function AdminQuestionEditModal({
         correctChoice: isSpr ? joinAcceptedAnswers(acceptedAnswers) : correctChoice,
         ...(isSpr ? { acceptedAnswers } : {}),
         explanation: trimmedExplanation,
-        isPublished,
+        approvalStatus,
+        isPublished: approvalStatus === QUESTION_APPROVAL_WAITING ? false : isPublished,
         isPremium,
         choices: isSpr
           ? []
@@ -541,11 +562,35 @@ export function AdminQuestionEditModal({
                   </select>
                 </div>
                 )}
-                <div className="flex items-end gap-4 pb-2">
+                <div className="flex flex-wrap items-end gap-4 pb-2 sm:col-span-3">
                   <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={isPublished}
+                      checked={approvalStatus === QUESTION_APPROVAL_WAITING}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setApprovalStatus(QUESTION_APPROVAL_WAITING);
+                          setIsPublished(false);
+                        } else {
+                          setApprovalStatus(QUESTION_APPROVAL_APPROVED);
+                        }
+                      }}
+                    />
+                    <span className="font-medium text-amber-700 dark:text-amber-300">
+                      Waiting for Approval
+                    </span>
+                  </label>
+                  <label
+                    className={`flex items-center gap-1.5 ${
+                      approvalStatus === QUESTION_APPROVAL_WAITING
+                        ? 'opacity-50 cursor-not-allowed'
+                        : 'cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={approvalStatus === QUESTION_APPROVAL_WAITING}
+                      checked={approvalStatus === QUESTION_APPROVAL_WAITING ? false : isPublished}
                       onChange={(e) => setIsPublished(e.target.checked)}
                     />
                     <span>Published</span>
