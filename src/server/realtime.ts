@@ -6,7 +6,10 @@ let instance: ReturnType<typeof createRealtime> | undefined;
 /** Lazily created so the server still boots when Neon Realtime is not configured. */
 export function getRealtime() {
   const secret = process.env.NEON_REALTIME_SECRET;
-  if (!secret) return null;
-  instance ??= createRealtime({ secret, db: 'neondb', adapter: drizzleAdapter() });
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!secret || !databaseUrl) return null;
+  // Sealed queries are bound to a database name, so take it from the connection URL.
+  const db = decodeURIComponent(new URL(databaseUrl).pathname.slice(1));
+  instance ??= createRealtime({ secret, db, adapter: drizzleAdapter() });
   return instance;
 }
