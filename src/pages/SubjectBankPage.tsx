@@ -12,6 +12,7 @@ import {
 import { isUpgradeRequiredError, peekStaleGet, useAuth } from '../context/AuthContext.tsx';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 import { EngineQuestion, QuestionEngineModal } from '../components/QuestionEngineModal.tsx';
+import { restoreActiveSession } from '../lib/engineSession.ts';
 import { GraphingCalculatorPanel } from '../components/GraphingCalculatorPanel.tsx';
 import { DailyGoalBar } from '../components/DailyGoalBar.tsx';
 
@@ -97,7 +98,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
     sessionId: number;
     title: string;
     questions: EngineQuestion[];
-  } | null>(null);
+  } | null>(() => restoreActiveSession(`bank-${subjectSlug}`));
   const [starting, setStarting] = useState(false);
 
   const loadBank = useCallback(async () => {
@@ -942,6 +943,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
       {/* Active Question Engine Modal */}
       {activeSession && (
         <QuestionEngineModal
+          persistScope={`bank-${subjectSlug}`}
           sessionId={activeSession.sessionId}
           title={activeSession.title}
           questions={activeSession.questions}

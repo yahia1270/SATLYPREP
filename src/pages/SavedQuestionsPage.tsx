@@ -15,6 +15,7 @@ import { isUpgradeRequiredError, peekStaleGet, useAuth } from '../context/AuthCo
 import { MathText } from '../components/MathText.tsx';
 import { StepByStepExplanation } from '../components/StepByStepExplanation.tsx';
 import { EngineQuestion, QuestionEngineModal } from '../components/QuestionEngineModal.tsx';
+import { restoreActiveSession } from '../lib/engineSession.ts';
 import { QuestionNotesPanel } from '../components/QuestionNotesPanel.tsx';
 import {
   AdminQuestionEditModal,
@@ -117,7 +118,7 @@ export function SavedQuestionsPage() {
     sessionId: number;
     title: string;
     questions: EngineQuestion[];
-  } | null>(null);
+  } | null>(() => restoreActiveSession('saved'));
   const [editingQuestionId, setEditingQuestionId] = useState<number | null>(null);
 
   const handleAdminQuestionSaved = useCallback((updated: EditableAdminQuestion) => {
@@ -830,6 +831,7 @@ export function SavedQuestionsPage() {
 
       {activeSession && (
         <QuestionEngineModal
+          persistScope={'saved'}
           sessionId={activeSession.sessionId}
           title={activeSession.title}
           questions={activeSession.questions}

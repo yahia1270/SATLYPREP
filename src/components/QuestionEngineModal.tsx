@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { clearEngineSession, loadEngineSession, saveEngineSession } from '../lib/engineSession.ts';
 import { QuestionDiagram } from './QuestionDiagram.tsx';
 import { SprAnswerInput } from './SprAnswerInput.tsx';
 import {
@@ -125,22 +126,41 @@ interface QuestionEngineModalProps {
   onClose: () => void;
   onRetryIncorrect: (questionIds: number[]) => void;
   onSessionUpdated: () => void;
+  /** When set, the session + current position survive a page refresh. */
+  persistScope?: string;
 }
 
 export function QuestionEngineModal({
   sessionId,
   title,
   questions: initialQuestions,
-  onClose,
+  onClose: onCloseProp,
   onRetryIncorrect,
   onSessionUpdated,
+  persistScope,
 }: QuestionEngineModalProps) {
   const { apiFetch, refreshAccount, profile } = useAuth();
-  const [questions, setQuestions] = useState<EngineQuestion[]>(initialQuestions);
-  const [currentIdx, setCurrentIdx] = useState(0);
+  const restored = useMemo(() => {
+    if (!persistScope) return null;
+    const p = loadEngineSession(persistScope);
+    return p && p.sessionId === sessionId ? p : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const onClose = useCallback(() => {
+    clearEngineSession();
+    onCloseProp();
+  }, [onCloseProp]);
+  const [questions, setQuestions] = useState<EngineQuestion[]>(
+    (restored?.questions as EngineQuestion[]) ?? initialQuestions
+  );
+  const [currentIdx, setCurrentIdx] = useState(
+    restored ? Math.min(restored.currentIdx, Math.max(restored.questions.length - 1, 0)) : 0
+  );
   const [selectedChoice, setSelectedChoice] = useState<ChoiceLabel | null>(null);
   const [sprValue, setSprValue] = useState('');
-  const [progressByQ, setProgressByQ] = useState<Record<number, QuestionProgress>>({});
+  const [progressByQ, setProgressByQ] = useState<Record<number, QuestionProgress>>(
+    () => (restored?.progressByQ as Record<number, QuestionProgress>) ?? {}
+  );
   const [checking, setChecking] = useState(false);
   const [revealing, setRevealing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -156,7 +176,9 @@ export function QuestionEngineModal({
   const [notesOpen, setNotesOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [navAnchor, setNavAnchor] = useState<'top' | 'bottom'>('top');
-  const [orderMode, setOrderMode] = useState<QuestionOrderMode>('original');
+  const [orderMode, setOrderMode] = useState<QuestionOrderMode>(
+    (restored?.orderMode as QuestionOrderMode) ?? 'original'
+  );
   const [groupAnswered, setGroupAnswered] = useState(false);
   const [editingQuestionId, setEditingQuestionId] = useState<number | null>(null);
 
@@ -335,6 +357,23 @@ export function QuestionEngineModal({
   const currentAnnotation = currentQ
     ? annotationsByQ[currentQ.id] || { highlights: [], noteText: '' }
     : { highlights: [], noteText: '' };
+
+  useEffect(() => {
+    if (!persistScope) return;
+    if (summaryMode) {
+      clearEngineSession();
+      return;
+    }
+    saveEngineSession({
+      scope: persistScope,
+      sessionId,
+      title,
+      questions,
+      currentIdx,
+      progressByQ,
+      orderMode,
+    });
+  }, [persistScope, summaryMode, sessionId, title, questions, currentIdx, progressByQ, orderMode]);
 
   useEffect(() => {
     qStartTimeRef.current = Date.now();
