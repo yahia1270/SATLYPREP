@@ -488,11 +488,11 @@ export async function createPaymobUnifiedIntention(params: {
       street: 'NA',
       building: 'NA',
       phone_number: '+201000000000',
-      city: 'Cairo',
+      city: 'NA',
       country: 'EG',
       email: params.userEmail,
       floor: 'NA',
-      state: 'Cairo',
+      state: 'NA',
     },
     customer: {
       first_name: firstName,
@@ -1377,7 +1377,7 @@ export async function processPaymobWebhook(params: {
   if (checkoutOrder?.planKind === 'exam' && checkoutOrder.examDate) {
     const [yr, mo, dy] = checkoutOrder.examDate.split('-').map(Number);
     periodEnd = new Date(Date.UTC(yr, (mo || 1) - 1, dy || 1, 23, 59, 59, 999));
-    planDescription = `${checkoutOrder.planLabel} (via Paymob)`;
+    planDescription = `${checkoutOrder.planLabel}`;
   } else if (effectivePlanId.startsWith('exam:')) {
     const datePart = effectivePlanId.slice('exam:'.length);
     const [yr, mo, dy] = datePart.split('-').map(Number);
@@ -1392,7 +1392,7 @@ export async function processPaymobWebhook(params: {
       matchedPayment?.description ||
       (billingType === 'recurring'
         ? `SatlyPrep Pro — ${effectivePlanId === 'recurring_yearly' ? 'Yearly Auto-Renew' : 'Monthly Auto-Renew'}`
-        : `SatlyPrep Pro (${days} days via Paymob)`);
+        : `SatlyPrep Pro (${days} days)`);
   }
 
   const isRenewal = Boolean(recurringSubMatch && !matchedPayment);
@@ -2173,7 +2173,7 @@ export async function reconcilePaymentWithPaymob(
             ok: true,
             status: 'failed',
             source: 'paymob_element',
-            message: 'Payment attempt was cancelled or failed at Paymob.',
+            message: 'Payment was cancelled or failed. For payment issues, contact satlysupport@gmail.com.',
             payment: updated || payment,
             isPremium: Boolean(isCurrentlyPremium),
             activated: false,
@@ -2184,7 +2184,7 @@ export async function reconcilePaymentWithPaymob(
           ok: true,
           status: payment.status === 'failed' ? 'failed' : 'pending',
           source: 'paymob_element',
-          message: 'Payment intention is active. Waiting for customer to complete card payment on Paymob.',
+          message: 'Waiting for your card payment to complete. For payment issues, contact satlysupport@gmail.com.',
           payment,
           isPremium: Boolean(isCurrentlyPremium),
           activated: false,
@@ -2261,7 +2261,7 @@ export async function reconcilePaymentWithPaymob(
             ok: true,
             status: 'failed',
             source: 'paymob_inquiry',
-            message: 'Payment was not approved at Paymob.',
+            message: 'Payment was not approved. For payment issues, contact satlysupport@gmail.com.',
             payment: updated || payment,
             isPremium: Boolean(isCurrentlyPremium),
             activated: false,
@@ -2278,7 +2278,7 @@ export async function reconcilePaymentWithPaymob(
     ok: true,
     status: payment.status === 'failed' ? 'failed' : 'pending',
     source: 'local_unverifiable',
-    message: 'Payment is pending. Awaiting Paymob webhook confirmation or card checkout completion.',
+    message: 'Payment is pending confirmation. For payment issues, contact satlysupport@gmail.com.',
     payment,
     isPremium: Boolean(isCurrentlyPremium),
     activated: false,
@@ -2336,7 +2336,7 @@ async function executeAtomicPaymentActivation(params: {
   if (checkoutOrder?.planKind === 'exam' && checkoutOrder.examDate) {
     const [yr, mo, dy] = checkoutOrder.examDate.split('-').map(Number);
     periodEnd = new Date(Date.UTC(yr, (mo || 1) - 1, dy || 1, 23, 59, 59, 999));
-    planDescription = `${checkoutOrder.planLabel} (via Paymob)`;
+    planDescription = `${checkoutOrder.planLabel}`;
   } else if (effectivePlanId.startsWith('exam:')) {
     const datePart = effectivePlanId.slice('exam:'.length);
     const [yr, mo, dy] = datePart.split('-').map(Number);
@@ -2347,7 +2347,7 @@ async function executeAtomicPaymentActivation(params: {
       ? Math.max(1, checkoutOrder.durationDays)
       : getDurationDaysForPlan(effectivePlanId, resolvedPlan);
     periodEnd = new Date(activeBaseMs + days * 24 * 60 * 60 * 1000);
-    planDescription = payment.description || `SatlyPrep Pro (${days} days via Paymob)`;
+    planDescription = payment.description || `SatlyPrep Pro (${days} days)`;
   }
 
   const eventId = `reconcile:${payment.id}:${paymobTransactionId || now.getTime()}`;

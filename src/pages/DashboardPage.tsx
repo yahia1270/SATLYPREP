@@ -23,6 +23,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { peekStaleGet, useAuth } from '../context/AuthContext.tsx';
+import { useCurrency } from '../hooks/useCurrency.ts';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 import { DailyQuestionsSection } from '../components/DailyQuestions.tsx';
 import { PENDING_PROMO_STORAGE_KEY } from '../components/NewsPopupModal.tsx';
@@ -95,6 +96,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
     hiddenTabs,
     activePromo,
   } = useAuth();
+  const { priceText } = useCurrency();
   const isTabHidden = (tabId: string) => hiddenTabs.includes(tabId as (typeof hiddenTabs)[number]);
   const [dashboardData, setDashboardData] = useState<DashboardAnalytics | null>(() =>
     peekStaleGet<DashboardAnalytics>('/api/account/analytics')
@@ -766,7 +768,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                   }}
                   className="inline-flex items-center gap-2 bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-slate-950 font-bold px-6 py-3 rounded-xl text-sm transition shadow-lg cursor-pointer"
                 >
-                  <span>View plans {activePromo.formattedDiscount}</span>
+                  <span>View plans {priceText(activePromo.formattedDiscount)}</span>
                   <ArrowRight className="h-4 w-4 stroke-[2.5]" />
                 </button>
               </div>

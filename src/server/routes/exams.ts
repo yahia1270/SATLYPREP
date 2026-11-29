@@ -212,7 +212,7 @@ async function getPeerComparison(attempt: typeof examAttempts.$inferSelect) {
   }
   const scores = Array.from(best.values());
   if (scores.length < MIN_PEER_ATTEMPTS) {
-    return { studentCount: scores.length, minStudents: MIN_PEER_ATTEMPTS, available: false as const };
+    return { available: false as const };
   }
   const mine = attempt.totalEstimatedScore;
   const mean = scores.reduce((a, b) => a + b, 0) / scores.length;
@@ -221,8 +221,6 @@ async function getPeerComparison(attempt: typeof examAttempts.$inferSelect) {
   const equal = scores.filter((x) => x === mine).length;
   return {
     available: true as const,
-    studentCount: scores.length,
-    minStudents: MIN_PEER_ATTEMPTS,
     averageScore: Math.round(mean / 10) * 10,
     standardDeviation: Math.round(sd),
     percentile: Math.round(((below + equal / 2) / scores.length) * 100),

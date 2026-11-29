@@ -65,6 +65,7 @@ import {
   processPaymobWebhook,
   recordSubscriptionHistoryEntry,
 } from '../services/paymob.ts';
+import { getExchangeRates } from '../services/exchangeRates.ts';
 import referralsRouter from './referrals.ts';
 
 import { LEGAL_DOCUMENTS_VERSION } from '../../lib/legal.ts';
@@ -116,6 +117,11 @@ router.get('/pricing', async (_req, res) => {
     console.error('Error in GET /api/account/pricing:', error);
     res.status(500).json({ error: 'Failed to load subscription pricing.' });
   }
+});
+
+// Display-only conversion rates so visitors can see prices in their own currency.
+router.get('/exchange-rates', async (_req, res) => {
+  res.json({ rates: await getExchangeRates() });
 });
 
 router.get('/ui-settings', async (_req, res) => {
@@ -192,7 +198,6 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
         examDate: user.examDate,
         onboardingCompleted: user.onboardingCompleted,
         onboardingCompletedAt: user.onboardingCompletedAt,
-        hideFromLeaderboard: user.hideFromLeaderboard,
         createdAt: user.createdAt,
       },
       security: {
@@ -811,7 +816,7 @@ router.post('/billing/checkout', requireAuth, checkoutLimiter, async (req: AuthR
     });
   } catch (error) {
     console.error('Error in POST /api/account/billing/checkout:', error);
-    res.status(500).json({ error: 'Failed to initiate Paymob checkout.' });
+    res.status(500).json({ error: 'Failed to start checkout. For payment issues, contact satlysupport@gmail.com.' });
   }
 });
 

@@ -108,12 +108,11 @@ const TERMS: Section[] = [
       <ul>
         <li>
           SatlyPrep has a free plan with daily limits and paid one-time passes (for a number of
-          months, or until a chosen SAT test date). Prices are shown in Egyptian pounds (EGP) before
-          you pay.
+          months, or until a chosen SAT test date). The price and currency are shown before you pay.
         </li>
         <li>
-          Payments are processed by our payment provider, Paymob. We don’t see or store your full
-          card details.
+          Payments are processed by a third-party payment provider. We don’t see or store your full
+          card details. For payment issues, contact {mail}.
         </li>
         <li>
           Passes don’t renew automatically. An exam-date pass ends at the end of the chosen test
@@ -208,14 +207,13 @@ const TERMS: Section[] = [
   },
   {
     id: 'law',
-    title: '10. Changes, governing law and contact',
+    title: '10. Changes and contact',
     body: (
       <ul>
         <li>
           We may update these Terms. If the change is important we’ll ask you to accept the new
           version when you next sign in; you can instead delete your account.
         </li>
-        <li>These Terms are governed by the laws of the Arab Republic of Egypt.</li>
         <li>Questions: {mail}</li>
       </ul>
     ),
@@ -254,7 +252,7 @@ const PRIVACY: Section[] = [
         </li>
         <li>
           <strong>Purchases:</strong> plan, price, discount or referral code used, and payment status
-          and reference numbers from Paymob. We don’t receive your full card number.
+          and reference numbers from our payment provider. We don’t receive your full card number.
         </li>
         <li>
           <strong>Security and device data:</strong> IP address, browser/device type, sign-in
@@ -310,12 +308,12 @@ const PRIVACY: Section[] = [
         <p>We don’t sell your personal data. We share it only with providers that help us run SatlyPrep:</p>
         <ul>
           <li>Google (Firebase Authentication, cloud hosting and database);</li>
-          <li>Paymob (payment processing);</li>
+          <li>a payment provider (payment processing);</li>
           <li>our email delivery provider (for account and service emails);</li>
         </ul>
         <p>
           We may also share data if the law requires it, or to protect our users or the platform.
-          Some providers process data outside Egypt; we only use providers that protect it.
+          Some providers process data outside your country; we only use providers that protect it.
         </p>
       </>
     ),
@@ -342,7 +340,7 @@ const PRIVACY: Section[] = [
           When you delete your account, we delete your profile, study activity, notes, bookmarks and
           subscription. Payment and order records (amount, plan, date and payment reference) are
           kept, no longer linked to your account, because tax and accounting law requires us to keep
-          them. Paymob keeps its own transaction records under its policies.
+          them. Our payment provider keeps its own transaction records under its policies.
         </li>
         <li>
           Security logs (which may include your email and IP address) can be kept after deletion for
@@ -361,8 +359,8 @@ const PRIVACY: Section[] = [
         <li>Delete your account and data at any time in Account Settings.</li>
         <li>Ask us for a copy of your data, or object to how we use it, by emailing {mail}.</li>
         <li>
-          If you’re unhappy with how we handled your data, you can complain to Egypt’s Personal Data
-          Protection Centre.
+          If you’re unhappy with how we handled your data, you can complain to your local data protection
+          authority.
         </li>
       </ul>
     ),

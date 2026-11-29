@@ -84,11 +84,9 @@ export interface ExamResultsPayload {
   }>;
   peerComparison?:
     | null
-    | { available: false; studentCount: number; minStudents: number }
+    | { available: false }
     | {
         available: true;
-        studentCount: number;
-        minStudents: number;
         averageScore: number;
         standardDeviation: number;
         percentile: number;
@@ -463,10 +461,9 @@ function PeerComparisonCard({ results }: { results: ExamResultsPayload }) {
     return (
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col items-center justify-center text-center gap-2">
         <BellCurve muted />
-        <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Comparison coming soon</p>
+        <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Comparison not available</p>
         <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
-          We’ll show where you rank once {peer.minStudents} students have finished this test (
-          {peer.studentCount} so far).
+          A score comparison isn’t available for this test yet.
         </p>
       </section>
     );
@@ -481,7 +478,7 @@ function PeerComparisonCard({ results }: { results: ExamResultsPayload }) {
         You scored higher than {peer.percentile}% of SatlyPrep students on this test
       </p>
       <p className="text-xs text-slate-500 dark:text-slate-400">
-        Average {peer.averageScore} · {peer.studentCount} students (best full attempt each)
+        Average {peer.averageScore} (best full attempt per student)
       </p>
     </section>
   );

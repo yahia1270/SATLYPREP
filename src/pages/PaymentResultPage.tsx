@@ -151,7 +151,7 @@ export function PaymentResultPage({ paymentId, onNavigate }: PaymentResultPagePr
             Verifying Your Payment...
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Checking server-confirmed transaction status from Paymob.
+            Checking your payment status.
           </p>
         </div>
       </div>
@@ -257,7 +257,7 @@ export function PaymentResultPage({ paymentId, onNavigate }: PaymentResultPagePr
             <div>
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                 <Crown className="h-3.5 w-3.5 text-amber-500" />
-                <span>Verified by Paymob Webhook</span>
+                <span>Payment Verified</span>
               </div>
               <h1 className="text-xl sm:text-2xl font-display font-bold text-slate-900 dark:text-white mt-0.5">
                 Payment Confirmed — SatlyPrep Pro Active
@@ -274,13 +274,13 @@ export function PaymentResultPage({ paymentId, onNavigate }: PaymentResultPagePr
             </div>
             <div>
               <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-                Awaiting Webhook Confirmation
+                Awaiting Confirmation
               </span>
               <h1 className="text-xl sm:text-2xl font-display font-bold text-slate-900 dark:text-white mt-0.5">
                 Payment Verification in Progress
               </h1>
               <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-                We are waiting for Paymob&apos;s signed server webhook confirmation. Premium activates automatically once verified.
+                We are waiting for payment confirmation. Premium activates automatically once verified. For payment issues, contact satlysupport@gmail.com.
               </p>
             </div>
           </div>
@@ -326,7 +326,7 @@ export function PaymentResultPage({ paymentId, onNavigate }: PaymentResultPagePr
             <div className="flex items-center justify-between gap-3">
               <span className="text-slate-500 dark:text-slate-400">Plan</span>
               <span className="font-semibold text-slate-900 dark:text-white text-right">
-                {payment.description}
+                {payment.description.replace(/ (\(|days )via Paymob\)/, (_, a) => (a === '(' ? '' : ' days)')).trim()}
               </span>
             </div>
             <div className="flex items-center justify-between gap-3">
@@ -387,7 +387,7 @@ export function PaymentResultPage({ paymentId, onNavigate }: PaymentResultPagePr
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50 transition-colors"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${reconciling ? 'animate-spin' : ''}`} />
-                <span>{reconciling ? 'Verifying with Paymob...' : 'Verify with Paymob'}</span>
+                <span>{reconciling ? 'Verifying...' : 'Verify Payment'}</span>
               </button>
               <button
                 type="button"

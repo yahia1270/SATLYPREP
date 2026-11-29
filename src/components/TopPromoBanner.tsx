@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Tag } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useCurrency } from '../hooks/useCurrency.ts';
 import { PENDING_PROMO_STORAGE_KEY } from './NewsPopupModal.tsx';
 import type { NavRoute } from './SidebarLayout.tsx';
 
@@ -39,6 +40,7 @@ function calculateTimeRemaining(expiresAtStr: string | null): TimeRemaining {
 
 export function TopPromoBanner({ onNavigate }: TopPromoBannerProps) {
   const { activePromo, isPremium } = useAuth();
+  const { priceText } = useCurrency();
   const [timeLeft, setTimeLeft] = useState<TimeRemaining>(() =>
     calculateTimeRemaining(activePromo?.expiresAt ?? null)
   );
@@ -96,7 +98,7 @@ export function TopPromoBanner({ onNavigate }: TopPromoBannerProps) {
         <div className="flex items-center gap-1.5 shrink-0">
           <Tag className="w-3.5 h-3.5 text-white shrink-0 fill-white/20" />
           <span className="font-semibold text-slate-100">{titlePrefix}</span>
-          <span className="text-amber-400 font-bold">{discountText}</span>
+          <span className="text-amber-400 font-bold">{priceText(discountText)}</span>
         </div>
 
         {/* Middle: Urgency Countdown Blocks */}
@@ -121,7 +123,7 @@ export function TopPromoBanner({ onNavigate }: TopPromoBannerProps) {
           onClick={handleClaim}
           className="bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-slate-950 font-bold px-3 py-1 rounded-full text-xs flex items-center gap-1 transition shadow-sm shrink-0 cursor-pointer"
         >
-          <span>Get {discountText}</span>
+          <span>Get {priceText(discountText)}</span>
           <ChevronRight className="w-3.5 h-3.5 stroke-[2.5]" />
         </button>
       </div>

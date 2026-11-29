@@ -65,7 +65,6 @@ const rushActionLimiter = createAuditedRateLimiter({
 type QuestionTimeTarget = {
   targetSec: number;
   source: 'student_avg' | 'expected';
-  sampleCount: number;
 };
 
 type RushConfigStored = {
@@ -120,14 +119,12 @@ async function resolveQuestionTimeTargets(
       targets[String(q.id)] = {
         targetSec,
         source: 'student_avg',
-        sampleCount: Number(stat.sampleCount),
       };
     } else {
       const targetSec = getExpectedQuestionSeconds(subjIdToSlug.get(q.subjectId), q.difficulty);
       targets[String(q.id)] = {
         targetSec,
         source: 'expected',
-        sampleCount: 0,
       };
     }
   }
@@ -156,7 +153,7 @@ function getQuestionLimitMeta(
     configJson: unknown;
   },
   questionId?: number
-): { limitMs: number; targetSec: number; source: 'student_avg' | 'expected'; sampleCount: number } {
+): { limitMs: number; targetSec: number; source: 'student_avg' | 'expected' } {
   const cfg = (session.configJson || {}) as RushConfigStored;
   if (questionId !== undefined && cfg.questionTimeTargets?.[String(questionId)]) {
     const t = cfg.questionTimeTargets[String(questionId)];
@@ -165,7 +162,6 @@ function getQuestionLimitMeta(
       limitMs: targetSec * 1000,
       targetSec,
       source: t.source,
-      sampleCount: t.sampleCount,
     };
   }
   const fallbackMs = getQuestionLimitMs(session);
@@ -173,7 +169,6 @@ function getQuestionLimitMeta(
     limitMs: fallbackMs,
     targetSec: Math.round(fallbackMs / 1000),
     source: 'expected',
-    sampleCount: 0,
   };
 }
 
@@ -475,7 +470,6 @@ router.post('/start', requireAuth, rushSessionStartLimiter, async (req: AuthRequ
         const targetMeta = questionTimeTargets[String(q.id)] || {
           targetSec: avgSecondsPerQuestion,
           source: 'expected' as const,
-          sampleCount: 0,
         };
         return {
           id: q.id,
@@ -491,7 +485,6 @@ router.post('/start', requireAuth, rushSessionStartLimiter, async (req: AuthRequ
           questionType: q.questionType,
           targetTimeSec: targetMeta.targetSec,
           timeSource: targetMeta.source,
-          sampleCount: targetMeta.sampleCount,
           choices: choicesRows
             .filter((c) => c.questionId === q.id)
             .sort((a, b) => a.label.localeCompare(b.label))
@@ -587,7 +580,6 @@ router.get('/:sessionId/resume', requireAuth, rushSessionStartLimiter, async (re
           questionType: q.questionType,
           targetTimeSec: limitMeta.targetSec,
           timeSource: limitMeta.source,
-          sampleCount: limitMeta.sampleCount,
           choices: choicesRows
             .filter((c) => c.questionId === q.id)
             .sort((a, b) => a.label.localeCompare(b.label))
@@ -959,7 +951,6 @@ router.get('/:sessionId', requireAuth, rushActionLimiter, async (req: AuthReques
           starsEarned,
           limitSec: qLimit.targetSec,
           timeSource: qLimit.source,
-          sampleCount: qLimit.sampleCount,
           choices: choicesRows
             .filter((c) => c.questionId === id)
             .sort((a, b) => a.label.localeCompare(b.label)),

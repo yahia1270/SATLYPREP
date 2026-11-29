@@ -1,6 +1,7 @@
 import React from 'react';
 import { Check, ChevronRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useCurrency } from '../hooks/useCurrency.ts';
 import { PENDING_PROMO_STORAGE_KEY } from './NewsPopupModal.tsx';
 import type { NavRoute } from './SidebarLayout.tsx';
 
@@ -10,6 +11,7 @@ interface DashboardProHeroProps {
 
 export function DashboardProHero({ onNavigate }: DashboardProHeroProps) {
   const { activePromo, isPremium } = useAuth();
+  const { priceText } = useCurrency();
 
   if (!activePromo || isPremium) {
     return null;
@@ -24,7 +26,7 @@ export function DashboardProHero({ onNavigate }: DashboardProHeroProps) {
     onNavigate('subscribe');
   };
 
-  const badgeText = activePromo.formattedDiscount || '50% Off';
+  const badgeText = priceText(activePromo.formattedDiscount || '50% Off');
 
   return (
     <section className="relative rounded-2xl border border-sky-100/90 dark:border-slate-800 bg-gradient-to-br from-white via-sky-50/50 to-blue-50/40 dark:from-slate-900 dark:via-slate-900/95 dark:to-blue-950/20 p-6 sm:p-8 shadow-sm overflow-hidden">
