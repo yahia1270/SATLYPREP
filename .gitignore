@@ -7,3 +7,6 @@ coverage/
 .env*
 !.env.example
 .neon
+
+old.sql
+cloud-sql-proxy*.exe
