@@ -21,6 +21,7 @@ import { resolveTrustProxyConfig } from './src/server/middleware/rateLimit.ts';
 import { validatePaymobEnv } from './src/server/services/paymob.ts';
 import { initTwoFactorKey } from './src/server/helpers/totp.ts';
 import { getDatabaseConnectionInfo } from './src/db/index.ts';
+import { ensurePerformanceIndexes } from './src/db/ensureIndexes.ts';
 import {
   apiErrorHandler,
   corsPolicyMiddleware,
@@ -46,6 +47,7 @@ async function startServer() {
     );
   }
 
+  if (dbInfo.configured) void ensurePerformanceIndexes();
   await initTwoFactorKey();
   validatePaymobEnv({
     log: true,
