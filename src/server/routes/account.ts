@@ -231,27 +231,6 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
   }
 });
 
-// Students choose whether their name and photo appear on the public leaderboard.
-router.patch('/leaderboard-visibility', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const parsed = z.object({ visible: z.boolean() }).safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: 'Invalid leaderboard setting.' });
-    await db
-      .update(users)
-      .set({
-        hideFromLeaderboard: !parsed.data.visible,
-        // An admin "always show" override must never beat the student's own choice to hide.
-        ...(parsed.data.visible ? {} : { forceOnLeaderboard: false }),
-        updatedAt: new Date(),
-      })
-      .where(eq(users.id, req.dbUser!.id));
-    res.json({ visible: parsed.data.visible });
-  } catch (error) {
-    console.error('Error in PATCH /api/account/leaderboard-visibility:', error);
-    res.status(500).json({ error: 'Failed to update leaderboard visibility.' });
-  }
-});
-
 router.patch('/me', requireAuth, async (req: AuthRequest, res) => {
   try {
     const currentUser = req.dbUser!;
