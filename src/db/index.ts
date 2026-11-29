@@ -83,9 +83,14 @@ export const createPool = () => {
       const parsed = new URL(databaseUrl);
       const poolConfig: PoolConfig = {
         connectionString: databaseUrl,
-        max: 10,
+        // Neon's pooler (pgbouncer) multiplexes these, so a larger local pool is cheap and
+        // keeps parallel queries from queueing. keepAlive stops idle sockets from being dropped,
+        // which otherwise costs a fresh TLS handshake on the next request.
+        max: 20,
         idleTimeoutMillis: 30000,
         connectionTimeoutMillis: 15000,
+        keepAlive: true,
+        keepAliveInitialDelayMillis: 10000,
       };
       if (parsed.hostname.endsWith('.neon.tech') && !parsed.searchParams.has('sslmode')) {
         poolConfig.ssl = { rejectUnauthorized: true };
@@ -117,6 +122,6 @@ export const createPool = () => {
   return global._postgresPool;
 };
 
-const pool = createPool();
+export const pool = createPool();
 
 export const db = drizzle(pool, { schema });

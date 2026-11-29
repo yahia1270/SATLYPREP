@@ -8,15 +8,16 @@ import {
   getOrCreateUser,
   getUserByIdWithSubscription,
   getUserWithSubscription,
+  isPermanentAdminEmail,
 } from '../db/users.ts';
-import { userSessions } from '../db/schema.ts';
+import { subscriptions, userSessions, users } from '../db/schema.ts';
 import { logSecurityEvent } from '../server/helpers/securityAudit.ts';
 import {
   SATLY_CSRF_COOKIE,
   SATLY_SESSION_COOKIE,
   clearCsrfCookie,
   clearSessionCookie,
-  findActiveDbSessionByRawToken,
+  hashSessionToken,
   isAdminGateFresh,
   isAdminSessionBindingValid,
   isRawTokenRevoked,
@@ -93,6 +94,61 @@ function isTokenInvalidatedByLogoutAll(
   return authTimeSec * 1000 < invalidatedMs - 1000;
 }
 
+
+const FREE_SUBSCRIPTION_FALLBACK = {
+  plan: 'free',
+  status: 'active',
+  provider: 'free',
+  currentPeriodStart: null,
+  currentPeriodEnd: null,
+  cancelAtPeriodEnd: false,
+};
+
+/**
+ * Looks up the active session, its user and the user's subscription in ONE query
+ * (previously three sequential round trips on every authenticated request).
+ */
+async function loadActiveSessionWithUser(rawToken: string): Promise<{
+  dbSession: typeof userSessions.$inferSelect;
+  dbUser: NonNullable<Awaited<ReturnType<typeof getUserWithSubscription>>>;
+} | null> {
+  if (!rawToken || rawToken.length < 32) return null;
+  const [row] = await db
+    .select({ session: userSessions, user: users, sub: subscriptions })
+    .from(userSessions)
+    .leftJoin(users, eq(users.id, userSessions.userId))
+    .leftJoin(subscriptions, eq(subscriptions.userId, userSessions.userId))
+    .where(
+      and(
+        eq(userSessions.tokenHash, hashSessionToken(rawToken)),
+        isNull(userSessions.revokedAt),
+        gt(userSessions.expiresAt, new Date())
+      )
+    )
+    .limit(1);
+  if (!row) return null;
+  if (!row.user) {
+    // Session exists but its user row is gone: treat like the old flow (user lookup returned null).
+    return { dbSession: row.session, dbUser: null as never };
+  }
+  // Rare: permanent-admin emails get promoted on first sight; reuse the original code path.
+  if (
+    isPermanentAdminEmail(row.user.email) &&
+    row.user.role !== 'admin' &&
+    row.user.emailVerified
+  ) {
+    const promoted = await getUserByIdWithSubscription(row.session.userId);
+    return { dbSession: row.session, dbUser: promoted as never };
+  }
+  return {
+    dbSession: row.session,
+    dbUser: {
+      ...row.user,
+      subscription: row.sub || FREE_SUBSCRIPTION_FALLBACK,
+    } as never,
+  };
+}
+
 async function resolveAuth(
   req: AuthRequest,
   res: Response,
@@ -117,7 +173,8 @@ async function resolveAuth(
 
   // 1. Authenticate server-backed sessions strictly from the HttpOnly cookie (never request headers)
   if (cookieSessionToken) {
-    const dbSession = await findActiveDbSessionByRawToken(cookieSessionToken);
+    const loaded = await loadActiveSessionWithUser(cookieSessionToken);
+    const dbSession = loaded?.dbSession ?? null;
 
     if (dbSession) {
       if (!bearerToken && !passesCsrfCheck(req, cookies)) {
@@ -129,7 +186,7 @@ async function resolveAuth(
         };
       }
 
-      const dbUser = await getUserByIdWithSubscription(dbSession.userId);
+      const dbUser = loaded?.dbUser ?? null;
       if (dbUser) {
         if (dbUser.isBanned) {
           clearSessionCookie(res, req);

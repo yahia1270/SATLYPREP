@@ -80,7 +80,10 @@ export const userSessions = pgTable(
     expiresAt: timestamp('expires_at').notNull(),
     revokedAt: timestamp('revoked_at'),
   },
-  (table) => [uniqueIndex('user_sessions_token_hash_idx').on(table.tokenHash)]
+  (table) => [
+    uniqueIndex('user_sessions_token_hash_idx').on(table.tokenHash),
+    index('user_sessions_user_idx').on(table.userId, table.expiresAt),
+  ]
 );
 
 export const adminGateSettings = pgTable('admin_gate_settings', {
@@ -357,7 +360,9 @@ export const topics = pgTable('topics', {
   sortOrder: integer('sort_order').notNull().default(0),
 });
 
-export const questions = pgTable('questions', {
+export const questions = pgTable(
+  'questions',
+  {
   id: serial('id').primaryKey(),
   code: text('code').notNull().unique(),
   subjectId: integer('subject_id')
@@ -388,7 +393,12 @@ export const questions = pgTable('questions', {
   isPremium: boolean('is_premium').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+  },
+  (table) => [
+    index('questions_subject_published_idx').on(table.subjectId, table.isPublished),
+    index('questions_topic_idx').on(table.topicId),
+  ]
+);
 
 /** Uploaded figures for questions (served at /api/question-bank/diagrams/:id). */
 export const questionDiagrams = pgTable('question_diagrams', {
@@ -464,7 +474,9 @@ export const questionAnnotations = pgTable(
   ]
 );
 
-export const practiceSessions = pgTable('practice_sessions', {
+export const practiceSessions = pgTable(
+  'practice_sessions',
+  {
   id: serial('id').primaryKey(),
   userId: integer('user_id')
     .references(() => users.id, { onDelete: 'cascade' })
@@ -478,9 +490,15 @@ export const practiceSessions = pgTable('practice_sessions', {
   status: text('status').notNull().default('in_progress'), // 'in_progress' | 'completed'
   startedAt: timestamp('started_at').defaultNow().notNull(),
   completedAt: timestamp('completed_at'),
-});
+  },
+  (table) => [
+    index('practice_sessions_user_started_idx').on(table.userId, table.startedAt),
+  ]
+);
 
-export const questionAttempts = pgTable('question_attempts', {
+export const questionAttempts = pgTable(
+  'question_attempts',
+  {
   id: serial('id').primaryKey(),
   userId: integer('user_id')
     .references(() => users.id, { onDelete: 'cascade' })
@@ -496,9 +514,17 @@ export const questionAttempts = pgTable('question_attempts', {
   isCorrect: boolean('is_correct').notNull(),
   timeSpentMs: integer('time_spent_ms').notNull().default(0),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+  },
+  (table) => [
+    index('question_attempts_user_created_idx').on(table.userId, table.createdAt),
+    index('question_attempts_session_user_idx').on(table.sessionId, table.userId),
+    index('question_attempts_user_question_idx').on(table.userId, table.questionId),
+  ]
+);
 
-export const rushSessions = pgTable('rush_sessions', {
+export const rushSessions = pgTable(
+  'rush_sessions',
+  {
   id: serial('id').primaryKey(),
   userId: integer('user_id')
     .references(() => users.id, { onDelete: 'cascade' })
@@ -518,9 +544,15 @@ export const rushSessions = pgTable('rush_sessions', {
   questionIdsJson: jsonb('question_ids_json').notNull().default([]),
   startedAt: timestamp('started_at').defaultNow().notNull(),
   completedAt: timestamp('completed_at'),
-});
+  },
+  (table) => [
+    index('rush_sessions_user_started_idx').on(table.userId, table.startedAt),
+  ]
+);
 
-export const rushSessionAnswers = pgTable('rush_session_answers', {
+export const rushSessionAnswers = pgTable(
+  'rush_session_answers',
+  {
   id: serial('id').primaryKey(),
   rushSessionId: integer('rush_session_id')
     .references(() => rushSessions.id, { onDelete: 'cascade' })
@@ -534,7 +566,11 @@ export const rushSessionAnswers = pgTable('rush_session_answers', {
   isExpired: boolean('is_expired').notNull().default(false),
   timeSpentMs: integer('time_spent_ms').notNull().default(0),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+  },
+  (table) => [
+    index('rush_session_answers_session_idx').on(table.rushSessionId),
+  ]
+);
 
 export const exams = pgTable('exams', {
   id: serial('id').primaryKey(),
@@ -574,7 +610,9 @@ export const examQuestions = pgTable('exam_questions', {
   questionOrder: integer('question_order').notNull(),
 });
 
-export const examAttempts = pgTable('exam_attempts', {
+export const examAttempts = pgTable(
+  'exam_attempts',
+  {
   id: serial('id').primaryKey(),
   userId: integer('user_id')
     .references(() => users.id, { onDelete: 'cascade' })
@@ -596,7 +634,11 @@ export const examAttempts = pgTable('exam_attempts', {
   moduleStartedAt: timestamp('module_started_at').defaultNow().notNull(),
   startedAt: timestamp('started_at').defaultNow().notNull(),
   completedAt: timestamp('completed_at'),
-});
+  },
+  (table) => [
+    index('exam_attempts_user_status_idx').on(table.userId, table.status),
+  ]
+);
 
 export const examAnswers = pgTable(
   'exam_answers',

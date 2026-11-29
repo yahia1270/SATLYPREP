@@ -211,13 +211,26 @@ router.get('/overview', optionalAuth, catalogReadLimiter, async (req: AuthReques
   try {
     await ensureSeeded();
     const userId = req.dbUser?.id ?? null;
-    const analytics = await getUserFullAnalytics(userId);
-
-    const allSubjects = await db.select().from(subjects);
+    // Independent lookups: run them together instead of one after another.
+    const [analytics, allSubjects, allTopics, attemptRowsOrNull, examCountRows] = await Promise.all([
+      getUserFullAnalytics(userId),
+      db.select().from(subjects),
+      db.select().from(topics).orderBy(topics.sortOrder),
+      userId
+        ? db
+            .select({
+              isCorrect: questionAttempts.isCorrect,
+              createdAt: questionAttempts.createdAt,
+              difficulty: questions.difficulty,
+            })
+            .from(questionAttempts)
+            .innerJoin(questions, eq(questionAttempts.questionId, questions.id))
+            .where(eq(questionAttempts.userId, userId))
+        : Promise.resolve(null),
+      db.select({ value: count() }).from(exams).where(eq(exams.isPublished, true)),
+    ]);
     const rwSubj = allSubjects.find((s) => s.slug === 'reading-writing');
     const mathSubj = allSubjects.find((s) => s.slug === 'math');
-
-    const allTopics = await db.select().from(topics).orderBy(topics.sortOrder);
 
     let activityTrend: Array<{
       date: string;
@@ -245,16 +258,8 @@ router.get('/overview', optionalAuth, catalogReadLimiter, async (req: AuthReques
       accuracyPct: number | null;
     }> = [];
 
-    if (userId) {
-      const attemptRows = await db
-        .select({
-          isCorrect: questionAttempts.isCorrect,
-          createdAt: questionAttempts.createdAt,
-          difficulty: questions.difficulty,
-        })
-        .from(questionAttempts)
-        .innerJoin(questions, eq(questionAttempts.questionId, questions.id))
-        .where(eq(questionAttempts.userId, userId));
+    if (userId && attemptRowsOrNull) {
+      const attemptRows = attemptRowsOrNull;
 
       const buckets = new Map<
         string,
@@ -341,10 +346,7 @@ router.get('/overview', optionalAuth, catalogReadLimiter, async (req: AuthReques
         .map((t) => ({ topicId: t.id, topicName: t.name, attempts: 0, accuracyPct: null }));
     }
 
-    const [{ value: publishedExamCount }] = await db
-      .select({ value: count() })
-      .from(exams)
-      .where(eq(exams.isPublished, true));
+    const publishedExamCount = examCountRows[0]?.value ?? 0;
 
     res.json({
       publishedExamCount: Number(publishedExamCount),
@@ -1069,11 +1071,33 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
       return res.status(400).json({ error: msg });
     }
 
-    const [session] = await db
-      .select()
-      .from(practiceSessions)
-      .where(and(eq(practiceSessions.id, sessionId), eq(practiceSessions.userId, userId)))
-      .limit(1);
+    // These lookups don't depend on each other, so run them together (one round trip of
+    // latency instead of five in a row).
+    const questionId = parsed.data.questionId;
+    const [sessionRows, questionRows, hasPremium, existingRows, choices] = await Promise.all([
+      db
+        .select()
+        .from(practiceSessions)
+        .where(and(eq(practiceSessions.id, sessionId), eq(practiceSessions.userId, userId)))
+        .limit(1),
+      db.select().from(questions).where(eq(questions.id, questionId)).limit(1),
+      hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified),
+      db
+        .select()
+        .from(questionAttempts)
+        .where(
+          and(
+            eq(questionAttempts.sessionId, sessionId),
+            eq(questionAttempts.questionId, questionId),
+            eq(questionAttempts.userId, userId)
+          )
+        )
+        .limit(1),
+      db.select().from(answerChoices).where(eq(answerChoices.questionId, questionId)),
+    ]);
+    const session = sessionRows[0];
+    const question = questionRows[0];
+    const existingInSession = existingRows[0];
 
     if (!session) {
       return res.status(404).json({ error: 'Practice session not found.' });
@@ -1082,24 +1106,17 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
       return res.status(400).json({ error: 'This practice session has already been completed.' });
     }
 
-    if (!isSessionQuestionIdValid(session.questionIdsJson, parsed.data.questionId)) {
+    if (!isSessionQuestionIdValid(session.questionIdsJson, questionId)) {
       return res.status(403).json({
         error: 'This question does not belong to your active practice session.',
         code: 'QUESTION_NOT_IN_SESSION',
       });
     }
 
-    const [question] = await db
-      .select()
-      .from(questions)
-      .where(eq(questions.id, parsed.data.questionId))
-      .limit(1);
-
     if (!question) {
       return res.status(404).json({ error: 'Question not found.' });
     }
 
-    const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     if (!canAccessQuestion(question, { isAdmin, hasPremium })) {
       return res.status(question.isPremium && !hasPremium ? 402 : 403).json({
         error: question.isPremium && !hasPremium
@@ -1111,62 +1128,53 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
 
     const isCorrect = isQuestionResponseCorrect(question, parsed.data.selectedChoice);
 
-    // Prevent duplicate attempt credit inside the same session for the same question
-    const [existingInSession] = await db
-      .select()
-      .from(questionAttempts)
-      .where(
-        and(
-          eq(questionAttempts.sessionId, sessionId),
-          eq(questionAttempts.questionId, question.id),
-          eq(questionAttempts.userId, userId)
-        )
-      )
-      .limit(1);
-
+    // Duplicate attempt credit inside the same session is prevented via existingInSession.
     if (!existingInSession) {
-      if (!hasPremium) {
-        const usage = await getUserDailyUsage(userId);
-        if (usage.dailyQuestionAttempts >= usage.dailyQuestionLimit) {
-          return res.status(402).json({
-            error: `Free plan daily limit reached (${usage.dailyQuestionLimit} submissions/day).`,
-            code: 'FREE_LIMIT_REACHED',
-          });
-        }
+      // Daily-limit check and credited-time sum are independent: run together.
+      const [usage, creditedRows] = await Promise.all([
+        hasPremium ? Promise.resolve(null) : getUserDailyUsage(userId),
+        db
+          .select({ value: sql<number>`coalesce(sum(${questionAttempts.timeSpentMs}), 0)::int` })
+          .from(questionAttempts)
+          .where(and(eq(questionAttempts.sessionId, sessionId), eq(questionAttempts.userId, userId))),
+      ]);
+      if (usage && usage.dailyQuestionAttempts >= usage.dailyQuestionLimit) {
+        return res.status(402).json({
+          error: `Free plan daily limit reached (${usage.dailyQuestionLimit} submissions/day).`,
+          code: 'FREE_LIMIT_REACHED',
+        });
       }
 
       // Server-side timing: the session's questions were served at session.startedAt; time
       // already credited to other answers in this session can't be counted again.
-      const [{ value: creditedMs }] = await db
-        .select({ value: sql<number>`coalesce(sum(${questionAttempts.timeSpentMs}), 0)::int` })
-        .from(questionAttempts)
-        .where(and(eq(questionAttempts.sessionId, sessionId), eq(questionAttempts.userId, userId)));
       const timeSpentMs = resolveServerTimedMs({
         clientMs: parsed.data.timeSpentMs,
         windowStart: session.startedAt,
-        alreadyAccountedMs: Number(creditedMs),
+        alreadyAccountedMs: Number(creditedRows[0]?.value ?? 0),
       });
 
-      await db.insert(questionAttempts).values({
-        userId,
-        questionId: question.id,
-        sessionId,
-        sourceMode: 'question_bank',
-        selectedChoice: parsed.data.selectedChoice,
-        isCorrect,
-        timeSpentMs,
-      });
+      await Promise.all([
+        db.insert(questionAttempts).values({
+          userId,
+          questionId: question.id,
+          sessionId,
+          sourceMode: 'question_bank',
+          selectedChoice: parsed.data.selectedChoice,
+          isCorrect,
+          timeSpentMs,
+        }),
+        isCorrect
+          ? db
+              .update(practiceSessions)
+              .set({ correctCount: sql`${practiceSessions.correctCount} + 1` })
+              .where(eq(practiceSessions.id, sessionId))
+          : Promise.resolve(),
+      ]);
 
-      await evaluateReferralQualificationForUser(userId).catch((err) => {
+      // Referral qualification doesn't affect this response: don't make the student wait for it.
+      void evaluateReferralQualificationForUser(userId).catch((err) => {
         console.error('Error evaluating referral qualification after QB attempt:', err);
       });
-
-      if (isCorrect) {
-        await db
-          .update(practiceSessions)
-          .set({ correctCount: session.correctCount + 1 })
-          .where(eq(practiceSessions.id, sessionId));
-      }
     } else if (!existingInSession.isCorrect && isCorrect) {
       const cfg = (session.configJson || {}) as Record<string, unknown>;
       const prevRecovered = Array.isArray(cfg.recoveredIds)
@@ -1184,11 +1192,6 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
           .where(eq(practiceSessions.id, sessionId));
       }
     }
-
-    const choices = await db
-      .select()
-      .from(answerChoices)
-      .where(eq(answerChoices.questionId, question.id));
 
     if (!isCorrect) {
       const picked = choices.find((c) => c.label === parsed.data.selectedChoice);

@@ -285,45 +285,41 @@ export async function getUserDailyUsage(userId: number) {
   const startOfDay = new Date();
   startOfDay.setUTCHours(0, 0, 0, 0);
 
-  const [{ value: dailyQuestions }] = await db
-    .select({ value: count() })
-    .from(questionAttempts)
-    .where(
-      and(
-        eq(questionAttempts.userId, userId),
-        eq(questionAttempts.sourceMode, 'question_bank'),
-        gte(questionAttempts.createdAt, startOfDay)
-      )
-    );
-
-  const [{ value: dailyRush }] = await db
-    .select({ value: count() })
-    .from(rushSessions)
-    .where(
-      and(
-        eq(rushSessions.userId, userId),
-        gte(rushSessions.startedAt, startOfDay),
-        or(eq(rushSessions.status, 'completed'), gt(rushSessions.totalAttempted, 0))
-      )
-    );
-
-  const [{ value: bookmarkCount }] = await db
-    .select({ value: count() })
-    .from(bookmarks)
-    .where(eq(bookmarks.userId, userId));
-
-  const [[userRow], [settings]] = await Promise.all([
-    db
-      .select({
-        customDailyQuestionLimit: users.customDailyQuestionLimit,
-        customDailyRushLimit: users.customDailyRushLimit,
-        customBookmarkLimit: users.customBookmarkLimit,
-      })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1),
-    db.select().from(rushSettings).limit(1),
-  ]);
+  // All five lookups are independent: fetch them in one round trip.
+  const [[{ value: dailyQuestions }], [{ value: dailyRush }], [{ value: bookmarkCount }], [userRow], [settings]] =
+    await Promise.all([
+      db
+        .select({ value: count() })
+        .from(questionAttempts)
+        .where(
+          and(
+            eq(questionAttempts.userId, userId),
+            eq(questionAttempts.sourceMode, 'question_bank'),
+            gte(questionAttempts.createdAt, startOfDay)
+          )
+        ),
+      db
+        .select({ value: count() })
+        .from(rushSessions)
+        .where(
+          and(
+            eq(rushSessions.userId, userId),
+            gte(rushSessions.startedAt, startOfDay),
+            or(eq(rushSessions.status, 'completed'), gt(rushSessions.totalAttempted, 0))
+          )
+        ),
+      db.select({ value: count() }).from(bookmarks).where(eq(bookmarks.userId, userId)),
+      db
+        .select({
+          customDailyQuestionLimit: users.customDailyQuestionLimit,
+          customDailyRushLimit: users.customDailyRushLimit,
+          customBookmarkLimit: users.customBookmarkLimit,
+        })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1),
+      db.select().from(rushSettings).limit(1),
+    ]);
 
   return {
     dailyQuestionAttempts: Number(dailyQuestions),
