@@ -6,7 +6,7 @@ B = {r['code']: r for r in csv.DictReader(open(os.path.join(H, '../../../data/sa
 I = json.load(open(os.path.join(H, 'issues.json')))
 done = set()
 for p in glob.glob(os.path.join(H, 'patches', '1*_rw_*.py')):
-    done |= set(re.findall(r"(?:[A-Z]\(|P\[|^\s+)'((?:RW|M2026PRW)-[A-Z0-9]+-\d{3})'", open(p).read(), re.M))
+    done |= set(re.findall(r"(?:[A-Z]\(|P\[|^\s+|CUR, P, )'((?:RW|M2026PRW)-[A-Z0-9]+-\d{3})'", open(p).read(), re.M))
 DONE0 = {'RW-TRN-126','RW-BND-045','RW-BND-118','RW-FSS-077','RW-FSS-110','RW-FSS-125','RW-COE-106','RW-COE-121','RW-COE-174','M2026PRW-M1-006','M2026PRW-M2-006','M2026PRW-M1-004'}
 def cats(c): return {i['cat'] for i in I.get(c, []) if i['cat'] not in ('status',) and not (i['cat'] == 'hints' and 'correct choice' in i['problem'])}
 def group(c):
