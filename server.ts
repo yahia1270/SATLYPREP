@@ -19,6 +19,7 @@ import { studentGradesRouter } from './src/server/routes/studentGrades.ts';
 import { resolveTrustProxyConfig } from './src/server/middleware/rateLimit.ts';
 import { validatePaymobEnv } from './src/server/services/paymob.ts';
 import { initTwoFactorKey } from './src/server/helpers/totp.ts';
+import { getDatabaseConnectionInfo } from './src/db/index.ts';
 import {
   apiErrorHandler,
   corsPolicyMiddleware,
@@ -33,6 +34,17 @@ import {
 registerProcessErrorMonitoring();
 
 async function startServer() {
+  const dbInfo = getDatabaseConnectionInfo();
+  if (dbInfo.configured) {
+    console.log(
+      `[DB] Active database: ${dbInfo.provider.toUpperCase()} (host=${dbInfo.host}, db=${dbInfo.database}, pooled=${dbInfo.pooled})`
+    );
+  } else {
+    console.error(
+      '[DB] ERROR: DATABASE_URL is not set. Add your Neon PostgreSQL connection string as DATABASE_URL in AI Studio Secrets so all live and dev writes go to Neon.'
+    );
+  }
+
   await initTwoFactorKey();
   validatePaymobEnv({
     log: true,
@@ -67,7 +79,24 @@ async function startServer() {
 
   // Health check
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', app: 'SatlyPrep' });
+    const info = getDatabaseConnectionInfo();
+    res.json({
+      status: info.configured ? 'ok' : 'degraded',
+      app: 'SatlyPrep',
+      database: info.provider,
+      databaseHost: info.host,
+      databaseName: info.database,
+    });
+  });
+
+  app.use('/api', (_req, res, next) => {
+    if (!getDatabaseConnectionInfo().configured) {
+      return res.status(503).json({
+        error:
+          'Neon database is not configured yet. Add DATABASE_URL to AI Studio Secrets and redeploy so live updates write to Neon.',
+      });
+    }
+    next();
   });
 
   // API Routes

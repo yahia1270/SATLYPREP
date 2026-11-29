@@ -450,6 +450,10 @@ export function AdminDashboardPage({
   const [examImportPremium, setExamImportPremium] = useState(false);
   const [examImportPublish, setExamImportPublish] = useState(false);
   const [examImportBusy, setExamImportBusy] = useState(false);
+  const [examImportProgress, setExamImportProgress] = useState<{
+    percent: number;
+    label: string;
+  } | null>(null);
   const [examImportReport, setExamImportReport] = useState<{
     codePrefix: string;
     totalRows: number;
@@ -472,9 +476,23 @@ export function AdminDashboardPage({
   const [importRows, setImportRows] = useState<Record<string, unknown>[]>([]);
   const [importChecking, setImportChecking] = useState(false);
   const [importSubmitting, setImportSubmitting] = useState(false);
+  const [importProgress, setImportProgress] = useState<{
+    phase: 'checking' | 'importing' | 'refreshing' | 'complete';
+    percent: number;
+    processed: number;
+    total: number;
+    batchIndex: number;
+    totalBatches: number;
+    imported: number;
+    updated: number;
+    skipped: number;
+    label: string;
+  } | null>(null);
   const [importConflictPreview, setImportConflictPreview] = useState<{
     totalRows: number;
     newCount: number;
+    unchangedCount: number;
+    unchangedRowNumbers: number[];
     duplicateCount: number;
     errorCount: number;
     duplicates: Array<{
@@ -496,6 +514,7 @@ export function AdminDashboardPage({
     importedCount: number;
     updatedCount: number;
     skippedCount: number;
+    unchangedCount?: number;
     updatedQuestions: Array<{
       row: number;
       code: string;
@@ -1029,6 +1048,19 @@ export function AdminDashboardPage({
     if (examImportRows.length === 0) return;
     setExamImportBusy(true);
     setError(null);
+    setExamImportProgress({
+      percent: 12,
+      label: dryRun
+        ? `Checking ${examImportRows.length} test questions...`
+        : `Importing ${examImportRows.length} test questions...`,
+    });
+    const timer = window.setInterval(() => {
+      setExamImportProgress((prev) =>
+        prev && prev.percent < 86
+          ? { ...prev, percent: Math.min(86, prev.percent + (prev.percent < 55 ? 9 : 4)) }
+          : prev
+      );
+    }, 220);
     try {
       const payload = {
         title: examImportTitle.trim(),
@@ -1043,9 +1075,11 @@ export function AdminDashboardPage({
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      window.clearInterval(timer);
       setExamImportReport({ ...res, imported: !dryRun });
       if (!examImportPrefix.trim()) setExamImportPrefix(res.codePrefix);
       if (!dryRun) {
+        setExamImportProgress({ percent: 94, label: 'Refreshing tests & question bank...' });
         showNotice(
           res.published
             ? `Imported "${payload.title}" and published it.`
@@ -1058,7 +1092,9 @@ export function AdminDashboardPage({
         setExamImportPrefix('');
         await loadAllAdmin();
       }
+      setExamImportProgress({ percent: 100, label: dryRun ? 'Check complete' : 'Import complete' });
     } catch (err) {
+      window.clearInterval(timer);
       const e = err as Error & { status?: number };
       setError(e.message || 'Import failed.');
       // A rejected import returns 400 with the problem list; re-run the check to show it.
@@ -1082,7 +1118,9 @@ export function AdminDashboardPage({
         }
       }
     } finally {
+      window.clearInterval(timer);
       setExamImportBusy(false);
+      setExamImportProgress(null);
     }
   };
 
@@ -1405,6 +1443,7 @@ export function AdminDashboardPage({
     setImportResult(null);
     setImportConflictPreview(null);
     setConflictDecisions({});
+    setImportProgress(null);
     setImportAsWaitingApproval(false);
     setError(null);
     if (file.name.endsWith('.json')) {
@@ -1490,60 +1529,251 @@ export function AdminDashboardPage({
     }
   };
 
-  const getEffectiveImportRows = (): Array<Record<string, unknown>> =>
-    importAsWaitingApproval
-      ? importRows.map((row) => ({
+  const getEffectiveImportRows = (limit?: number): Array<Record<string, unknown>> => {
+    const slice = typeof limit === 'number' ? importRows.slice(0, limit) : importRows;
+    return importAsWaitingApproval
+      ? slice.map((row) => ({
           ...row,
           approvalStatus: QUESTION_APPROVAL_WAITING,
           isPublished: false,
         }))
-      : importRows;
+      : slice;
+  };
 
-  const submitBulkImport = async (decisions: Record<string, 'edit' | 'skip'>) => {
-    const effectiveRows = getEffectiveImportRows();
+  type ImportPreviewPayload = NonNullable<typeof importConflictPreview>;
+
+  const submitBulkImport = async (
+    decisions: Record<string, 'edit' | 'skip'>,
+    previewOverride?: ImportPreviewPayload | null,
+    effectiveRowsOverride?: Array<Record<string, unknown>>
+  ) => {
+    const effectiveRows = effectiveRowsOverride ?? getEffectiveImportRows();
     if (effectiveRows.length === 0) return;
+
+    const preview = previewOverride ?? importConflictPreview;
+    const unchangedCount = preview?.unchangedCount ?? 0;
+    const unchangedSet = new Set(preview?.unchangedRowNumbers ?? []);
+    const userSkippedDups = (preview?.duplicates ?? []).filter(
+      (d) => decisions[d.code] !== 'edit'
+    );
+    const userSkipSet = new Set(userSkippedDups.map((d) => d.row));
+    const errorSet = new Set((preview?.errors ?? []).map((e) => e.row));
+
+    const rowsToSendWithOrigin = preview
+      ? effectiveRows
+          .map((row, idx) => ({ row, originalRow: idx + 1 }))
+          .filter(
+            ({ originalRow }) =>
+              !unchangedSet.has(originalRow) &&
+              !userSkipSet.has(originalRow) &&
+              !errorSet.has(originalRow)
+          )
+      : effectiveRows.map((row, idx) => ({ row, originalRow: idx + 1 }));
+
+    const preSkippedCount = unchangedCount + userSkippedDups.length;
+    const preSkippedList = userSkippedDups.map((d) => ({ row: d.row, code: d.code }));
+
     setImportSubmitting(true);
     setError(null);
+    let totalImported = 0;
+    let totalUpdated = 0;
+    let totalBatchSkipped = 0;
+    const mergedUpdated: NonNullable<typeof importResult>['updatedQuestions'] = [];
+    const mergedSkipped: NonNullable<typeof importResult>['skippedQuestions'] = [...preSkippedList];
+    const mergedErrors: NonNullable<typeof importResult>['errors'] = [...(preview?.errors ?? [])];
+
     try {
-      const res = await apiFetch<{
-        importedCount: number;
-        updatedCount: number;
-        skippedCount: number;
-        updatedQuestions: Array<{
-          row: number;
-          code: string;
-          editedFields: string[];
-          changedFields: Array<{
-            field: string;
-            label: string;
-            before: string;
-            after: string;
-          }>;
-        }>;
-        skippedQuestions: Array<{ row: number; code: string }>;
-        errors: Array<{ row: number; message: string }>;
-      }>('/api/admin/questions/import', {
-        method: 'POST',
-        body: JSON.stringify({ rows: effectiveRows, conflictDecisions: decisions }),
+      if (rowsToSendWithOrigin.length === 0) {
+        setImportProgress({
+          phase: 'complete',
+          percent: 100,
+          processed: 0,
+          total: 0,
+          batchIndex: 0,
+          totalBatches: 0,
+          imported: 0,
+          updated: 0,
+          skipped: preSkippedCount,
+          label: 'All matching questions auto-skipped',
+        });
+        setImportResult({
+          importedCount: 0,
+          updatedCount: 0,
+          skippedCount: preSkippedCount,
+          unchangedCount,
+          updatedQuestions: [],
+          skippedQuestions: preSkippedList,
+          errors: preview?.errors ?? [],
+        });
+        setImportConflictPreview(null);
+        setConflictDecisions({});
+        showNotice(
+          preSkippedCount > 0
+            ? `Bulk import complete: skipped ${preSkippedCount} unchanged/existing question${preSkippedCount === 1 ? '' : 's'}.`
+            : 'Bulk import finished with 0 changes.'
+        );
+        return;
+      }
+
+      const IMPORT_CHUNK_SIZE = 200;
+      const chunks: Array<typeof rowsToSendWithOrigin> = [];
+      for (let i = 0; i < rowsToSendWithOrigin.length; i += IMPORT_CHUNK_SIZE) {
+        chunks.push(rowsToSendWithOrigin.slice(i, i + IMPORT_CHUNK_SIZE));
+      }
+
+      const totalActionable = rowsToSendWithOrigin.length;
+      let processedCount = 0;
+
+      setImportProgress({
+        phase: 'importing',
+        percent: 20,
+        processed: 0,
+        total: totalActionable,
+        batchIndex: 1,
+        totalBatches: chunks.length,
+        imported: 0,
+        updated: 0,
+        skipped: preSkippedCount,
+        label:
+          chunks.length > 1
+            ? `Importing batch 1 of ${chunks.length} (0 / ${totalActionable.toLocaleString()} questions)...`
+            : `Importing ${totalActionable.toLocaleString()} question${totalActionable === 1 ? '' : 's'}...`,
       });
-      setImportResult(res);
+
+      for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
+        const chunk = chunks[chunkIdx];
+        const chunkDecisions: Record<string, 'edit' | 'skip'> = {};
+        for (const entry of chunk) {
+          const code = typeof entry.row.code === 'string' ? entry.row.code.trim() : '';
+          if (code && decisions[code]) {
+            chunkDecisions[code] = decisions[code];
+          }
+        }
+
+        const res = await apiFetch<{
+          importedCount: number;
+          updatedCount: number;
+          skippedCount: number;
+          updatedQuestions: Array<{
+            row: number;
+            code: string;
+            editedFields: string[];
+            changedFields: Array<{
+              field: string;
+              label: string;
+              before: string;
+              after: string;
+            }>;
+          }>;
+          skippedQuestions: Array<{ row: number; code: string }>;
+          errors: Array<{ row: number; message: string }>;
+        }>('/api/admin/questions/import', {
+          method: 'POST',
+          body: JSON.stringify({
+            rows: chunk.map((entry) => entry.row),
+            conflictDecisions: chunkDecisions,
+          }),
+        });
+
+        totalImported += res.importedCount;
+        totalUpdated += res.updatedCount;
+        totalBatchSkipped += res.skippedCount;
+
+        for (const uq of res.updatedQuestions) {
+          mergedUpdated.push({
+            ...uq,
+            row: chunk[uq.row - 1]?.originalRow ?? uq.row,
+          });
+        }
+        for (const sq of res.skippedQuestions) {
+          mergedSkipped.push({
+            ...sq,
+            row: chunk[sq.row - 1]?.originalRow ?? sq.row,
+          });
+        }
+        for (const er of res.errors) {
+          mergedErrors.push({
+            ...er,
+            row: chunk[er.row - 1]?.originalRow ?? er.row,
+          });
+        }
+
+        processedCount += chunk.length;
+        const pct = Math.min(95, Math.round(20 + (processedCount / totalActionable) * 75));
+        const nextBatch = Math.min(chunks.length, chunkIdx + 2);
+        setImportProgress({
+          phase: 'importing',
+          percent: pct,
+          processed: processedCount,
+          total: totalActionable,
+          batchIndex: chunkIdx + 1,
+          totalBatches: chunks.length,
+          imported: totalImported,
+          updated: totalUpdated,
+          skipped: preSkippedCount + totalBatchSkipped,
+          label:
+            processedCount < totalActionable
+              ? `Importing batch ${nextBatch} of ${chunks.length} (${processedCount.toLocaleString()} / ${totalActionable.toLocaleString()} questions)...`
+              : `Saved ${totalActionable.toLocaleString()} actionable rows...`,
+        });
+      }
+
+      const totalSkippedCount = totalBatchSkipped + preSkippedCount;
+
+      if (totalImported > 0 || totalUpdated > 0) {
+        setImportProgress({
+          phase: 'refreshing',
+          percent: 97,
+          processed: totalActionable,
+          total: totalActionable,
+          batchIndex: chunks.length,
+          totalBatches: chunks.length,
+          imported: totalImported,
+          updated: totalUpdated,
+          skipped: totalSkippedCount,
+          label: 'Refreshing question bank...',
+        });
+        await loadAllAdmin();
+      }
+
+      setImportResult({
+        importedCount: totalImported,
+        updatedCount: totalUpdated,
+        skippedCount: totalSkippedCount,
+        unchangedCount,
+        updatedQuestions: mergedUpdated,
+        skippedQuestions: mergedSkipped,
+        errors: mergedErrors,
+      });
       setImportConflictPreview(null);
       setConflictDecisions({});
 
       const summaryParts: string[] = [];
-      if (res.importedCount > 0) summaryParts.push(`imported ${res.importedCount} new`);
-      if (res.updatedCount > 0) summaryParts.push(`edited ${res.updatedCount} existing`);
-      if (res.skippedCount > 0) summaryParts.push(`skipped ${res.skippedCount}`);
+      if (totalImported > 0) summaryParts.push(`imported ${totalImported} new`);
+      if (totalUpdated > 0) summaryParts.push(`edited ${totalUpdated} existing`);
+      if (totalSkippedCount > 0) summaryParts.push(`skipped ${totalSkippedCount}`);
       showNotice(
         summaryParts.length > 0
           ? `Bulk import complete: ${summaryParts.join(', ')}.`
           : 'Bulk import finished with 0 changes.'
       );
-      await loadAllAdmin();
     } catch (err) {
+      if (totalImported > 0 || totalUpdated > 0) {
+        setImportResult({
+          importedCount: totalImported,
+          updatedCount: totalUpdated,
+          skippedCount: totalBatchSkipped + preSkippedCount,
+          unchangedCount,
+          updatedQuestions: mergedUpdated,
+          skippedQuestions: mergedSkipped,
+          errors: mergedErrors,
+        });
+        await loadAllAdmin().catch(() => {});
+      }
       setError(err instanceof Error ? err.message : 'Bulk import failed.');
     } finally {
       setImportSubmitting(false);
+      setImportProgress(null);
     }
   };
 
@@ -1553,40 +1783,50 @@ export function AdminDashboardPage({
     setImportChecking(true);
     setError(null);
     setImportResult(null);
+    setImportProgress({
+      phase: 'checking',
+      percent: 6,
+      processed: 0,
+      total: effectiveRows.length,
+      batchIndex: 0,
+      totalBatches: 1,
+      imported: 0,
+      updated: 0,
+      skipped: 0,
+      label: `Checking ${effectiveRows.length.toLocaleString()} rows against question bank...`,
+    });
+    const checkTimer = window.setInterval(() => {
+      setImportProgress((prev) =>
+        prev && prev.phase === 'checking' && prev.percent < 18
+          ? { ...prev, percent: Math.min(18, prev.percent + 2) }
+          : prev
+      );
+    }, 180);
+
     try {
-      const preview = await apiFetch<{
-        totalRows: number;
-        newCount: number;
-        duplicateCount: number;
-        errorCount: number;
-        duplicates: Array<{
-          row: number;
-          code: string;
-          existingQuestionId: number;
-          hasChanges: boolean;
-          changedFields: Array<{
-            field: string;
-            label: string;
-            before: string;
-            after: string;
-          }>;
-        }>;
-        errors: Array<{ row: number; code?: string; message: string }>;
-      }>('/api/admin/questions/import-preview', {
-        method: 'POST',
-        body: JSON.stringify({ rows: effectiveRows }),
-      });
+      const preview = await apiFetch<ImportPreviewPayload>(
+        '/api/admin/questions/import-preview',
+        {
+          method: 'POST',
+          body: JSON.stringify({ rows: effectiveRows }),
+        }
+      );
+      window.clearInterval(checkTimer);
 
       if (preview.duplicateCount > 0) {
+        setImportProgress(null);
         setImportConflictPreview(preview);
         setConflictDecisions({});
         return;
       }
 
-      await submitBulkImport({});
+      await submitBulkImport({}, preview, effectiveRows);
     } catch (err) {
+      window.clearInterval(checkTimer);
+      setImportProgress(null);
       setError(err instanceof Error ? err.message : 'Failed to inspect import rows.');
     } finally {
+      window.clearInterval(checkTimer);
       setImportChecking(false);
     }
   };
@@ -4092,7 +4332,7 @@ export function AdminDashboardPage({
                 </button>
               </div>
               <div className="max-h-72 overflow-auto border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs space-y-2">
-                {getEffectiveImportRows().slice(0, 8).map((r, i) => (
+                {getEffectiveImportRows(8).map((r, i) => (
                   <div key={i} className="py-2 border-b border-slate-100 dark:border-slate-800/70 space-y-1">
                     <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
                       <span>
@@ -4135,6 +4375,46 @@ export function AdminDashboardPage({
             </div>
           )}
 
+          {importProgress && (
+            <div className="rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-3 text-xs">
+                <span className="font-semibold text-slate-800 dark:text-slate-100">
+                  {importProgress.label}
+                </span>
+                <span className="font-mono font-bold text-blue-700 dark:text-blue-300 tabular-nums shrink-0">
+                  {importProgress.percent}%
+                </span>
+              </div>
+              <div
+                role="progressbar"
+                aria-label="Bulk question import progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={importProgress.percent}
+                className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
+              >
+                <div
+                  className="h-full rounded-full bg-blue-600 dark:bg-blue-500 transition-all duration-300 ease-out"
+                  style={{ width: `${importProgress.percent}%` }}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
+                <span>
+                  {importProgress.phase === 'checking'
+                    ? `Inspecting ${importProgress.total.toLocaleString()} uploaded rows`
+                    : `${importProgress.processed.toLocaleString()} / ${importProgress.total.toLocaleString()} actionable rows`}
+                </span>
+                {importProgress.phase !== 'checking' && (
+                  <span>
+                    {importProgress.imported.toLocaleString()} added ·{' '}
+                    {importProgress.updated.toLocaleString()} edited ·{' '}
+                    {importProgress.skipped.toLocaleString()} skipped
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Duplicate Question Code Confirmation Modal */}
           {importConflictPreview && (
             <div
@@ -4154,10 +4434,14 @@ export function AdminDashboardPage({
                       id="bulk-conflict-title"
                       className="text-base font-display font-bold text-slate-900 dark:text-white"
                     >
-                      Duplicate Question Codes Found ({importConflictPreview.duplicateCount})
+                      Duplicate Question Codes With Changes ({importConflictPreview.duplicateCount})
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                      {importConflictPreview.newCount} new · {importConflictPreview.duplicateCount} matching existing codes · {importConflictPreview.errorCount} validation errors. Choose Edit or Skip for each matching code.
+                      {importConflictPreview.newCount} new · {importConflictPreview.duplicateCount} with changes
+                      {importConflictPreview.unchangedCount > 0
+                        ? ` · ${importConflictPreview.unchangedCount} identical (auto-skipped)`
+                        : ''}{' '}
+                      · {importConflictPreview.errorCount} validation errors. Choose Edit or Skip for each differing code.
                     </p>
                   </div>
                   <button
@@ -4317,6 +4601,32 @@ export function AdminDashboardPage({
                   })}
                 </div>
 
+                {importSubmitting && importProgress && (
+                  <div className="px-6 py-3 border-t border-slate-200 dark:border-slate-800 bg-blue-50/60 dark:bg-blue-950/25 space-y-1.5">
+                    <div className="flex items-center justify-between gap-3 text-xs">
+                      <span className="font-semibold text-slate-800 dark:text-slate-100">
+                        {importProgress.label}
+                      </span>
+                      <span className="font-mono font-bold text-blue-700 dark:text-blue-300 tabular-nums shrink-0">
+                        {importProgress.percent}%
+                      </span>
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-label="Applying bulk import progress"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={importProgress.percent}
+                      className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
+                    >
+                      <div
+                        className="h-full rounded-full bg-blue-600 dark:bg-blue-500 transition-all duration-300 ease-out"
+                        style={{ width: `${importProgress.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-t border-slate-200 dark:border-slate-800">
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {importConflictPreview.duplicates.some((d) => !conflictDecisions[d.code])
@@ -4362,6 +4672,9 @@ export function AdminDashboardPage({
                 <span aria-hidden="true" className="text-slate-400">·</span>
                 <span className="text-slate-600 dark:text-slate-300">
                   Skipped {importResult.skippedCount}
+                  {importResult.unchangedCount && importResult.unchangedCount > 0
+                    ? ` (${importResult.unchangedCount} unchanged auto-skipped)`
+                    : ''}
                 </span>
               </div>
 
@@ -4412,7 +4725,14 @@ export function AdminDashboardPage({
 
               {importResult.skippedQuestions.length > 0 && (
                 <div className="text-slate-600 dark:text-slate-400 pt-1">
-                  Skipped codes: {importResult.skippedQuestions.map((s) => s.code).join(', ')}
+                  Skipped codes:{' '}
+                  {importResult.skippedQuestions
+                    .slice(0, 30)
+                    .map((s) => s.code)
+                    .join(', ')}
+                  {importResult.skippedQuestions.length > 30
+                    ? ` … and ${importResult.skippedQuestions.length - 30} more`
+                    : ''}
                 </div>
               )}
 
@@ -4640,6 +4960,32 @@ export function AdminDashboardPage({
                     </button>
                   </div>
                 </div>
+
+                {examImportProgress && (
+                  <div className="sm:col-span-2 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-3 text-xs">
+                      <span className="font-semibold text-slate-800 dark:text-slate-100">
+                        {examImportProgress.label}
+                      </span>
+                      <span className="font-mono font-bold text-blue-700 dark:text-blue-300 tabular-nums shrink-0">
+                        {examImportProgress.percent}%
+                      </span>
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-label="Full-length test import progress"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={examImportProgress.percent}
+                      className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
+                    >
+                      <div
+                        className="h-full rounded-full bg-blue-600 dark:bg-blue-500 transition-all duration-300 ease-out"
+                        style={{ width: `${examImportProgress.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
