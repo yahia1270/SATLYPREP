@@ -3,6 +3,7 @@
 // dotenv.config() had run, and every .env value (SQL_*, PAYMOB_*, ADMIN_*) would be ignored.
 import './src/server/loadEnv.ts';
 import express from 'express';
+import compression from 'compression';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import questionBankRoutes from './src/server/routes/questionBank.ts';
@@ -56,6 +57,7 @@ async function startServer() {
 
   app.disable('x-powered-by');
   app.set('trust proxy', resolveTrustProxyConfig());
+  app.use(compression());
   app.use(enforceHttpsInProduction);
   app.use(securityHeadersMiddleware);
   app.use('/api', corsPolicyMiddleware);
@@ -129,8 +131,13 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distPath));
+    app.use(
+      '/assets',
+      express.static(path.join(distPath, 'assets'), { maxAge: '1y', immutable: true })
+    );
+    app.use(express.static(distPath, { maxAge: '1h', index: false }));
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
