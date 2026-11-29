@@ -62,11 +62,12 @@ ok(formatNumber(0.1+0.2) === '0.3', 'format');
 // --- table lists, custom fits, subscripts, regression models ---
 const lists = { x_1: [1, 2, 3, 4], y_1: [3.1, 4.9, 7.2, 8.8] };
 const ML = (ts: string[]) => buildModel(ts.map((t, i) => ({ id: String(i), text: t, color: '#000' })), 'rad', lists).items;
-let li = ML(['mean(y_1)', 'median(x_1)', 'sum(x_1)', 'y_1 ~ m x_1 + b', 'frobnicate(x_1,y_1)', 'tab']);
+let li = ML(['mean(y_1)', 'median(x_1)', 'sum(x_1)', 'y_1 ~ m x_1 + b', 'm + b', 'frobnicate(x_1,y_1)']);
 ok(li[0].value === 6 && li[1].value === 2.5 && li[2].value === 10, 'list stats');
 ok(li[3].kind === 'fit' && near(li[3].fit!.params.m, 1.94) && near(li[3].fit!.params.b, 1.15), 'custom ~ fit');
-ok(li[4].kind === 'error' && /Unknown function/.test(li[4].error ?? ''), 'unknown function');
-ok(li[5].missing.join() === 't,a,b', 'slider suggestions in order of appearance: ' + li[5].missing.join());
+ok(li[4].kind === 'value' && near(li[4].value!, 3.09), 'downstream regression params in scope');
+ok(li[5].kind === 'error' && /Unknown function/.test(li[5].error ?? ''), 'unknown function');
+ok(ML(['tab'])[0].missing.join() === 't,a,b', 'slider suggestions in order of appearance');
 const video = regress('linear', [1, 2, 6, 544], [4, 3, 4, 6])!;
 ok(video.equation === 'y = 0.00431728x + 3.65314' && video.r2.toFixed(4) === '0.8614' && video.r!.toFixed(4) === '0.9281', 'linear regression matches the reference example');
 const sin = regress('sinusoidal', Array.from({ length: 24 }, (_, i) => i * 0.5), Array.from({ length: 24 }, (_, i) => 3 * Math.sin(0.8 * (i * 0.5 - 1.2)) + 5))!;

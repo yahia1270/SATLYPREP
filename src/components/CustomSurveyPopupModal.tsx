@@ -68,7 +68,20 @@ export function CustomSurveyPopupModal() {
 
   useEffect(() => {
     const onOpenCustom = (e: Event) => {
-      const detail = (e as CustomEvent<{ surveyId?: number }>).detail;
+      const detail = (
+        e as CustomEvent<{ surveyId?: number; survey?: StudentSurveyItemDTO }>
+      ).detail;
+      if (detail?.survey) {
+        setAnswers(
+          detail.survey.myResponse?.answersJson
+            ? { ...detail.survey.myResponse.answersJson }
+            : {}
+        );
+        setError(null);
+        setSuccessMsg(null);
+        setActiveSurvey(detail.survey);
+        return;
+      }
       if (detail?.surveyId) {
         const cached = surveys.find((s) => s.id === detail.surveyId);
         if (cached) {

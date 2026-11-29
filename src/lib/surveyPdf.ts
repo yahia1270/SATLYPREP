@@ -165,8 +165,14 @@ export function downloadCustomSurveyPdf(summary: SurveyFullSummaryDTO) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(203, 213, 225);
+  const audienceLabel =
+    summary.survey.targetAudience === 'all'
+      ? 'All Users'
+      : summary.survey.targetAudience === 'specific_users'
+      ? `Specific Users (${summary.survey.targetUserIds?.length ?? summary.stats.eligibleUsersCount})`
+      : 'Students Only';
   const metaLine = [
-    `Audience: ${summary.survey.targetAudience === 'all' ? 'All Users' : 'Students Only'}`,
+    `Audience: ${audienceLabel}`,
     `Status: ${summary.survey.isActive ? 'Active' : 'Paused'}`,
     `Exported: ${new Date().toLocaleString()}`,
   ].join('   |   ');

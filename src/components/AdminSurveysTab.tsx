@@ -23,6 +23,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { AdminUserPicker } from './AdminUserPicker.tsx';
 import { formatExamDateDisplay } from '../lib/satDates.ts';
 import {
   downloadCustomSurveyPdf,
@@ -90,6 +91,7 @@ export function AdminSurveysTab({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [targetAudience, setTargetAudience] = useState<SurveyTargetAudience>('students');
+  const [targetUserIds, setTargetUserIds] = useState<number[]>([]);
   const [isActive, setIsActive] = useState(true);
   const [showAsPopup, setShowAsPopup] = useState(true);
   const [allowEdit, setAllowEdit] = useState(false);
@@ -153,6 +155,7 @@ export function AdminSurveysTab({
     setTitle('');
     setDescription('');
     setTargetAudience('students');
+    setTargetUserIds([]);
     setIsActive(true);
     setShowAsPopup(true);
     setAllowEdit(false);
@@ -167,6 +170,7 @@ export function AdminSurveysTab({
     setTitle(survey.title);
     setDescription(survey.description);
     setTargetAudience(survey.targetAudience);
+    setTargetUserIds(Array.isArray(survey.targetUserIds) ? [...survey.targetUserIds] : []);
     setIsActive(survey.isActive);
     setShowAsPopup(survey.showAsPopup);
     setAllowEdit(survey.allowEdit);
@@ -268,6 +272,11 @@ export function AdminSurveysTab({
       return;
     }
 
+    if (targetAudience === 'specific_users' && targetUserIds.length === 0) {
+      onError('Please select at least one user for a specific-users survey.');
+      return;
+    }
+
     for (let i = 0; i < draftQuestions.length; i++) {
       const q = draftQuestions[i];
       if (q.questionText.trim().length < 2) {
@@ -291,6 +300,7 @@ export function AdminSurveysTab({
         title: title.trim(),
         description: description.trim(),
         targetAudience,
+        targetUserIds: targetAudience === 'specific_users' ? targetUserIds : [],
         isActive,
         showAsPopup,
         allowEdit,
@@ -536,7 +546,11 @@ export function AdminSurveysTab({
                         </span>
                         <span aria-hidden="true">·</span>
                         <span>
-                          {s.targetAudience === 'all' ? 'All Users' : 'Students Only'}
+                          {s.targetAudience === 'all'
+                            ? 'All Users'
+                            : s.targetAudience === 'specific_users'
+                            ? `Specific Users (${s.targetUserIds?.length ?? s.eligibleCount})`
+                            : 'Students Only'}
                         </span>
                         <span aria-hidden="true">·</span>
                         <span>{s.showAsPopup ? 'Auto Pop-Out' : 'Settings Only'}</span>
@@ -551,6 +565,18 @@ export function AdminSurveysTab({
                       {s.description && (
                         <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
                           {s.description}
+                        </p>
+                      )}
+                      {s.targetAudience === 'specific_users' && s.targetUsers && s.targetUsers.length > 0 && (
+                        <p className="text-[11px] text-blue-700 dark:text-blue-300 truncate">
+                          Sent to:{' '}
+                          {s.targetUsers
+                            .slice(0, 4)
+                            .map((u) => `${u.displayName} (${u.email})`)
+                            .join(', ')}
+                          {s.targetUsers.length > 4
+                            ? ` +${s.targetUsers.length - 4} more`
+                            : ''}
                         </p>
                       )}
                       <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums pt-0.5">
@@ -574,7 +600,7 @@ export function AdminSurveysTab({
                         onClick={() =>
                           window.dispatchEvent(
                             new CustomEvent('satly:open-custom-survey', {
-                              detail: { surveyId: s.id },
+                              detail: { surveyId: s.id, survey: { ...s, myResponse: null } },
                             })
                           )
                         }
@@ -733,6 +759,7 @@ export function AdminSurveysTab({
                 >
                   <option value="students">Students Only</option>
                   <option value="all">All Users (Students &amp; Admins)</option>
+                  <option value="specific_users">Specific Users (Select Accounts)</option>
                 </select>
               </div>
 
@@ -788,6 +815,15 @@ export function AdminSurveysTab({
               </label>
             </div>
           </div>
+
+          {targetAudience === 'specific_users' && (
+            <AdminUserPicker
+              selectedIds={targetUserIds}
+              onChange={setTargetUserIds}
+              disabled={savingBuilder}
+              label="Survey Recipients (Only selected users will receive this survey)"
+            />
+          )}
 
           {/* Questions List */}
           <div className="space-y-4">
@@ -1063,6 +1099,8 @@ export function AdminSurveysTab({
                         {summary.survey.isActive ? 'Active' : 'Paused'} ·{' '}
                         {summary.survey.targetAudience === 'all'
                           ? 'All Users'
+                          : summary.survey.targetAudience === 'specific_users'
+                          ? `Specific Users (${summary.survey.targetUserIds?.length ?? summary.stats.eligibleUsersCount})`
                           : 'Students Only'}{' '}
                         · {summary.survey.questionCount} Questions
                       </div>
@@ -1074,6 +1112,21 @@ export function AdminSurveysTab({
                           {summary.survey.description}
                         </p>
                       )}
+                      {summary.survey.targetAudience === 'specific_users' &&
+                        summary.survey.targetUsers &&
+                        summary.survey.targetUsers.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 mt-2">
+                            {summary.survey.targetUsers.map((u) => (
+                              <span
+                                key={u.id}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-[11px] text-blue-800 dark:text-blue-200"
+                              >
+                                <span className="font-mono">#{u.memberNumber ?? u.id}</span>
+                                <span>{u.displayName}</span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
                     </div>
                   </div>
 
@@ -1083,7 +1136,10 @@ export function AdminSurveysTab({
                       onClick={() =>
                         window.dispatchEvent(
                           new CustomEvent('satly:open-custom-survey', {
-                            detail: { surveyId: summary.survey.id },
+                            detail: {
+                              surveyId: summary.survey.id,
+                              survey: { ...summary.survey, myResponse: null },
+                            },
                           })
                         )
                       }

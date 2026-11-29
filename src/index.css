@@ -80,9 +80,11 @@ summary:focus-visible,
 .calc-math .katex .mathnormal,
 .calc-math .katex .mathit { font-family: 'STIX Two Text', 'Times New Roman', Times, 'Liberation Serif', serif; font-style: italic; }
 .calc-math .katex { font-size: 1.05em; }
-.calc-math .katex .rule { border-color: #2f6fb5; }
+.calc-math .katex .rule,
+.calc-math .katex .katex-rule { border-color: #2f6fb5; }
 /* blink: hide the text cursor (our only \rule) on alternate beats */
-.calc-math-nocaret .katex .rule { visibility: hidden; }
+.calc-math-nocaret .katex .rule,
+.calc-math-nocaret .katex .katex-rule { visibility: hidden; }
 
 /* Hide scrollbars while preserving keyboard/wheel/touch horizontal panning */
 .no-scrollbar {

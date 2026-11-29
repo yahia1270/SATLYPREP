@@ -13,6 +13,7 @@ import {
 } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../lib/firebase.ts';
 import { validateStrongPassword } from '../lib/passwordPolicy.ts';
+import { getDeviceFingerprintHash } from '../lib/deviceFingerprint.ts';
 import {
   DEFAULT_MONTHLY_PRICE_EGP,
   normalizeMonthlyPriceEgp,
@@ -23,6 +24,8 @@ import {
   normalizeReferralCode,
 } from '../lib/referrals.ts';
 import type { SessionPolicyDTO } from '../lib/newsTypes.ts';
+import { type HideableTabId, sanitizeHiddenTabs } from '../lib/uiSettings.ts';
+import type { ActivePromoDTO } from '../lib/promoTypes.ts';
 import {
   LEGAL_DOCUMENTS_VERSION,
   PENDING_LEGAL_ACCEPT_KEY,
@@ -30,6 +33,11 @@ import {
 } from '../lib/legal.ts';
 
 export type AuthModalMode = 'signin' | 'signup' | 'reset';
+
+export interface SecurityConfig {
+  turnstileEnabled: boolean;
+  turnstileSiteKey: string;
+}
 
 export interface AccountProfile {
   id: number;
@@ -43,6 +51,10 @@ export interface AccountProfile {
   photoUrl: string | null;
   role: 'student' | 'admin';
   trialUsed: boolean;
+  trialStartedAt?: string | null;
+  trialExpiresAt?: string | null;
+  trialEligible?: boolean;
+  trialIneligibleReason?: string | null;
   targetScore: number;
   previousScore: number | null;
   gradeLevel: string | null;
@@ -58,6 +70,8 @@ export interface AccountProfile {
 
 export interface SecurityStatus {
   emailVerified: boolean;
+  emailLoginVerified?: boolean;
+  requiresEmailLoginVerify?: boolean;
   twoFactorEnabled: boolean;
   twoFactorVerified: boolean;
   requiresTwoFactor: boolean;
@@ -149,6 +163,7 @@ interface AuthContextValue {
   firebaseUser: User | null;
   profile: AccountProfile | null;
   securityStatus: SecurityStatus;
+  securityConfig: SecurityConfig;
   subscription: AccountSubscription | null;
   isPremium: boolean;
   inGracePeriod: boolean;
@@ -164,19 +179,26 @@ interface AuthContextValue {
   authModalMode: AuthModalMode;
   openAuthModal: (mode?: AuthModalMode) => void;
   closeAuthModal: () => void;
+  trialModalOpen: boolean;
+  openTrialModal: (onActivated?: () => void | Promise<void>) => void;
+  closeTrialModal: () => void;
+  notifyTrialActivated: () => Promise<void>;
   openUpgradePrompt: (message?: string) => void;
   dismissUpgradePrompt: () => void;
   clearPendingReferralCode: () => void;
   signInWithGoogle: () => Promise<void>;
-  emailSignIn: (email: string, password: string) => Promise<void>;
+  emailSignIn: (email: string, password: string, turnstileToken?: string | null) => Promise<void>;
   emailSignUp: (params: {
     displayName: string;
     email: string;
     password: string;
+    turnstileToken?: string | null;
   }) => Promise<void>;
   requestPasswordReset: (email: string) => Promise<void>;
   resendVerificationEmail: () => Promise<void>;
   refreshEmailVerification: () => Promise<boolean>;
+  verifyEmailLoginCode: (code: string) => Promise<void>;
+  resendEmailLoginCode: () => Promise<void>;
   verifyAdminTwoFactor: (code: string) => Promise<{
     usedBackupCode: boolean;
     remainingBackupCodesCount: number;
@@ -194,6 +216,10 @@ interface AuthContextValue {
   /** Terms & Privacy acceptance status for the signed-in user (null when signed out). */
   legalStatus: LegalStatus | null;
   acceptLegal: () => Promise<void>;
+  hiddenTabs: HideableTabId[];
+  refreshUiSettings: () => Promise<void>;
+  activePromo: ActivePromoDTO | null;
+  refreshActivePromo: () => Promise<void>;
   refreshAccount: () => Promise<void>;
   refreshPricing: () => Promise<void>;
   apiFetch: <T = unknown>(url: string, options?: RequestInit) => Promise<T>;
@@ -207,6 +233,8 @@ const DEFAULT_SESSION_POLICY: SessionPolicyDTO = {
 
 const DEFAULT_SECURITY_STATUS: SecurityStatus = {
   emailVerified: true,
+  emailLoginVerified: true,
+  requiresEmailLoginVerify: false,
   twoFactorEnabled: false,
   twoFactorVerified: true,
   requiresTwoFactor: false,
@@ -246,6 +274,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [securityStatus, setSecurityStatus] = useState<SecurityStatus>(DEFAULT_SECURITY_STATUS);
+  const [securityConfig, setSecurityConfig] = useState<SecurityConfig>(() => {
+    const envSiteKey =
+      typeof import.meta !== 'undefined' &&
+      typeof (import.meta as { env?: Record<string, string | undefined> }).env
+        ?.VITE_TURNSTILE_SITE_KEY === 'string'
+        ? (
+            import.meta as { env?: Record<string, string | undefined> }
+          ).env!.VITE_TURNSTILE_SITE_KEY!.trim()
+        : '';
+    return {
+      turnstileEnabled: Boolean(envSiteKey),
+      turnstileSiteKey: envSiteKey,
+    };
+  });
   const [subscription, setSubscription] = useState<AccountSubscription | null>(null);
   const [isPremium, setIsPremium] = useState(false);
   const [inGracePeriod, setInGracePeriod] = useState(false);
@@ -280,7 +322,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [upgradePrompt, setUpgradePrompt] = useState<UpgradePromptState | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('signin');
+  const [trialModalOpen, setTrialModalOpen] = useState(false);
+  const trialActivatedCallbackRef = useRef<(() => void | Promise<void>) | null>(null);
   const [sessionPolicy, setSessionPolicy] = useState<SessionPolicyDTO>(DEFAULT_SESSION_POLICY);
+  const [hiddenTabs, setHiddenTabs] = useState<HideableTabId[]>([]);
+  const [activePromo, setActivePromo] = useState<ActivePromoDTO | null>(null);
   const [sessionTimeoutWarningSeconds, setSessionTimeoutWarningSeconds] = useState<number | null>(
     null
   );
@@ -304,8 +350,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthModalOpen(false);
   }, []);
 
+  const openTrialModal = useCallback((onActivated?: () => void | Promise<void>) => {
+    trialActivatedCallbackRef.current = onActivated || null;
+    setTrialModalOpen(true);
+  }, []);
+
+  const closeTrialModal = useCallback(() => {
+    setTrialModalOpen(false);
+    trialActivatedCallbackRef.current = null;
+  }, []);
+
+  const notifyTrialActivated = useCallback(async () => {
+    const cb = trialActivatedCallbackRef.current;
+    trialActivatedCallbackRef.current = null;
+    if (cb) {
+      await Promise.resolve(cb()).catch(() => {});
+    }
+  }, []);
+
   const dismissSessionTimedOutNotice = useCallback(() => {
     setSessionTimedOutNotice(null);
+  }, []);
+
+  const refreshActivePromo = useCallback(async () => {
+    try {
+      const res = await fetch('/api/account/active-promo', { credentials: 'include' });
+      if (!res.ok) {
+        setActivePromo(null);
+        return;
+      }
+      const data = (await res.json()) as { promo?: ActivePromoDTO | null };
+      setActivePromo(data.promo ?? null);
+    } catch {
+      setActivePromo(null);
+    }
   }, []);
 
   const clearSignedInState = useCallback(() => {
@@ -326,7 +404,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsPremium(false);
     setInGracePeriod(false);
     setUsage(null);
-  }, []);
+    void refreshActivePromo();
+  }, [refreshActivePromo]);
 
   const clearPendingReferralCode = useCallback(() => {
     setPendingReferralCode(null);
@@ -359,6 +438,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     } catch {
       // Non-blocking fallback to default pricing
+    }
+  }, []);
+
+  const refreshUiSettings = useCallback(async () => {
+    try {
+      const res = await fetch('/api/account/ui-settings', { credentials: 'include' });
+      if (!res.ok) return;
+      const data = (await res.json()) as { hiddenTabs?: unknown };
+      setHiddenTabs(sanitizeHiddenTabs(data.hiddenTabs));
+    } catch {
+      // Non-blocking fallback to default visible tabs
+    }
+  }, []);
+
+  const refreshSecurityConfig = useCallback(async () => {
+    try {
+      const res = await fetch('/api/auth/security-config', { credentials: 'include' });
+      if (!res.ok) return;
+      const data = (await res.json()) as Partial<SecurityConfig>;
+      setSecurityConfig({
+        turnstileEnabled: Boolean(data.turnstileEnabled),
+        turnstileSiteKey: typeof data.turnstileSiteKey === 'string' ? data.turnstileSiteKey : '',
+      });
+    } catch {
+      // Non-blocking fallback to build-time site key
     }
   }, []);
 
@@ -469,7 +573,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const mintServerSessionRaw = useCallback(
-    async (user: User, opts: { forceNew?: boolean; forceRefreshToken?: boolean } = {}) => {
+    async (
+      user: User,
+      opts: { forceNew?: boolean; forceRefreshToken?: boolean; signupRiskScore?: number } = {}
+    ) => {
       const token = await user.getIdToken(Boolean(opts.forceRefreshToken));
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
@@ -484,7 +591,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         method: 'POST',
         credentials: 'include',
         headers,
-        body: JSON.stringify({ forceNew: Boolean(opts.forceNew) }),
+        body: JSON.stringify({
+          forceNew: Boolean(opts.forceNew),
+          ...(typeof opts.signupRiskScore === 'number'
+            ? { signupRiskScore: opts.signupRiskScore }
+            : {}),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (typeof data?.csrfToken === 'string' && data.csrfToken) {
@@ -507,7 +619,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const mintInFlightRef = useRef<{ uid: string; promise: Promise<void> } | null>(null);
 
   const mintServerSession = useCallback(
-    (user: User, opts: { forceNew?: boolean; forceRefreshToken?: boolean } = {}) => {
+    (
+      user: User,
+      opts: { forceNew?: boolean; forceRefreshToken?: boolean; signupRiskScore?: number } = {}
+    ) => {
       // A Google sign-in fires both onAuthStateChanged (→ refreshAccount) and the explicit
       // sign-in handler. Share one in-flight request per user so one sign-in = one session.
       const inflight = mintInFlightRef.current;
@@ -546,6 +661,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         inGracePeriod?: boolean;
         usage: DailyUsage;
         legal?: LegalStatus;
+        hiddenTabs?: unknown;
         billing: {
           paymobConfigured: boolean;
           recurringConfigured?: boolean;
@@ -553,6 +669,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         };
       }>('/api/account/me');
       setProfile(data.user);
+      if (data.hiddenTabs !== undefined) {
+        setHiddenTabs(sanitizeHiddenTabs(data.hiddenTabs));
+      }
       setSecurityStatus(
         data.security || {
           emailVerified: Boolean(data.user.emailVerified ?? true),
@@ -585,6 +704,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       setSubscription(data.subscription);
       setIsPremium(data.isPremium);
+      if (data.isPremium) {
+        setActivePromo(null);
+      } else {
+        void refreshActivePromo();
+      }
       setInGracePeriod(Boolean(data.inGracePeriod ?? data.subscription?.inGracePeriod));
       setUsage(data.usage);
       setLegalStatus(data.legal ?? null);
@@ -638,12 +762,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             };
             const csrfToken = getActiveCsrfToken();
             if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
-            await fetch('/api/account/referrals/claim', {
+            const claimRes = await fetch('/api/account/referrals/claim', {
               method: 'POST',
               credentials: 'include',
               headers,
               body: JSON.stringify({ code: storedCode }),
             });
+            if (claimRes.ok) {
+              const claimData = (await claimRes.json().catch(() => null)) as {
+                status?: string;
+              } | null;
+              if (claimData?.status === 'credited') {
+                const updatedMe = await apiFetch<{
+                  subscription: AccountSubscription;
+                  isPremium: boolean;
+                }>('/api/account/me').catch(() => null);
+                if (updatedMe) {
+                  setSubscription(updatedMe.subscription);
+                  setIsPremium(updatedMe.isPremium);
+                  if (updatedMe.isPremium) {
+                    setActivePromo(null);
+                  }
+                }
+              }
+            }
           } catch {
             // Non-blocking; ignore network errors and clear stale pending token below
           } finally {
@@ -683,6 +825,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
     refreshPricing();
+    refreshUiSettings();
+    void refreshSecurityConfig();
+    void refreshActivePromo();
+    const onUiSettingsUpdated = () => {
+      void refreshUiSettings();
+    };
+    const onNewsOrPromoUpdated = () => {
+      void refreshActivePromo();
+    };
+    window.addEventListener('satly:ui-settings-updated', onUiSettingsUpdated);
+    window.addEventListener('satly:news-updated', onNewsOrPromoUpdated);
+    window.addEventListener('satly:account-updated', onNewsOrPromoUpdated);
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (suppressAutoMintRef.current && user) {
@@ -695,8 +849,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       setLoading(false);
     });
-    return () => unsub();
-  }, [clearSignedInState, refreshAccount, refreshPricing]);
+    return () => {
+      window.removeEventListener('satly:ui-settings-updated', onUiSettingsUpdated);
+      window.removeEventListener('satly:news-updated', onNewsOrPromoUpdated);
+      window.removeEventListener('satly:account-updated', onNewsOrPromoUpdated);
+      unsub();
+    };
+  }, [clearSignedInState, refreshAccount, refreshActivePromo, refreshPricing, refreshSecurityConfig, refreshUiSettings]);
 
   /** Firebase accepted the credentials but our server refused/failed to open a session. */
   const abortPartialSignIn = async () => {
@@ -730,7 +889,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const emailSignIn = async (email: string, password: string) => {
+  const emailSignIn = async (email: string, password: string, turnstileToken?: string | null) => {
     setAuthError(null);
     const cleanEmail = email.trim();
     const checkRes = await fetch('/api/auth/login-attempt', {
@@ -740,7 +899,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
       },
-      body: JSON.stringify({ email: cleanEmail, action: 'check' }),
+      body: JSON.stringify({
+        email: cleanEmail,
+        action: 'check',
+        turnstileToken: turnstileToken || undefined,
+      }),
     });
     if (!checkRes.ok) {
       const checkErr = await checkRes.json().catch(() => ({}));
@@ -792,9 +955,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({ email: cleanEmail, action: 'success' }),
       }).catch(() => {});
 
+      await cred.user.reload().catch(() => {});
+      if (!cred.user.emailVerified) {
+        try {
+          const guardRes = await fetch('/api/auth/verification-resend', {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
+            },
+            body: JSON.stringify({ email: cred.user.email || cleanEmail }),
+          });
+          if (guardRes.ok) {
+            await sendEmailVerification(cred.user).catch(() => {});
+          }
+        } catch {
+          // Non-blocking: user can still click Resend Email on verification modal
+        }
+      }
+
       try {
         sessionMintedUidRef.current = null;
-        await mintServerSession(cred.user, { forceNew: true });
+        await mintServerSession(cred.user, {
+          forceNew: true,
+          forceRefreshToken: Boolean(cred.user.emailVerified),
+        });
       } catch (mintErr) {
         // e.g. banned account or server error: don't leave a half signed-in Firebase user behind
         await abortPartialSignIn();
@@ -812,6 +998,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     displayName: string;
     email: string;
     password: string;
+    turnstileToken?: string | null;
   }) => {
     setAuthError(null);
     const cleanName = params.displayName.trim();
@@ -843,6 +1030,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error(policyData.error || 'Password does not meet security requirements.');
     }
 
+    const deviceFingerprintHash = await getDeviceFingerprintHash().catch(() => null);
+    const registerRes = await fetch('/api/auth/register-attempt', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({
+        email: cleanEmail,
+        turnstileToken: params.turnstileToken || undefined,
+        deviceFingerprintHash: deviceFingerprintHash || undefined,
+      }),
+    });
+    const registerData = (await registerRes.json().catch(() => ({}))) as {
+      allowed?: boolean;
+      error?: string;
+      riskScore?: number;
+    };
+    if (!registerRes.ok || registerData.allowed === false) {
+      throw new Error(
+        registerData.error || 'Registration could not be completed right now. Please try again.'
+      );
+    }
+
+    const signupRiskScore =
+      typeof registerData.riskScore === 'number' && Number.isFinite(registerData.riskScore)
+        ? registerData.riskScore
+        : 0;
+
     suppressAutoMintRef.current = true;
     try {
       const cred = await createUserWithEmailAndPassword(auth, cleanEmail, params.password);
@@ -852,7 +1069,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await sendEmailVerification(cred.user).catch(() => {});
       try {
         sessionMintedUidRef.current = null;
-        await mintServerSession(cred.user, { forceNew: true, forceRefreshToken: true });
+        await mintServerSession(cred.user, {
+          forceNew: true,
+          forceRefreshToken: true,
+          signupRiskScore,
+        });
       } catch (mintErr) {
         await abortPartialSignIn();
         throw mintErr;
@@ -932,6 +1153,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return true;
     }
     return false;
+  };
+
+  const verifyEmailLoginCode = async (code: string) => {
+    const res = await apiFetch<{ verified: boolean; csrfToken?: string }>(
+      '/api/auth/email-login/verify',
+      {
+        method: 'POST',
+        body: JSON.stringify({ code }),
+      }
+    );
+    if (res.csrfToken) {
+      csrfTokenRef.current = res.csrfToken;
+    }
+    setSecurityStatus((prev) => ({
+      ...prev,
+      emailLoginVerified: true,
+      requiresEmailLoginVerify: false,
+    }));
+    await refreshAccount();
+  };
+
+  const resendEmailLoginCode = async () => {
+    await apiFetch('/api/auth/email-login/resend', {
+      method: 'POST',
+    });
   };
 
   const verifyAdminTwoFactor = async (code: string) => {
@@ -1190,6 +1436,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         firebaseUser,
         profile,
         securityStatus,
+        securityConfig,
         subscription,
         isPremium,
         inGracePeriod,
@@ -1205,6 +1452,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         authModalMode,
         openAuthModal,
         closeAuthModal,
+        trialModalOpen,
+        openTrialModal,
+        closeTrialModal,
+        notifyTrialActivated,
         openUpgradePrompt,
         dismissUpgradePrompt,
         clearPendingReferralCode,
@@ -1214,6 +1465,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         requestPasswordReset,
         resendVerificationEmail,
         refreshEmailVerification,
+        verifyEmailLoginCode,
+        resendEmailLoginCode,
         verifyAdminTwoFactor,
         verifyAdminGate,
         lockAdminSession,
@@ -1227,6 +1480,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         deleteAccount,
         legalStatus,
         acceptLegal,
+        hiddenTabs,
+        refreshUiSettings,
+        activePromo,
+        refreshActivePromo,
         refreshAccount,
         refreshPricing,
         apiFetch,

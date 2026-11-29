@@ -100,11 +100,11 @@ export function getSmsProviderLabel(): string {
   return 'Not Configured';
 }
 
-export async function sendAdminSecuritySms(params: {
+export async function sendTransactionalSms(params: {
   message: string;
-  toPhone?: string;
+  toPhone: string;
 }): Promise<{ ok: true; provider: string; to: string } | { ok: false; code: string; error: string }> {
-  const rawTarget = params.toPhone?.trim() || getConfiguredAlertPhone();
+  const rawTarget = params.toPhone.trim();
   const toE164 = normalizeSmsRecipientE164(rawTarget);
 
   const twilio = getTwilioConfig();
@@ -185,4 +185,14 @@ export async function sendAdminSecuritySms(params: {
     code: 'SMS_NOT_CONFIGURED',
     error: `SMS delivery to ${maskPhoneNumber(rawTarget)} requires configuring TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER (or SMS_WEBHOOK_URL) in Settings -> Secrets.`,
   };
+}
+
+export async function sendAdminSecuritySms(params: {
+  message: string;
+  toPhone?: string;
+}): Promise<{ ok: true; provider: string; to: string } | { ok: false; code: string; error: string }> {
+  return sendTransactionalSms({
+    message: params.message,
+    toPhone: params.toPhone?.trim() || getConfiguredAlertPhone(),
+  });
 }

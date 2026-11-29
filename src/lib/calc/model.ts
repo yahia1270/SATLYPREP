@@ -1,5 +1,6 @@
 import { friendlyParseError, isIncompleteError, checkArity, explainNonFinite } from './diagnose.ts';
 import {
+  calledFunctions,
   freeVariables,
   parseLine,
   ParseError,
@@ -13,7 +14,7 @@ import {
 import { DIST_NAMES } from './dist.ts';
 import { TEST_NAMES } from './infer.ts';
 import { compile, compileComplex, compileList, compileMatrix, compilePoint, compileStats, compileTestLabels, type Complex, type EvalEnv, type NumFn, type Scope, type UserFunction } from './evaluate.ts';
-import { levenbergMarquardt } from './analysis.ts';
+import { solveRegression, type RegressionResult, type RegressionStats } from './regression.ts';
 import { splitIdentifier } from './parser.ts';
 
 export interface ExpressionInput {
@@ -89,7 +90,9 @@ export interface ModelItem {
   solveFor?: 'x';
   points?: Array<[number, number]>;
   /** Custom regression results. */
-  fit?: { params: Record<string, number>; r2: number; table: number };
+  fit?: RegressionStats;
+  /** True when this curve is already plotted by its target funcdef (e.g. f(x) ~ y_1 when f(x) is graphed). */
+  suppressGraph?: boolean;
 }
 
 export interface Model {
@@ -106,6 +109,50 @@ const isVar = (n: Node, name?: string): n is { type: 'var'; name: string } =>
 
 function flipOp(op: RelOp): RelOp {
   return op === '<' ? '>' : op === '>' ? '<' : op === '<=' ? '>=' : op === '>=' ? '<=' : op;
+}
+
+function conditionNodes(conds?: Condition[]): Node[] {
+  if (!conds) return [];
+  const out: Node[] = [];
+  const walk = (c: Condition) => {
+    out.push(...c.nodes);
+    if (c.or) walk(c.or);
+  };
+  for (const c of conds) walk(c);
+  return out;
+}
+
+function checkUserCallArity(node: Node, functions: Record<string, UserFunction>): string | null {
+  const walk = (n: Node): string | null => {
+    if (n.type === 'call' && n.name in functions) {
+      const want = functions[n.name].params.length;
+      if (n.args.length !== want) {
+        return `${n.name} expects ${want === 1 ? '1 input' : `${want} inputs`}, got ${n.args.length}.`;
+      }
+    }
+    switch (n.type) {
+      case 'neg': case 'fact': case 'pct': return walk(n.arg);
+      case 'bin': return walk(n.left) ?? walk(n.right);
+      case 'call':
+        for (const a of n.args) { const r = walk(a); if (r) return r; }
+        return null;
+      case 'tuple': case 'list':
+        for (const a of n.items) { const r = walk(a); if (r) return r; }
+        return null;
+      case 'big': return walk(n.lo) ?? walk(n.hi) ?? walk(n.body);
+      case 'deriv': return walk(n.body);
+      case 'member': {
+        const r = walk(n.obj);
+        if (r) return r;
+        for (const a of n.args) { const ar = walk(a); if (ar) return ar; }
+        return null;
+      }
+      case 'range': return walk(n.first) ?? (n.second ? walk(n.second) : null) ?? walk(n.end);
+      case 'index': return walk(n.obj) ?? walk(n.idx);
+      default: return null;
+    }
+  };
+  return walk(node);
 }
 
 export function buildModel(
@@ -155,13 +202,64 @@ export function buildModel(
     }
   );
 
-  // 3. Function definitions.
+  // 3. Function definitions & circular dependency analysis.
   const functions: Record<string, UserFunction> = {};
+  const functionErrors = new Map<string, string>();
   for (const p of parsed) {
     const l = p.line;
     if (l && l.op === '=' && l.lhs.type === 'call' && userFunctionNames.has(l.lhs.name) && l.rhs) {
       const params = l.lhs.args.filter((a) => isVar(a)).map((a) => (a as { name: string }).name);
-      if (params.length === l.lhs.args.length) functions[l.lhs.name] = { params, body: l.rhs };
+      if (params.length === l.lhs.args.length) {
+        if (new Set(params).size !== params.length) {
+          functionErrors.set(l.lhs.name, `Duplicate parameter name in '${l.lhs.name}'.`);
+        }
+        functions[l.lhs.name] = { params, body: l.rhs, restrict: l.restrict };
+      }
+    }
+  }
+
+  const fnDeps = new Map<string, Set<string>>();
+  for (const [name, fn] of Object.entries(functions)) {
+    const deps = new Set<string>();
+    calledFunctions(fn.body, deps);
+    for (const cn of conditionNodes(fn.restrict)) calledFunctions(cn, deps);
+    const userDeps = new Set<string>();
+    for (const d of deps) if (d in functions) userDeps.add(d);
+    fnDeps.set(name, userDeps);
+  }
+  const directCycles = new Set<string>();
+  for (const name of Object.keys(functions)) {
+    const seen = new Set<string>();
+    const stack = [...(fnDeps.get(name) ?? [])];
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      if (cur === name) {
+        directCycles.add(name);
+        break;
+      }
+      if (!seen.has(cur)) {
+        seen.add(cur);
+        for (const nxt of fnDeps.get(cur) ?? []) stack.push(nxt);
+      }
+    }
+  }
+  for (const name of directCycles) {
+    functionErrors.set(name, `Circular definition: '${name}' cannot reference itself.`);
+  }
+  for (const name of Object.keys(functions)) {
+    if (functionErrors.has(name)) continue;
+    const seen = new Set<string>();
+    const stack = [...(fnDeps.get(name) ?? [])];
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      if (directCycles.has(cur)) {
+        functionErrors.set(name, `Circular definition involving '${cur}'.`);
+        break;
+      }
+      if (!seen.has(cur)) {
+        seen.add(cur);
+        for (const nxt of fnDeps.get(cur) ?? []) stack.push(nxt);
+      }
     }
   }
   const env: EvalEnv = { angleMode, functions, lists };
@@ -192,32 +290,71 @@ export function buildModel(
     else if (rhs.type === 'call' && TEST_NAMES.has(rhs.name)) tests[name] = rhs;
     else if (rhs.type === 'member' && rhs.name === 'null') tests[name] = rhs;
   }
-  for (let pass = 0; pass < varDefs.size + 1; pass++) {
-    let progressed = false;
-    for (const [name, rhs] of varDefs) {
-      if (name in scope || name in complexScope || name in points || name in dists || name in tests || name in matrices || name in userLists) continue;
-      const deps = [...freeVariables(rhs)].filter((v) => !GRAPH_VARS.has(v) && !(complexMode && v === 'i'));
-      if (deps.every((d) => d in scope || d in complexScope || d in points || d in dists || d in tests || d in matrices || d in userLists || d in lists)) {
-        const pf = compilePoint(rhs, env);
-        const mf = pf ? null : compileMatrix(rhs, env);
-        const lf = pf || mf ? null : compileList(rhs, env);
-        if (pf) points[name] = pf(scope);
-        else if (mf) matrices[name] = mf(scope);
-        else if (lf) {
-          userLists[name] = lf(scope);
-          allLists[name] = userLists[name];
-        } else if (complexMode) {
-          const z = compileComplex(rhs, env)(scope, complexScope);
-          if (Math.abs(z[1]) >= 1e-12) {
-            complexScope[name] = z;
-          } else {
-            scope[name] = z[0];
-          }
-        } else scope[name] = compile(rhs, env)(scope);
-        progressed = true;
+  const resolveVarDefs = () => {
+    for (let pass = 0; pass < varDefs.size + 1; pass++) {
+      let progressed = false;
+      for (const [name, rhs] of varDefs) {
+        if (name in scope || name in complexScope || name in points || name in dists || name in tests || name in matrices || name in userLists) continue;
+        const deps = [...freeVariables(rhs)].filter((v) => !GRAPH_VARS.has(v) && !(complexMode && v === 'i'));
+        if (deps.every((d) => d in scope || d in complexScope || d in points || d in dists || d in tests || d in matrices || d in userLists || d in lists || d in allLists)) {
+          const pf = compilePoint(rhs, env);
+          const mf = pf ? null : compileMatrix(rhs, env);
+          const lf = pf || mf ? null : compileList(rhs, env);
+          if (pf) points[name] = pf(scope);
+          else if (mf) matrices[name] = mf(scope);
+          else if (lf) {
+            userLists[name] = lf(scope);
+            allLists[name] = userLists[name];
+          } else if (complexMode) {
+            const z = compileComplex(rhs, env)(scope, complexScope);
+            if (Math.abs(z[1]) >= 1e-12) {
+              complexScope[name] = z;
+            } else {
+              scope[name] = z[0];
+            }
+          } else scope[name] = compile(rhs, env)(scope);
+          progressed = true;
+        }
       }
+      if (!progressed) break;
     }
-    if (!progressed) break;
+  };
+  resolveVarDefs();
+
+  // Pre-resolve regressions so fitted parameters & residuals are available to expressions both above and below,
+  // and each valid regression gets a sequential residual index (e_1, e_2, ...).
+  let nextResidualIdx = 0;
+  const precomputedFits = new Map<string, RegressionResult>();
+  for (const p of parsed) {
+    if (p.error || !p.line || p.line.op !== '~') continue;
+    const { lhs, rhs, restrict } = p.line;
+    if (!rhs) {
+      precomputedFits.set(p.input.id, { success: false, error: 'Incomplete regression expression' });
+      continue;
+    }
+    const called = new Set<string>();
+    for (const n of [lhs, rhs, ...conditionNodes(restrict)]) calledFunctions(n, called);
+    const badFn = [...called].find((fnName) => functionErrors.has(fnName));
+    if (badFn) {
+      precomputedFits.set(p.input.id, { success: false, error: functionErrors.get(badFn)! });
+      continue;
+    }
+    const arityErr = [lhs, rhs, ...conditionNodes(restrict)].map((n) => checkUserCallArity(n, functions)).find(Boolean);
+    if (arityErr) {
+      precomputedFits.set(p.input.id, { success: false, error: arityErr });
+      continue;
+    }
+    const res = solveRegression(lhs, rhs, env, scope, complexMode);
+    if (res.success) {
+      const resIdx = ++nextResidualIdx;
+      res.stats.residualIndex = resIdx;
+      Object.assign(scope, res.stats.params);
+      allLists[`e_${resIdx}`] = res.stats.residuals;
+    }
+    precomputedFits.set(p.input.id, res);
+  }
+  if (precomputedFits.size > 0) {
+    resolveVarDefs();
   }
 
   // Variables a graph may use without being "missing": x, y, defined vars, function params.
@@ -227,7 +364,7 @@ export function buildModel(
     const known = new Set([...GRAPH_VARS, ...Object.keys(scope), ...Object.keys(complexScope), ...Object.keys(points), ...Object.keys(dists), ...Object.keys(tests), ...Object.keys(matrices), ...Object.keys(userLists), 'ans', ...(complexMode ? ['i'] : []), ...extra]);
     // variables used inside called user functions are bound by their params
     // in order of first appearance, like the slider suggestions students see
-    return [...vars].filter((v) => !known.has(v) && !(v in functions) && !(v in lists));
+    return [...vars].filter((v) => !known.has(v) && !(v in functions) && !(v in allLists));
   };
 
   const buildItem = ({ input, line, error, incomplete, hint }: (typeof parsed)[number]): ModelItem => {
@@ -246,59 +383,64 @@ export function buildModel(
     const vars = new Set<string>();
     all.forEach((n) => freeVariables(n, vars));
 
-    // Custom regression: y_1 ~ m x_1 + b
-    if (op === '~' && rhs) {
-      const yName = isVar(lhs) ? /^y_(\d+)$/.exec(lhs.name) : null;
-      if (!yName) return { ...base, kind: 'error', error: 'Write the model as y_1 ~ …, using the table’s y₁ and x₁' };
-      const t = Number(yName[1]);
-      const xs = lists[`x_${t}`] ?? [];
-      const ys = lists[`y_${t}`] ?? [];
-      const rhsVars = [...freeVariables(rhs)].filter(
-        (v) => v !== `x_${t}` && !GRAPH_VARS.has(v) && !(v in scope) && !(v in functions)
-      ).sort();
-      if (rhsVars.length === 0) return { ...base, kind: 'error', error: 'Add at least one unknown to fit (like m and b)' };
-      if (!freeVariables(rhs).has(`x_${t}`)) return { ...base, kind: 'error', error: `The model must use x_${t}` };
-      if (xs.length < rhsVars.length) return { ...base, kind: 'error', error: 'Not enough points in the table to fit this model' };
-      const f = compile(rhs, env);
-      const evalAt = (x: number, p: number[]) => {
-        const sc: Scope = Object.create(scope);
-        sc[`x_${t}`] = x;
-        rhsVars.forEach((n, i) => (sc[n] = p[i]));
-        return f(sc);
-      };
-      let best: number[] = rhsVars.map(() => 1);
-      let bestCost = Infinity;
-      for (const init of [1, 0.1, 5]) {
-        const p = levenbergMarquardt(evalAt, xs, ys, rhsVars.map(() => init));
-        const cost = xs.reduce((a, x, i) => a + (ys[i] - evalAt(x, p)) ** 2, 0);
-        if (cost < bestCost) {
-          best = p;
-          bestCost = cost;
-        }
+    // Desmos-style regression operator: lhs ~ rhs
+    if (op === '~') {
+      if (!rhs) return { ...base, kind: 'error', error: 'Incomplete regression expression' };
+      const res = precomputedFits.get(input.id) ?? solveRegression(lhs, rhs, env, scope, complexMode);
+      if (!res.success) {
+        return { ...base, kind: 'error', error: res.error };
       }
-      const mu = ys.reduce((a, b) => a + b, 0) / ys.length;
-      const ssTot = ys.reduce((a, y) => a + (y - mu) ** 2, 0);
       return {
         ...base,
         kind: 'fit',
-        fx: (x) => evalAt(x, best),
-        fit: {
-          params: Object.fromEntries(rhsVars.map((n, i) => [n, best[i]])),
-          r2: ssTot === 0 ? 1 : 1 - bestCost / ssTot,
-          table: t,
-        },
+        fx: res.predict,
+        fit: res.stats,
       };
     }
 
     // Function definition
     if (op === '=' && lhs.type === 'call' && lhs.name in functions && rhs) {
+      if (functionErrors.has(lhs.name)) {
+        return { ...base, kind: 'error', varName: lhs.name, error: functionErrors.get(lhs.name)! };
+      }
+      const rhsAndRestrict = [rhs, ...conditionNodes(line.restrict)];
+      const arityErr = rhsAndRestrict.map((n) => checkUserCallArity(n, functions)).find(Boolean);
+      if (arityErr) {
+        return { ...base, kind: 'error', varName: lhs.name, error: arityErr };
+      }
       const fn = functions[lhs.name];
-      const missing = missingIn([rhs], fn.params);
-      if (fn.params.length === 1 && fn.params[0] === 'x' && missing.length === 0) {
+      const missing = missingIn(rhsAndRestrict, fn.params);
+      if (missing.length > 0) {
+        const eqIdx = input.text.indexOf('=');
+        const rhsText = eqIdx >= 0 ? input.text.slice(eqIdx + 1) : input.text;
+        const looksLikeFuncCall = missing.some((v) => new RegExp(`(?:^|[^A-Za-z0-9_])${v}\\s*\\(`).test(rhsText));
+        return {
+          ...base,
+          kind: 'error',
+          varName: lhs.name,
+          missing,
+          error: looksLikeFuncCall
+            ? `Undefined function or variable: ${missing.join(', ')}. Define it or add a slider.`
+            : `Define ${missing.join(', ')} or add a slider`,
+        };
+      }
+      if (fn.params.length === 1 && fn.params[0] === 'x') {
         const f = compile(rhs, env);
         return { ...base, kind: 'funcdef', varName: lhs.name, fx: (x) => f(Object.assign(Object.create(scope), { x })) };
       }
-      return { ...base, kind: 'funcdef', varName: lhs.name, missing };
+      return { ...base, kind: 'funcdef', varName: lhs.name };
+    }
+
+    const rowNodes = [...all, ...conditionNodes(line.restrict)];
+    const calledInRow = new Set<string>();
+    rowNodes.forEach((n) => calledFunctions(n, calledInRow));
+    const badCalled = [...calledInRow].find((fnName) => functionErrors.has(fnName));
+    if (badCalled) {
+      return { ...base, kind: 'error', error: functionErrors.get(badCalled)! };
+    }
+    const rowArityErr = rowNodes.map((n) => checkUserCallArity(n, functions)).find(Boolean);
+    if (rowArityErr) {
+      return { ...base, kind: 'error', error: rowArityErr };
     }
 
     // Point and distribution variables
@@ -345,8 +487,18 @@ export function buildModel(
       return { ...base, kind: 'points', points: pts, missing };
     }
 
-    const missing = missingIn(all);
-    if (missing.length > 0) return { ...base, kind: 'error', missing, error: `Define ${missing.join(', ')} or add a slider` };
+    const missing = missingIn(rowNodes);
+    if (missing.length > 0) {
+      const looksLikeFuncCall = missing.some((v) => new RegExp(`(?:^|[^A-Za-z0-9_])${v}\\s*\\(`).test(input.text));
+      return {
+        ...base,
+        kind: 'error',
+        missing,
+        error: looksLikeFuncCall
+          ? `Undefined function or variable: ${missing.join(', ')}. Define ${missing.join(', ')} or add a slider.`
+          : `Define ${missing.join(', ')} or add a slider`,
+      };
+    }
 
     const withXY = (f: NumFn) => (x: number, y: number) => f(Object.assign(Object.create(scope), { x, y }));
     const withX = (f: NumFn) => (x: number) => f(Object.assign(Object.create(scope), { x }));
@@ -492,11 +644,27 @@ export function buildModel(
     return out;
   };
   scope.ans = NaN;
-  const items: ModelItem[] = parsed.map((p) => {
-    const it = restrictItem(buildItem(p), p.line?.restrict);
-    if (it.kind === 'value' && it.value !== undefined && !it.op && !Number.isNaN(it.value)) scope.ans = it.value;
-    return it;
-  });
+  const items: ModelItem[] = [];
+  for (const p of parsed) {
+    const raw = buildItem(p);
+    const it = restrictItem(raw, p.line?.restrict);
+    if (it.kind === 'value' && it.value !== undefined && !it.op && !Number.isNaN(it.value)) {
+      scope.ans = it.value;
+    }
+    items.push(it);
+  }
+
+  const graphedFuncs = new Set<string>();
+  for (const it of items) {
+    if (it.kind === 'funcdef' && it.varName && it.fx) {
+      graphedFuncs.add(it.varName);
+    }
+  }
+  for (const it of items) {
+    if (it.kind === 'fit' && it.fit?.targetFunc && graphedFuncs.has(it.fit.targetFunc)) {
+      it.suppressGraph = true;
+    }
+  }
 
   return { items, scope, env };
 }

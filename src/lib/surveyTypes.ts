@@ -6,7 +6,15 @@ export type SurveyQuestionType =
   | 'rating'
   | 'number';
 
-export type SurveyTargetAudience = 'students' | 'all';
+export type SurveyTargetAudience = 'students' | 'all' | 'specific_users';
+
+export interface TargetUserSummaryDTO {
+  id: number;
+  memberNumber: number | null;
+  displayName: string;
+  email: string;
+  role: 'student' | 'admin';
+}
 
 export interface SurveyQuestionDTO {
   id: number;
@@ -23,6 +31,8 @@ export interface SurveyListItemDTO {
   title: string;
   description: string;
   targetAudience: SurveyTargetAudience;
+  targetUserIds?: number[];
+  targetUsers?: TargetUserSummaryDTO[];
   isActive: boolean;
   showAsPopup: boolean;
   allowEdit: boolean;

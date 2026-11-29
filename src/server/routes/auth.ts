@@ -1,16 +1,30 @@
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
-import { and, eq, isNull, ne } from 'drizzle-orm';
+import { and, count, desc, eq, gt, gte, isNull, ne } from 'drizzle-orm';
 import QRCode from 'qrcode';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
   adminGateSettings,
+  emailLoginChallenges,
+  trialClaims,
   userSessions,
   users,
 } from '../../db/schema.ts';
 import { ensureSeeded } from '../../db/seed.ts';
-import { BannedAccountError, getOrCreateUser, getUserWithSubscription } from '../../db/users.ts';
+import {
+  BannedAccountError,
+  findBanRecord,
+  getOrCreateUser,
+  getUserWithSubscription,
+} from '../../db/users.ts';
+import { canonicalizeEmail, isDisposableEmailDomain } from '../../lib/emailCanonical.ts';
+import { evaluateAbuseRiskScore, hashAntiAbuseSignal } from '../helpers/antiAbuse.ts';
+import {
+  getTurnstileSiteKey,
+  isTurnstileConfigured,
+  verifyTurnstileToken,
+} from '../helpers/turnstile.ts';
 import { adminAuth } from '../../lib/firebase-admin.ts';
 import { validateStrongPassword } from '../../lib/passwordPolicy.ts';
 import {
@@ -59,6 +73,8 @@ import {
   verifyAndConsumeBackupCode,
   verifyTotpCode,
 } from '../helpers/totp.ts';
+import { generateSixDigitOtp, hashOtpCode, verifyOtpCodeHash } from '../helpers/otp.ts';
+import { isEmailConfigured, sendTransactionalEmail } from '../services/email.ts';
 
 const router = Router();
 
@@ -128,7 +144,51 @@ const adminGateVerifyLimiter = createRateLimiter({
   message: 'Too many administrator access code attempts. Please wait 15 minutes and try again.',
 });
 
-// 0. Issue or return double-submit CSRF token cookie
+const emailLoginVerifyLimiter = createRateLimiter({
+  bucket: 'auth-email-login-verify',
+  maxAttempts: 10,
+  windowMs: 15 * 60 * 1000,
+  keyFn: (req) => {
+    const authReq = req as AuthRequest;
+    return `${getClientIp(req)}:${authReq.dbUser?.id ?? 'anon'}`;
+  },
+  message: 'Too many email login verification attempts. Please wait 15 minutes and try again.',
+});
+
+async function issueEmailLoginVerificationCode(params: {
+  userId: number;
+  sessionId: number;
+  email: string;
+}) {
+  const code = generateSixDigitOtp();
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 10 * 60 * 1000);
+
+  await db.insert(emailLoginChallenges).values({
+    userId: params.userId,
+    sessionId: params.sessionId,
+    otpHash: hashOtpCode(code),
+    attempts: 0,
+    expiresAt,
+    createdAt: now,
+  });
+
+  await sendTransactionalEmail({
+    toEmail: params.email,
+    subject: 'Your SatlyPrep Sign-In Verification Code',
+    text: `Your SatlyPrep email sign-in verification code is ${code}. It expires in 10 minutes. If you did not try to sign in, you can safely ignore this message.`,
+  });
+}
+
+// 0. Public authentication security config (only exposes public Turnstile site key, never secrets)
+router.get('/security-config', (_req, res) => {
+  res.json({
+    turnstileEnabled: isTurnstileConfigured(),
+    turnstileSiteKey: getTurnstileSiteKey(),
+  });
+});
+
+// 0b. Issue or return double-submit CSRF token cookie
 router.get('/csrf', (req, res) => {
   const cookies = parseCookies(req.headers.cookie);
   let csrfToken = String(cookies[SATLY_CSRF_COOKIE] || '').trim();
@@ -158,10 +218,11 @@ router.post('/password-policy', (req, res) => {
 });
 
 // 2. Rate-limited login guard (tracks repeated failed sign-in attempts per IP + email)
-router.post('/login-attempt', (req, res) => {
+router.post('/login-attempt', async (req, res) => {
   const schema = z.object({
     email: z.string().trim().email().max(200),
     action: z.enum(['check', 'failure', 'success']).default('check'),
+    turnstileToken: z.string().max(4096).optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
@@ -277,7 +338,159 @@ router.post('/login-attempt', (req, res) => {
     });
   }
 
+  if (isTurnstileConfigured()) {
+    const tsResult = await verifyTurnstileToken({
+      token: parsed.data.turnstileToken,
+      remoteIp: ip,
+      expectedAction: 'signin',
+    });
+    if (!tsResult.ok) {
+      return res.status(tsResult.status || 403).json({
+        error: tsResult.error,
+        code: tsResult.code,
+      });
+    }
+  }
+
   res.json({ allowed: true });
+});
+
+// 2b. Rate-limited registration guard (Turnstile + canonical email / disposable domain + supplementary device risk)
+router.post('/register-attempt', async (req, res) => {
+  const schema = z.object({
+    email: z.string().trim().email().max(200),
+    turnstileToken: z.string().max(4096).optional(),
+    deviceFingerprintHash: z.string().trim().max(128).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+
+  const ip = getClientIp(req);
+  const normEmail = parsed.data.email.toLowerCase();
+  const canonicalEmail = canonicalizeEmail(normEmail);
+
+  const ipBudget = consumeRateLimit({
+    bucket: 'register-ip',
+    key: ip,
+    maxAttempts: 8,
+    windowMs: 60 * 60 * 1000,
+  });
+  const emailBudget = consumeRateLimit({
+    bucket: 'register-email',
+    key: canonicalEmail || normEmail,
+    maxAttempts: 4,
+    windowMs: 15 * 60 * 1000,
+  });
+
+  const blockedBudget = !ipBudget.allowed ? ipBudget : !emailBudget.allowed ? emailBudget : null;
+  res.setHeader('RateLimit-Limit', String((blockedBudget || ipBudget).limit));
+  res.setHeader('RateLimit-Remaining', String((blockedBudget || ipBudget).remaining));
+
+  if (blockedBudget) {
+    logAuditedAlert(`auth-rl:register:${ip}`, 60_000, {
+      eventType: 'REGISTRATION_RATE_LIMIT_EXCEEDED',
+      severity: 'alert',
+      req,
+      userEmail: normEmail,
+      endpoint: '/api/auth/register-attempt',
+      details: {
+        limit: blockedBudget.limit,
+        retryAfterSeconds: blockedBudget.retryAfterSeconds,
+      },
+    });
+    res.setHeader('Retry-After', String(blockedBudget.retryAfterSeconds));
+    return res.status(429).json({
+      error: `Too many registration attempts. Please try again in ${Math.ceil(
+        blockedBudget.retryAfterSeconds / 60
+      )} minute(s).`,
+      code: 'RATE_LIMITED',
+      retryAfterSeconds: blockedBudget.retryAfterSeconds,
+    });
+  }
+
+  if (isDisposableEmailDomain(normEmail)) {
+    return res.status(400).json({
+      error: 'Temporary or disposable email domains cannot be used to create an account.',
+      code: 'DISPOSABLE_EMAIL_NOT_ALLOWED',
+    });
+  }
+
+  const ban = await findBanRecord(null, normEmail);
+  if (ban) {
+    const err = new BannedAccountError(ban.reason);
+    return res.status(403).json({
+      error: err.message,
+      code: 'ACCOUNT_BANNED',
+      reason: err.reason,
+    });
+  }
+
+  const tsResult = await verifyTurnstileToken({
+    token: parsed.data.turnstileToken,
+    remoteIp: ip,
+    expectedAction: 'signup',
+  });
+  if (!tsResult.ok) {
+    return res.status(tsResult.status || 403).json({
+      error: tsResult.error,
+      code: tsResult.code,
+    });
+  }
+
+  const now = new Date();
+  const ipHash = hashAntiAbuseSignal('ip', ip);
+  const fpHash = hashAntiAbuseSignal('device', parsed.data.deviceFingerprintHash);
+  const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+  let recentSameIpClaims = 0;
+  let recentSameDeviceClaims = 0;
+
+  if (ipHash) {
+    const [ipRow] = await db
+      .select({ cnt: count() })
+      .from(trialClaims)
+      .where(and(eq(trialClaims.ipHash, ipHash), gte(trialClaims.createdAt, dayAgo)));
+    recentSameIpClaims = Number(ipRow?.cnt ?? 0);
+  }
+  if (fpHash) {
+    const [fpRow] = await db
+      .select({ cnt: count() })
+      .from(trialClaims)
+      .where(and(eq(trialClaims.deviceFingerprintHash, fpHash), gte(trialClaims.createdAt, weekAgo)));
+    recentSameDeviceClaims = Number(fpRow?.cnt ?? 0);
+  }
+
+  const risk = evaluateAbuseRiskScore({
+    email: normEmail,
+    recentSameIpClaims,
+    recentSameDeviceClaims,
+    hasDeviceFingerprint: Boolean(fpHash),
+  });
+
+  if (risk.riskLevel !== 'low') {
+    void logSecurityEvent({
+      eventType: 'SIGNUP_SUPPLEMENTARY_RISK_SIGNAL',
+      severity: risk.riskLevel === 'high' ? 'warning' : 'info',
+      req,
+      userEmail: normEmail,
+      endpoint: '/api/auth/register-attempt',
+      details: {
+        riskScore: risk.riskScore,
+        riskLevel: risk.riskLevel,
+        riskReasons: risk.riskReasons,
+        blockedSolelyByDeviceFingerprint: risk.blockedSolelyByDeviceFingerprint,
+      },
+    });
+  }
+
+  res.json({
+    allowed: true,
+    riskScore: risk.riskScore,
+    riskLevel: risk.riskLevel,
+  });
 });
 
 // 3. Strictly rate-limited password-reset guard (max 3 per 15 min per IP + email)
@@ -384,12 +597,19 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
 
   try {
     const decoded = await adminAuth.verifyIdToken(token);
+    const isPasswordProvider = decoded.firebase?.sign_in_provider === 'password';
+    const signupRiskScore =
+      typeof req.body?.signupRiskScore === 'number' && Number.isFinite(req.body.signupRiskScore)
+        ? Math.max(0, Math.min(100, Math.round(req.body.signupRiskScore)))
+        : 0;
     await getOrCreateUser({
       uid: decoded.uid,
       email: decoded.email || `${decoded.uid}@users.satly.app`,
       emailVerified: decoded.email_verified === true,
+      enforcePasswordEmailVerified: isPasswordProvider,
       displayName: decoded.name || null,
       photoUrl: decoded.picture || null,
+      signupRiskScore,
     });
 
     const dbUser = await getUserWithSubscription(decoded.uid);
@@ -445,14 +665,18 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
 
     let csrfToken = String(cookies[SATLY_CSRF_COOKIE] || '').trim();
     const userAgent = String(req.headers['user-agent'] || '');
+    const requiresEmailOtpOnFreshPasswordSignIn =
+      isPasswordProvider && Boolean(dbUser.emailVerified) && isEmailConfigured();
 
     if (shouldRotateExisting && session) {
+      const emailLoginVerified = requiresEmailOtpOnFreshPasswordSignIn ? false : true;
       const rotated = await rotateDbSession({
         oldSessionId: session.id,
         userId: dbUser.id,
         userAgent,
         ipAddress: getClientIp(req),
         twoFactorVerified: !dbUser.twoFactorEnabled,
+        emailLoginVerified,
         adminGateVerified: false,
       });
       session = rotated.session;
@@ -460,14 +684,26 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
       csrfToken = generateCsrfToken();
       setCsrfCookie(res, req, csrfToken);
       recentSessionMints.delete(`${dbUser.id}|${decoded.iat}|${userAgent}`);
+      if (!emailLoginVerified) {
+        await issueEmailLoginVerificationCode({
+          userId: dbUser.id,
+          sessionId: session.id,
+          email: dbUser.email,
+        }).catch((err) => {
+          console.error('Failed to send email login OTP:', err);
+        });
+      }
     } else if (!session) {
+      const emailLoginVerified = requiresEmailOtpOnFreshPasswordSignIn ? false : true;
       // One sign-in = one session. If the same Firebase ID token (same iat) on the same device
       // already minted a session moments ago (e.g. onAuthStateChanged + explicit sign-in call
       // racing), reuse that mint instead of creating a duplicate.
       const dedupeKey = `${dbUser.id}|${decoded.iat}|${userAgent}`;
       pruneRecentSessionMints();
       let mint = recentSessionMints.get(dedupeKey);
+      let mintedFreshNow = false;
       if (!mint) {
+        mintedFreshNow = true;
         mint = {
           at: Date.now(),
           promise: createDbSession({
@@ -475,6 +711,7 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
             userAgent,
             ipAddress: getClientIp(req),
             twoFactorVerified: !dbUser.twoFactorEnabled,
+            emailLoginVerified,
             adminGateVerified: false,
           }),
         };
@@ -491,11 +728,22 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
       setSessionCookie(res, req, created.rawToken);
       csrfToken = generateCsrfToken();
       setCsrfCookie(res, req, csrfToken);
+      if (mintedFreshNow && !session.emailLoginVerified) {
+        await issueEmailLoginVerificationCode({
+          userId: dbUser.id,
+          sessionId: session.id,
+          email: dbUser.email,
+        }).catch((err) => {
+          console.error('Failed to send email login OTP:', err);
+        });
+      }
     } else if (!csrfToken) {
       csrfToken = generateCsrfToken();
       setCsrfCookie(res, req, csrfToken);
     }
 
+    const emailLoginVerified = session.emailLoginVerified ?? true;
+    const requiresEmailLoginVerify = Boolean(dbUser.emailVerified && !emailLoginVerified);
     const twoFactorVerified = dbUser.twoFactorEnabled ? session.twoFactorVerified : true;
     const requiresTwoFactor =
       dbUser.role === 'admin' && dbUser.twoFactorEnabled && !twoFactorVerified;
@@ -510,6 +758,8 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
       emailVerified: dbUser.emailVerified,
       security: {
         emailVerified: dbUser.emailVerified,
+        emailLoginVerified,
+        requiresEmailLoginVerify,
         twoFactorEnabled: dbUser.twoFactorEnabled,
         twoFactorVerified,
         requiresTwoFactor,
@@ -529,6 +779,133 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
     res.status(401).json({ error: 'Invalid or expired authentication token.' });
   }
 });
+
+// 5b. Verify email sign-in 6-digit verification code (when transactional email is configured)
+router.post(
+  '/email-login/verify',
+  requireAuthAllowUnverified,
+  emailLoginVerifyLimiter,
+  async (req: AuthRequest, res) => {
+    try {
+      const user = req.dbUser!;
+      const session = req.dbSession;
+      if (!session) {
+        return res.status(401).json({ error: 'Active sign-in session not found.' });
+      }
+      if (session.emailLoginVerified) {
+        return res.json({ verified: true });
+      }
+
+      const schema = z.object({ code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code.') });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Enter the 6-digit verification code from your email.' });
+      }
+
+      const now = new Date();
+      const [challenge] = await db
+        .select()
+        .from(emailLoginChallenges)
+        .where(
+          and(
+            eq(emailLoginChallenges.userId, user.id),
+            eq(emailLoginChallenges.sessionId, session.id),
+            isNull(emailLoginChallenges.consumedAt),
+            gt(emailLoginChallenges.expiresAt, now)
+          )
+        )
+        .orderBy(desc(emailLoginChallenges.id))
+        .limit(1);
+
+      if (!challenge) {
+        return res.status(400).json({ error: 'Verification code expired. Click Resend Code to get a new one.' });
+      }
+
+      if (challenge.attempts >= 5) {
+        return res.status(429).json({
+          error: 'Too many incorrect codes. Click Resend Code to generate a fresh verification code.',
+        });
+      }
+
+      const matches = verifyOtpCodeHash(parsed.data.code, challenge.otpHash);
+      if (!matches) {
+        await db
+          .update(emailLoginChallenges)
+          .set({ attempts: challenge.attempts + 1 })
+          .where(eq(emailLoginChallenges.id, challenge.id));
+        return res.status(400).json({ error: 'Invalid verification code. Please try again.' });
+      }
+
+      await db
+        .update(emailLoginChallenges)
+        .set({ consumedAt: now })
+        .where(eq(emailLoginChallenges.id, challenge.id));
+
+      clearRateLimit('auth-email-login-verify', `${getClientIp(req)}:${user.id}`);
+
+      const rotated = await rotateDbSession({
+        oldSessionId: session.id,
+        userId: user.id,
+        userAgent: String(req.headers['user-agent'] || ''),
+        ipAddress: getClientIp(req),
+        twoFactorVerified: session.twoFactorVerified,
+        emailLoginVerified: true,
+        adminGateVerified: false,
+      });
+      setSessionCookie(res, req, rotated.rawToken);
+      const csrfToken = generateCsrfToken();
+      setCsrfCookie(res, req, csrfToken);
+
+      res.json({ verified: true, csrfToken });
+    } catch (error) {
+      console.error('Error in POST /api/auth/email-login/verify:', error);
+      res.status(500).json({ error: 'Failed to verify sign-in code.' });
+    }
+  }
+);
+
+router.post(
+  '/email-login/resend',
+  requireAuthAllowUnverified,
+  async (req: AuthRequest, res) => {
+    try {
+      const user = req.dbUser!;
+      const session = req.dbSession;
+      if (!session) {
+        return res.status(401).json({ error: 'Active sign-in session not found.' });
+      }
+      if (session.emailLoginVerified) {
+        return res.json({ sent: true, alreadyVerified: true });
+      }
+      if (!isEmailConfigured()) {
+        return res.status(400).json({ error: 'Email delivery is not configured.' });
+      }
+
+      const rl = consumeRateLimit({
+        bucket: 'auth-email-login-resend',
+        key: `${getClientIp(req)}:${user.id}`,
+        maxAttempts: 3,
+        windowMs: 10 * 60 * 1000,
+      });
+      if (!rl.allowed) {
+        return res.status(429).json({
+          error: `Please wait ${rl.retryAfterSeconds}s before requesting another code.`,
+        });
+      }
+
+      await issueEmailLoginVerificationCode({
+        userId: user.id,
+        sessionId: session.id,
+        email: user.email,
+      });
+
+      res.json({ sent: true });
+    } catch (error) {
+      console.error('Error in POST /api/auth/email-login/resend:', error);
+      res.status(500).json({ error: 'Failed to resend sign-in verification code.' });
+    }
+  }
+);
 
 // 6. Log out current session & clear HttpOnly cookie
 router.post('/logout', async (req, res) => {

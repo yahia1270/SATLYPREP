@@ -91,7 +91,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
     isPremium,
     subscription,
     inGracePeriod,
+    hiddenTabs,
+    activePromo,
   } = useAuth();
+  const isTabHidden = (tabId: string) => hiddenTabs.includes(tabId as (typeof hiddenTabs)[number]);
   const [dashboardData, setDashboardData] = useState<DashboardAnalytics | null>(null);
   const [publicOverview, setPublicOverview] = useState<PublicOverview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -167,7 +170,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                 ? `${profile.studyGoal} · Target Score: ${profile.targetScore}${
                     profile.previousScore ? ` (Last: ${profile.previousScore})` : ''
                   }`
-                : 'Practice with Question Banks organized by Digital SAT skill, timed FLASH drills, and adaptive full-length simulations modeled on the Digital SAT format.'}
+                : 'Practice by SAT skill in the Question Bank, build speed with Timed Questions, and take full-length practice tests.'}
             </p>
           </div>
 
@@ -215,9 +218,9 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                 </a>
               ) : usage ? (
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-4 py-3">
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Today’s Free Quota</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Today’s Free Limit</div>
                   <div className="text-sm font-semibold tabular-nums mt-1">
-                    {usage.dailyQuestionAttempts}/{usage.dailyQuestionLimit} Qs ·{' '}
+                    {usage.dailyQuestionAttempts}/{usage.dailyQuestionLimit} Questions ·{' '}
                     {usage.dailyRushSessions}/{usage.dailyRushLimit} FLASH
                   </div>
                 </div>
@@ -379,7 +382,9 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
       <DailyQuestionsSection />
 
       {/* Quick Actions */}
+      {(!isTabHidden('question-bank') || !isTabHidden('rush') || !isTabHidden('tests')) && (
       <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {!isTabHidden('question-bank') && (
         <a
           href="#question-bank"
             onClick={(e) => navLinkClick(e, () => onNavigate('question-bank'))}
@@ -393,10 +398,12 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             Open Question Bank
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Practice Reading &amp; Writing and Math across all 29 Digital SAT skills.
+            Practice Reading &amp; Writing and Math step by step across every SAT topic.
           </p>
         </a>
+        )}
 
+        {!isTabHidden('rush') && (
         <a
           href="#rush"
             onClick={(e) => navLinkClick(e, () => onNavigate('rush'))}
@@ -410,11 +417,12 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             Start FLASH
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Timed high-speed drills (15s–60s/question) to sharpen pacing and accuracy.
+            Timed Questions to sharpen pacing and accuracy.
           </p>
         </a>
+        )}
 
-        {publishedExamCount === 0 ? (
+        {!isTabHidden('tests') && (publishedExamCount === 0 ? (
           <div
             aria-disabled="true"
             className="text-left rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 p-5 opacity-80"
@@ -429,7 +437,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
               Full-Length Tests
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Full-length tests are coming soon. Use FLASH or the Question Bank to build your baseline.
+              Full-length tests are coming soon. Start practicing with FLASH or the Question Bank!
             </p>
           </div>
         ) : (
@@ -446,11 +454,12 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             Start Full-Length Test
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Full 98-question, 134-minute adaptive simulation modeled on the Digital SAT format.
+            Take a complete, realistic Digital SAT practice test from start to finish.
           </p>
         </a>
-        )}
+        ))}
       </section>
+      )}
 
       {/* Subject Completion + Core Analytics */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -460,6 +469,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
               Question Bank Completion
             </h2>
+            {!isTabHidden('question-bank') && (
             <a
               href="#question-bank"
             onClick={(e) => navLinkClick(e, () => onNavigate('question-bank'))}
@@ -467,12 +477,14 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             >
               Open Bank
             </a>
+            )}
           </div>
 
           <div className="space-y-4">
             {/* Reading & Writing */}
             <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40">
               <div className="flex items-center justify-between mb-2">
+                {!isTabHidden('question-bank') ? (
                 <a
                   href="#question-bank-rw"
             onClick={(e) => navLinkClick(e, () => onNavigate('question-bank-rw'))}
@@ -480,6 +492,11 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                 >
                   Reading &amp; Writing
                 </a>
+                ) : (
+                <span className="inline-block text-sm font-semibold text-slate-900 dark:text-white">
+                  Reading &amp; Writing
+                </span>
+                )}
                 <span className="text-xs font-mono text-slate-600 dark:text-slate-300 tabular-nums">
                   {rw ? `${rw.uniqueSolved}/${rw.totalQuestions} (${rw.completionPct}%)` : '—'}
                 </span>
@@ -495,6 +512,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             {/* Math */}
             <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40">
               <div className="flex items-center justify-between mb-2">
+                {!isTabHidden('question-bank') ? (
                 <a
                   href="#question-bank-math"
             onClick={(e) => navLinkClick(e, () => onNavigate('question-bank-math'))}
@@ -502,6 +520,11 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                 >
                   Math
                 </a>
+                ) : (
+                <span className="inline-block text-sm font-semibold text-slate-900 dark:text-white">
+                  Math
+                </span>
+                )}
                 <span className="text-xs font-mono text-slate-600 dark:text-slate-300 tabular-nums">
                   {math ? `${math.uniqueSolved}/${math.totalQuestions} (${math.completionPct}%)` : '—'}
                 </span>
@@ -522,6 +545,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
               Performance Snapshot
             </h2>
+            {!isTabHidden('progress') && (
             <a
               href="#progress"
             onClick={(e) => navLinkClick(e, () => onNavigate('progress'))}
@@ -529,6 +553,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             >
               Detailed Progress
             </a>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800">
@@ -612,7 +637,8 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                     </span>
                   </div>
                 ))}
-                {dashboardData.recommendations.recentIncorrectQuestions.length > 0 && (
+                {!isTabHidden('saved') &&
+                dashboardData.recommendations.recentIncorrectQuestions.length > 0 && (
                   <a
                     href="#saved"
             onClick={(e) => navLinkClick(e, () => onNavigate('saved'))}
@@ -625,8 +651,9 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             ) : (
               <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center">
                 <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Complete a few Question Bank or FLASH items to generate personalized weak-topic recommendations.
+                  Answer a few practice questions to see which topics to focus on next.
                 </p>
+                {!isTabHidden('question-bank') && (
                 <a
                   href="#question-bank"
             onClick={(e) => navLinkClick(e, () => onNavigate('question-bank'))}
@@ -634,6 +661,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                 >
                   Start Practicing
                 </a>
+                )}
               </div>
             )}
           </section>
@@ -667,12 +695,85 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             ) : (
               <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center">
                 <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Your recent practice sessions, FLASH sprints, and full-length exams will appear here.
+                  Your recent practice sessions, FLASH sets, and practice tests will show up here.
                 </p>
               </div>
             )}
           </section>
         </div>
+      )}
+
+      {/* Dashboard Pro Hero Promo Card matching screenshot */}
+      {!isPremium && activePromo && (
+        <section className="relative overflow-hidden rounded-2xl border border-emerald-500/30 dark:border-emerald-500/30 bg-gradient-to-r from-emerald-950/40 via-blue-950/40 to-slate-900 p-6 sm:p-8 shadow-xl">
+          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+            <div className="space-y-3 max-w-xl">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-300 text-xs font-bold uppercase tracking-wider">
+                <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                <span>{activePromo.badgeLabel}</span>
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-white">
+                Reach your score goal 4× faster with Pro
+              </h2>
+              <div className="space-y-2 pt-1 text-slate-200 text-sm">
+                <div className="flex items-center gap-2">
+                  <div className="h-5 w-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                    <Check className="h-3.5 w-3.5" />
+                  </div>
+                  <span>Unlimited practice questions across all Reading, Writing &amp; Math topics</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="h-5 w-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                    <Check className="h-3.5 w-3.5" />
+                  </div>
+                  <span>Unlimited Timed Questions (FLASH) &amp; step-by-step explanations</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="h-5 w-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                    <Check className="h-3.5 w-3.5" />
+                  </div>
+                  <span>Full access to every full-length practice test &amp; mistake review</span>
+                </div>
+              </div>
+
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      window.localStorage.setItem(PENDING_PROMO_STORAGE_KEY, activePromo.code);
+                    } catch {
+                      // ignore
+                    }
+                    onNavigate('subscribe');
+                  }}
+                  className="inline-flex items-center gap-2 bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-slate-950 font-bold px-6 py-3 rounded-xl text-sm transition shadow-lg cursor-pointer"
+                >
+                  <span>View plans {activePromo.formattedDiscount}</span>
+                  <ArrowRight className="h-4 w-4 stroke-[2.5]" />
+                </button>
+              </div>
+            </div>
+
+            {/* Right graphic badge matching screenshot */}
+            <div className="shrink-0 flex items-center justify-center">
+              <div className="relative flex items-center justify-center p-8 sm:p-10 rounded-2xl bg-gradient-to-tr from-amber-500/30 via-amber-400/20 to-blue-500/20 border border-amber-400/40 shadow-2xl backdrop-blur-md">
+                <div className="absolute inset-0 bg-amber-400/10 blur-2xl rounded-full" />
+                <div className="relative flex flex-col items-center text-center gap-2">
+                  <div className="h-14 w-14 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-300 text-slate-950 flex items-center justify-center shadow-lg">
+                    <Crown className="h-8 w-8 fill-slate-950/20" />
+                  </div>
+                  <span className="font-display font-extrabold text-2xl tracking-wider text-amber-300">
+                    PRO
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-300 tracking-tight bg-slate-900/60 px-2 py-0.5 rounded-md border border-slate-700/60">
+                    {activePromo.title}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
       )}
     </div>
   );

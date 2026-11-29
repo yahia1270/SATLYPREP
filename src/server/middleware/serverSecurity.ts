@@ -99,10 +99,16 @@ export function securityHeadersMiddleware(req: Request, res: Response, next: Nex
   res.setHeader(
     'Content-Security-Policy',
     [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob:",
+      "font-src 'self' data:",
+      "connect-src 'self' https: wss:",
       "object-src 'none'",
       "base-uri 'self'",
       `form-action 'self' ${paymobJoin}`,
-      `frame-src 'self' ${paymobJoin} https://*.firebaseapp.com https://accounts.google.com`,
+      `frame-src 'self' ${paymobJoin} https://*.firebaseapp.com https://accounts.google.com https://challenges.cloudflare.com`,
     ].join('; ')
   );
 

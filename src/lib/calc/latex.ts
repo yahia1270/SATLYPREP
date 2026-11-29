@@ -1,5 +1,25 @@
-import { CARET, PLACEHOLDER, parseLine, type Condition, type Node, type RelOp } from './parser.ts';
+import { CARET, PLACEHOLDER, SEL_END, SEL_START, parseLine, type Condition, type Node, type RelOp } from './parser.ts';
 import { groupDigits } from './evaluate.ts';
+
+const CARET_TEX = '{\\color{#2f6fb5}\\rule[-0.25em]{0.07em}{1.15em}}';
+const SUB_CARET_TEX = '{\\color{#2f6fb5}\\rule[-0.10em]{0.06em}{0.54em}}';
+const SEL_START_TEX = '{\\color{#010101}\\rule{0em}{1em}}';
+const SEL_END_TEX = '{\\color{#010102}\\rule{0em}{1em}}';
+const SUB_SEL_START_TEX = '{\\color{#010101}\\rule{0em}{0.43em}}';
+const SUB_SEL_END_TEX = '{\\color{#010102}\\rule{0em}{0.43em}}';
+
+const isMarker = (n: Node): boolean =>
+  n.type === 'var' && (n.name === CARET || n.name === SEL_START || n.name === SEL_END);
+
+const endsWithMarker = (n: Node): boolean =>
+  isMarker(n) ||
+  (n.type === 'bin' &&
+    !n.paren &&
+    (n.op === '*' || n.op === '^' || n.op === '/' || n.op === '+' || n.op === '-') &&
+    endsWithMarker(n.right));
+
+const startsWithMarker = (n: Node): boolean =>
+  isMarker(n) || (n.type === 'bin' && n.op === '*' && !n.paren && startsWithMarker(n.left));
 
 /** Precedence used to decide where parentheses are needed when printing. */
 const PREC = { add: 1, mul: 2, neg: 3, pow: 4, atom: 5 } as const;
@@ -73,7 +93,9 @@ function toLatexCore(n: Node): string {
       if (n.name === 'theta') return '\\theta ';
       if (n.name === 'infinity') return '\\infty ';
       if (n.name === PLACEHOLDER) return '{\\color{#c4c4c4}\\blacksquare}';
-      if (n.name === CARET) return '{\\color{#2f6fb5}\\rule[-0.25em]{0.07em}{1.15em}}';
+      if (n.name === CARET) return CARET_TEX;
+      if (n.name === SEL_START) return SEL_START_TEX;
+      if (n.name === SEL_END) return SEL_END_TEX;
       if (TRIG_LIKE.has(n.name)) return `\\${n.name}\\ `;
       const sub = /^([A-Za-zπθτ]|pi|tau|theta)_(.+)$/.exec(n.name);
       if (sub) {
@@ -85,10 +107,10 @@ function toLatexCore(n: Node): string {
             : sub[1] === 'tau' || sub[1] === 'τ'
             ? '\\tau '
             : sub[1];
-        const body = sub[2].replace(
-          new RegExp(CARET, 'g'),
-          '{\\color{#2f6fb5}\\rule[-0.18em]{0.06em}{0.95em}}'
-        );
+        const body = sub[2]
+          .replace(new RegExp(CARET, 'g'), SUB_CARET_TEX)
+          .replace(new RegExp(SEL_START, 'g'), SUB_SEL_START_TEX)
+          .replace(new RegExp(SEL_END, 'g'), SUB_SEL_END_TEX);
         return `${base}_{${body}}`;
       }
       return n.name.length > 1 ? `\\operatorname{${n.name}}\\ ` : n.name;
@@ -112,11 +134,16 @@ function toLatexCore(n: Node): string {
       }
       if (op === '+') return `${wrap(left, PREC.add)}+${wrap(right, PREC.add)}`;
       if (op === '-') return `${wrap(left, PREC.add)}-${wrap(right, PREC.mul)}`;
-      // multiplication: juxtapose (2x, 3(x+1)) unless two numbers meet (2·3)
+      // multiplication: juxtapose (2x, 3(x+1)) unless two numbers meet (2·3) or explicit '*'
       const l = wrap(left, PREC.mul);
       const r = right.type === 'neg' ? paren(toLatex(right)) : wrap(right, PREC.mul);
       const rightIsParenthesized = right.type === 'neg' || prec(right) < PREC.mul;
-      const needDot = !rightIsParenthesized && (startsWithNumber(right) || left.type === 'fact');
+      const explicitMul = Boolean(n.explicit);
+      const needDot =
+        !rightIsParenthesized &&
+        ((startsWithNumber(right) && (explicitMul || !endsWithMarker(left))) ||
+          left.type === 'fact' ||
+          (explicitMul && startsWithMarker(right) && startsWithNumber(left)));
       return needDot ? `${l}\\cdot ${r}` : `${l}${r}`;
     }
     case 'big': {
@@ -207,6 +234,29 @@ export function lenientLatex(text: string, userFunctions: Set<string>, group = f
   try {
     return withGrouping(group, () => {
       const line = parseLine(text, userFunctions, true);
+      const lhs = toLatex(line.lhs);
+      return (line.op && line.rhs ? `${lhs}${REL_LATEX[line.op]}${toLatex(line.rhs)}` : lhs) + restrictLatex(line.restrict);
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** LaTeX for a row with a visible selection range [start, end] marked by zero-width color rules. */
+export function selectionLatex(
+  text: string,
+  start: number,
+  end: number,
+  userFunctions: Set<string>,
+  group = false
+): string | null {
+  const s = Math.max(0, Math.min(text.length, Math.min(start, end)));
+  const e = Math.max(s, Math.min(text.length, Math.max(start, end)));
+  if (s === e) return editingLatex(text, s, userFunctions, group);
+  const marked = text.slice(0, s) + SEL_START + text.slice(s, e) + SEL_END + text.slice(e);
+  try {
+    return withGrouping(group, () => {
+      const line = parseLine(marked, userFunctions, true);
       const lhs = toLatex(line.lhs);
       return (line.op && line.rhs ? `${lhs}${REL_LATEX[line.op]}${toLatex(line.rhs)}` : lhs) + restrictLatex(line.restrict);
     });

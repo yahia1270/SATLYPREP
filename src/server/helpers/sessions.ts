@@ -140,11 +140,28 @@ export function timingSafeCsrfMatch(cookieVal: string | undefined, headerVal: st
 }
 
 export function isAdminSessionBindingValid(
-  _session: typeof userSessions.$inferSelect,
-  _req: Request
+  session: typeof userSessions.$inferSelect,
+  req: Request
 ): boolean {
-  // Lenient session binding for admin to prevent unexpected re-prompts on dynamic proxies
-  return true;
+  // Bind admin sessions to the originating User-Agent summary and IP range so a
+  // stolen session cookie cannot be replayed from a different device/network.
+  // Tolerate subnet-level IP changes (via getClientIpRangeKey) to avoid spurious
+  // lockouts behind dynamic proxies, but require the User-Agent to match.
+  try {
+    const storedUa = String(session.userAgent || '').trim();
+    const currentUa = summarizeUserAgent(req.headers['user-agent']);
+    if (storedUa && storedUa !== currentUa) return false;
+
+    const storedIp = String(session.ipAddress || '').trim();
+    if (storedIp) {
+      const currentIp = getClientIpRangeKey(getClientIp(req));
+      const storedRange = getClientIpRangeKey(storedIp);
+      if (storedRange && currentIp && storedRange !== currentIp) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function isAdminGateFresh(session: typeof userSessions.$inferSelect): boolean {
@@ -179,6 +196,7 @@ export async function createDbSession(params: {
   userAgent?: string;
   ipAddress?: string;
   twoFactorVerified?: boolean;
+  emailLoginVerified?: boolean;
   adminGateVerified?: boolean;
 }) {
   const rawToken = crypto.randomBytes(32).toString('hex');
@@ -194,6 +212,7 @@ export async function createDbSession(params: {
       userAgent: summarizeUserAgent(params.userAgent),
       ipAddress: (params.ipAddress || '').slice(0, 64),
       twoFactorVerified: Boolean(params.twoFactorVerified),
+      emailLoginVerified: params.emailLoginVerified ?? true,
       adminGateVerified: Boolean(params.adminGateVerified),
       adminGateVerifiedAt: params.adminGateVerified ? now : null,
       createdAt: now,
@@ -212,6 +231,7 @@ export async function rotateDbSession(params: {
   userAgent?: string;
   ipAddress?: string;
   twoFactorVerified?: boolean;
+  emailLoginVerified?: boolean;
   adminGateVerified?: boolean;
 }) {
   const rawToken = crypto.randomBytes(32).toString('hex');
@@ -259,6 +279,7 @@ export async function rotateDbSession(params: {
         userAgent: summarizeUserAgent(params.userAgent),
         ipAddress: (params.ipAddress || '').slice(0, 64),
         twoFactorVerified: Boolean(params.twoFactorVerified),
+        emailLoginVerified: params.emailLoginVerified ?? true,
         adminGateVerified: Boolean(params.adminGateVerified),
         adminGateVerifiedAt: params.adminGateVerified ? now : null,
         createdAt: now,

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import { referralCodes, referrals, users } from '../../db/schema.ts';
 import {
+  REFERRAL_MAX_PER_USER,
   REFERRAL_NEW_USER_WINDOW_MS,
   isValidReferralCodeFormat,
   maskReferredEmail,
@@ -13,12 +14,14 @@ import {
 import { AuthRequest, requireAuth } from '../../middleware/auth.ts';
 import { getEffectiveSubscription } from '../helpers/analytics.ts';
 import {
-  creditReferrerSubscription,
+  creditReferralProDays,
   evaluateAllPendingReferralsForReferrer,
   evaluateReferralQualificationForUser,
+  getCreditedReferralCountForReferrer,
   getReferralPolicy,
   getSolvedQuestionCountForUser,
   getSolvedQuestionCountMapForUsers,
+  hasReachedReferralCap,
 } from '../helpers/referralRewards.ts';
 
 const router = Router();
@@ -95,6 +98,7 @@ router.get('/validate/:code', async (req, res) => {
       db
         .select({
           code: referralCodes.code,
+          userId: referralCodes.userId,
           isActive: referralCodes.isActive,
           referrerDisplayName: users.displayName,
           isBanned: users.isBanned,
@@ -111,12 +115,22 @@ router.get('/validate/:code', async (req, res) => {
       return res.status(404).json({ valid: false, error: 'Invite link is inactive or not found.' });
     }
 
+    const creditedCount = await getCreditedReferralCountForReferrer(row.userId);
+    if (hasReachedReferralCap(creditedCount, policy.maxReferralsPerUser)) {
+      return res.status(409).json({
+        valid: false,
+        limitReached: true,
+        error: `This invite link has reached the maximum of ${policy.maxReferralsPerUser} referrals.`,
+      });
+    }
+
     res.json({
       valid: true,
       code: row.code,
       referrerDisplayName: row.referrerDisplayName,
       rewardDaysPerSignup: policy.rewardDays,
       requiredQuestions: policy.requiredQuestions,
+      maxReferrals: policy.maxReferralsPerUser,
     });
   } catch (error) {
     console.error('Error in GET /api/account/referrals/validate/:code:', error);
@@ -175,12 +189,17 @@ router.get('/', requireAuth, async (req: AuthRequest, res) => {
     );
     const qualifiedSignups = referralRows.filter((r) => r.status === 'credited').length;
     const pendingSignups = referralRows.filter((r) => r.status === 'pending').length;
+    const maxReferrals = policy.maxReferralsPerUser ?? REFERRAL_MAX_PER_USER;
+    const limitReached = hasReachedReferralCap(qualifiedSignups, maxReferrals);
 
     res.json({
       activeCode: activeCodeRow?.code || null,
       codeCreatedAt: activeCodeRow?.createdAt ? activeCodeRow.createdAt.toISOString() : null,
       rewardDaysPerSignup: policy.rewardDays,
       requiredQuestions: policy.requiredQuestions,
+      maxReferrals,
+      remainingReferrals: Math.max(0, maxReferrals - qualifiedSignups),
+      limitReached,
       totalSignups: referralRows.length,
       qualifiedSignups,
       pendingSignups,
@@ -239,15 +258,27 @@ router.post('/generate', requireAuth, async (req: AuthRequest, res) => {
       return res.status(400).json({ error: 'Invalid generate request.' });
     }
 
-    const [activeCode, policy] = await Promise.all([
-      generateUniqueInviteCodeForUser(req.dbUser!.id, parsed.data.regenerate),
+    const [creditedCount, policy] = await Promise.all([
+      getCreditedReferralCountForReferrer(req.dbUser!.id),
       getReferralPolicy(),
     ]);
+
+    if (hasReachedReferralCap(creditedCount, policy.maxReferralsPerUser)) {
+      return res.status(409).json({
+        error: `You have reached the maximum limit of ${policy.maxReferralsPerUser} referrals.`,
+      });
+    }
+
+    const activeCode = await generateUniqueInviteCodeForUser(
+      req.dbUser!.id,
+      parsed.data.regenerate
+    );
 
     res.json({
       activeCode,
       rewardDaysPerSignup: policy.rewardDays,
       requiredQuestions: policy.requiredQuestions,
+      maxReferrals: policy.maxReferralsPerUser,
     });
   } catch (error) {
     console.error('Error in POST /api/account/referrals/generate:', error);
@@ -295,6 +326,7 @@ router.post('/claim', requireAuth, async (req: AuthRequest, res) => {
         })
         .from(users)
         .where(eq(users.id, codeRow.userId))
+        .for('update')
         .limit(1);
 
       if (!referrer || referrer.isBanned) {
@@ -307,6 +339,15 @@ router.post('/claim', requireAuth, async (req: AuthRequest, res) => {
         referrer.email.trim().toLowerCase() === normEmail
       ) {
         return { status: 400 as const, error: 'You cannot use your own referral invite link.' };
+      }
+
+      const policy = await getReferralPolicy(tx);
+      const creditedCount = await getCreditedReferralCountForReferrer(referrer.id, tx);
+      if (hasReachedReferralCap(creditedCount, policy.maxReferralsPerUser)) {
+        return {
+          status: 409 as const,
+          error: `This invite link has reached the maximum of ${policy.maxReferralsPerUser} referrals.`,
+        };
       }
 
       const accountAgeMs = Date.now() - new Date(currentUser.createdAt).getTime();
@@ -329,7 +370,6 @@ router.post('/claim', requireAuth, async (req: AuthRequest, res) => {
         return { status: 409 as const, error: 'This account has already claimed a referral invite.' };
       }
 
-      const policy = await getReferralPolicy(tx);
       const solvedCount = await getSolvedQuestionCountForUser(currentUser.id, tx);
       const alreadyQualified = solvedCount >= policy.requiredQuestions;
       const now = new Date();
@@ -347,7 +387,9 @@ router.post('/claim', requireAuth, async (req: AuthRequest, res) => {
       });
 
       if (alreadyQualified) {
-        await creditReferrerSubscription(tx, referrer.id, policy.rewardDays);
+        // Grant Pro days to BOTH inviter and invited user!
+        await creditReferralProDays(tx, referrer.id, policy.rewardDays);
+        await creditReferralProDays(tx, currentUser.id, policy.rewardDays);
       }
 
       return {

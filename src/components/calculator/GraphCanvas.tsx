@@ -661,7 +661,7 @@ export function GraphCanvas({
 
     for (const it of visible) {
       const width = selectedId === it.id ? 4.25 : 3.75;
-      if ((it.kind === 'explicit-y' || it.kind === 'funcdef' || it.kind === 'fit') && it.fx) plotFx(it.fx, it.color, width);
+      if (!it.suppressGraph && (it.kind === 'explicit-y' || it.kind === 'funcdef' || it.kind === 'fit') && it.fx) plotFx(it.fx, it.color, width);
       if (it.kind === 'ineq-y' && it.fx) plotFx(it.fx, it.color, width, it.strict, it.shade);
       if (it.kind === 'explicit-x' && it.fy) plotFy(it.fy, it.color, width);
     }

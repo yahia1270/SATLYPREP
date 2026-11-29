@@ -1,5 +1,6 @@
 export const REFERRAL_REWARD_DAYS = 3;
 export const REFERRAL_REQUIRED_QUESTIONS = 25;
+export const REFERRAL_MAX_PER_USER = 5;
 export const REFERRAL_NEW_USER_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const PENDING_REFERRAL_STORAGE_KEY = 'satly_pending_ref_code';
 

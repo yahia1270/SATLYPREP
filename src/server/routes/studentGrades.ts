@@ -6,6 +6,7 @@ import { studentGradeImages, studentGradeVerifications } from '../../db/schema.t
 import { checkPublicStudentName } from '../../lib/publicStudentName.ts';
 import { AuthRequest, optionalAuth } from '../../middleware/auth.ts';
 import { isAdminUser, parsePositiveIntId } from '../helpers/dbPermissions.ts';
+import { getHiddenTabs } from '../helpers/uiSettings.ts';
 import { logSecurityEvent } from '../helpers/securityAudit.ts';
 
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024; // 3 MB decoded binary image limit
@@ -172,6 +173,9 @@ export const studentGradesRouter = Router();
 studentGradesRouter.get('/', optionalAuth, async (req: AuthRequest, res) => {
   try {
     const canViewDrafts = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
+    if (!canViewDrafts && (await getHiddenTabs()).includes('student-grades')) {
+      return res.status(404).json({ error: 'Student Results is currently unavailable.' });
+    }
     const includeUnpublished =
       canViewDrafts && String(req.query.includeUnpublished || '').toLowerCase() === 'true';
 
@@ -229,6 +233,9 @@ studentGradesRouter.get('/:id/image', optionalAuth, async (req: AuthRequest, res
     }
 
     const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
+    if (!isAdmin && (await getHiddenTabs()).includes('student-grades')) {
+      return res.status(404).json({ error: 'Student Results is currently unavailable.' });
+    }
     if (!row.isPublished && !isAdmin) {
       return res.status(404).json({ error: 'Student grade image not found.' });
     }

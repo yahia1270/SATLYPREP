@@ -1,6 +1,13 @@
+import type { TargetUserSummaryDTO } from './surveyTypes.ts';
+
 export type NewsCategory = 'promo' | 'news' | 'update' | 'alert';
 
-export type NewsTargetAudience = 'all' | 'new_users' | 'free_users' | 'premium_users';
+export type NewsTargetAudience =
+  | 'all'
+  | 'new_users'
+  | 'free_users'
+  | 'premium_users'
+  | 'specific_users';
 
 export type NewsCtaRoute =
   | 'none'
@@ -22,6 +29,8 @@ export interface NewsAnnouncementDTO {
   ctaLabel: string | null;
   ctaRoute: NewsCtaRoute;
   targetAudience: NewsTargetAudience;
+  targetUserIds?: number[];
+  targetUsers?: TargetUserSummaryDTO[];
   showToGuests: boolean;
   showAsPopup: boolean;
   showOnce: boolean;

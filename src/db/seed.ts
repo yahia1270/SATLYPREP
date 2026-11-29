@@ -3,7 +3,9 @@ import { count, eq } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   adminGateSettings,
+  discountCodes,
   domains,
+  newsAnnouncements,
   rushSettings,
   subjects,
   topics,
@@ -45,8 +47,52 @@ async function ensureAdminGateSeeded(): Promise<void> {
   });
 }
 
+async function ensureDiscountsAndNewsSeeded(): Promise<void> {
+  const [{ value: existingDiscountCount }] = await db
+    .select({ value: count() })
+    .from(discountCodes);
+
+  if (Number(existingDiscountCount) === 0) {
+    await db.insert(discountCodes).values({
+      code: 'WELCOME50',
+      description: 'Black Friday & Welcome Sale 50% Off',
+      discountType: 'percent',
+      discountValue: 50,
+      firstPurchaseOnly: true,
+      maxUsesPerUser: 1,
+      isActive: true,
+      startsAt: new Date(Date.now() - 60_000),
+      expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+    });
+  }
+
+  const [{ value: existingNewsCount }] = await db
+    .select({ value: count() })
+    .from(newsAnnouncements);
+
+  if (Number(existingNewsCount) === 0) {
+    await db.insert(newsAnnouncements).values({
+      title: 'Black Friday Sale 50% off',
+      body: 'Reach your score goal 4× faster with Pro! Unlock unlimited questions, FLASH timed drills, and full-length adaptive tests at 50% off.',
+      badgeLabel: '50% OFF',
+      category: 'promo',
+      promoCode: 'WELCOME50',
+      ctaLabel: 'Get 50% off',
+      ctaRoute: 'subscribe',
+      targetAudience: 'new_users',
+      showToGuests: true,
+      showAsPopup: false,
+      showOnce: false,
+      isActive: true,
+      startsAt: new Date(Date.now() - 60_000),
+      expiresAt: new Date(Date.now() + 6 * 3600 * 1000 + 33 * 60 * 1000 + 51 * 1000),
+    });
+  }
+}
+
 async function runSeed(): Promise<void> {
   await ensureAdminGateSeeded();
+  await ensureDiscountsAndNewsSeeded();
 
   const [{ value: existingSubjectCount }] = await db
     .select({ value: count() })
