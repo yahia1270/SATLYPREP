@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../context/AuthContext.tsx';
 import { MathText } from './MathText.tsx';
 import { EngineQuestion, QuestionEngineModal } from './QuestionEngineModal.tsx';
+import { restoreActiveSession } from '../lib/engineSession.ts';
 
 export interface DailyQuestionCardData {
   id: number;
@@ -169,7 +170,7 @@ export function DailyChallengePopup() {
   const [activeSession, setActiveSession] = useState<{
     sessionId: number;
     questions: EngineQuestion[];
-  } | null>(null);
+  } | null>(() => restoreActiveSession('daily-popup'));
 
   const markSeenLocal = useCallback(
     (dateKey: string) => {
@@ -361,6 +362,7 @@ export function DailyChallengePopup() {
 
       {activeSession && (
         <QuestionEngineModal
+          persistScope="daily-popup"
           sessionId={activeSession.sessionId}
           title="Daily Questions · RW & Math"
           questions={activeSession.questions}
@@ -385,7 +387,7 @@ export function DailyQuestionsSection() {
   const [activeSession, setActiveSession] = useState<{
     sessionId: number;
     questions: EngineQuestion[];
-  } | null>(null);
+  } | null>(() => restoreActiveSession('daily-page'));
 
   const loadDaily = useCallback(async () => {
     try {
@@ -529,6 +531,7 @@ export function DailyQuestionsSection() {
 
       {activeSession && (
         <QuestionEngineModal
+          persistScope="daily-page"
           sessionId={activeSession.sessionId}
           title="Daily Questions · RW & Math"
           questions={activeSession.questions}
