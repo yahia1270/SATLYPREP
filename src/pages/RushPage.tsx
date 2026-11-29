@@ -102,7 +102,6 @@ interface RushQuestion {
   questionType?: string;
   targetTimeSec?: number;
   timeSource?: 'student_avg' | 'expected';
-  sampleCount?: number;
   choices: Array<{ label: 'A' | 'B' | 'C' | 'D'; choiceText: string }>;
 }
 
@@ -156,7 +155,6 @@ interface RushResultPayload {
     starsEarned?: number;
     limitSec?: number;
     timeSource?: 'student_avg' | 'expected';
-    sampleCount?: number;
     choices: Array<{ label: string; choiceText: string; wrongExplanation?: string | null }>;
   }>;
 }
@@ -739,7 +737,7 @@ export function RushPage({
     const perQTarget = q.targetTimeSec || 75;
     const targetSourceLabel =
       q.timeSource === 'student_avg'
-        ? `Student avg (${q.sampleCount || 1} ${(q.sampleCount || 1) === 1 ? 'try' : 'tries'})`
+        ? 'Student avg'
         : 'Expected SAT time';
     const qRemaining = perQTarget - qElapsedSec;
     const isExceeded = qElapsedSec > perQTarget;

@@ -75,8 +75,6 @@ export interface EngineQuestion {
   isBookmarked: boolean;
   previousStatus?: 'correct' | 'solved_hint' | 'missed' | null;
   communityStats?: {
-    attemptCount: number;
-    studentCount: number;
     avgTimeSec: number | null;
     avgAccuracyPct: number | null;
   };
@@ -826,21 +824,14 @@ export function QuestionEngineModal({
             >
               {currentQ.difficulty}
             </span>
-            {currentQ.communityStats && (
+            {currentQ.communityStats && currentQ.communityStats.avgAccuracyPct !== null && (
               <span className="hidden md:inline text-slate-400 dark:text-slate-500 tabular-nums">
                 {' '}
-                ·{' '}
-                {currentQ.communityStats.attemptCount > 0
-                  ? `Students Avg: ${
-                      currentQ.communityStats.avgTimeSec !== null
-                        ? `${currentQ.communityStats.avgTimeSec}s`
-                        : '—'
-                    } · ${
-                      currentQ.communityStats.avgAccuracyPct !== null
-                        ? `${currentQ.communityStats.avgAccuracyPct}%`
-                        : '—'
-                    } acc`
-                  : 'First to attempt today'}
+                · Students Avg:{' '}
+                {currentQ.communityStats.avgTimeSec !== null
+                  ? `${currentQ.communityStats.avgTimeSec}s`
+                  : '—'}{' '}
+                · {currentQ.communityStats.avgAccuracyPct}% acc
               </span>
             )}
           </span>

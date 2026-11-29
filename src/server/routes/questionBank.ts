@@ -2188,8 +2188,6 @@ async function getQuestionCommunityStats(questionIds: number[]) {
     return new Map<
       number,
       {
-        attemptCount: number;
-        studentCount: number;
         avgTimeSec: number | null;
         avgAccuracyPct: number | null;
       }
@@ -2200,7 +2198,6 @@ async function getQuestionCommunityStats(questionIds: number[]) {
     .select({
       questionId: questionAttempts.questionId,
       attemptCount: count(),
-      studentCount: sql<number>`count(distinct ${questionAttempts.userId})`,
       correctCount: sql<number>`coalesce(sum(case when ${questionAttempts.isCorrect} then 1 else 0 end), 0)`,
       avgTimeMs: plausibleTimeAvg(questionAttempts.timeSpentMs),
     })
@@ -2211,8 +2208,6 @@ async function getQuestionCommunityStats(questionIds: number[]) {
   const map = new Map<
     number,
     {
-      attemptCount: number;
-      studentCount: number;
       avgTimeSec: number | null;
       avgAccuracyPct: number | null;
     }
@@ -2221,10 +2216,7 @@ async function getQuestionCommunityStats(questionIds: number[]) {
   for (const r of rows) {
     const attempts = Number(r.attemptCount);
     const correct = Number(r.correctCount);
-    const students = Number(r.studentCount);
     map.set(r.questionId, {
-      attemptCount: attempts,
-      studentCount: students,
       avgTimeSec: r.avgTimeMs !== null ? Math.max(1, Math.round(Number(r.avgTimeMs) / 1000)) : null,
       avgAccuracyPct: attempts > 0 ? Math.round((correct / attempts) * 100) : null,
     });
@@ -2306,8 +2298,6 @@ router.get('/daily', optionalAuth, catalogReadLimiter, async (req: AuthRequest, 
       const q = qRows.find((item) => item.id === qId);
       if (!q) return null;
       const st = statsMap.get(qId) || {
-        attemptCount: 0,
-        studentCount: 0,
         avgTimeSec: null,
         avgAccuracyPct: null,
       };
@@ -2488,8 +2478,6 @@ router.post('/daily/start', requireAuth, sessionStartLimiter, async (req: AuthRe
         isBookmarked: bookmarkSet.has(q.id),
         previousStatus,
         communityStats: statsMap.get(q.id) || {
-          attemptCount: 0,
-          studentCount: 0,
           avgTimeSec: null,
           avgAccuracyPct: null,
         },

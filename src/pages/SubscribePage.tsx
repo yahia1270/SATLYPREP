@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useCurrency } from '../hooks/useCurrency.ts';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 import { PENDING_PROMO_STORAGE_KEY } from '../components/NewsPopupModal.tsx';
 import { normalizeDiscountCode } from '../lib/discountCodes.ts';
@@ -66,6 +67,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
 
   const [selectedKey, setSelectedKey] = useState<string>('1m');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const { price, isConverted } = useCurrency();
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -303,7 +305,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
       setError(
         err instanceof Error
           ? err.message
-          : 'Could not start Paymob checkout. Please try again or contact satlysupport@gmail.com.'
+          : 'Could not start checkout. For payment issues, contact satlysupport@gmail.com.'
       );
     } finally {
       setCheckoutLoading(false);
@@ -323,12 +325,12 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
   };
 
   const supportSubject = encodeURIComponent(
-    `SatlyPrep Pro Activation — ${selectedPlan.label} (${finalPriceEgp} EGP${
+    `SatlyPrep Payment Issue — ${selectedPlan.label} (${finalPriceEgp} EGP${
       appliedDiscount ? `, Code: ${appliedDiscount.code}` : ''
     })`
   );
   const supportBody = encodeURIComponent(
-    `Hello SatlyPrep Support,\n\nI would like to activate SatlyPrep Pro on my account.\n\nAccount Email: ${
+    `Hello SatlyPrep Support,\n\nI need help with a payment for SatlyPrep Pro.\n\nAccount Email: ${
       profile?.email || '(my account email)'
     }\nSelected Plan: ${selectedPlan.label}\nBilling Type: ${
       selectedPlan.billingType === 'recurring' ? 'Automatic Recurring' : 'One-Time Payment'
@@ -336,7 +338,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
       appliedDiscount
         ? `\nDiscount Code: ${appliedDiscount.code} (-${appliedDiscount.discountAmountEgp} EGP)`
         : ''
-    }\nAmount Due: ${finalPriceEgp} EGP\nPayment Method: Paymob / InstaPay / Telda\n\nI have attached my payment confirmation screenshot.`
+    }\nAmount Due: ${finalPriceEgp} EGP\n\nWhat went wrong:\n`
   );
   const mailtoHref = `mailto:satlysupport@gmail.com?subject=${supportSubject}&body=${supportBody}`;
 
@@ -373,7 +375,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold text-blue-600 dark:text-blue-400">
               <Crown className="h-4 w-4 text-amber-500" />
-              <span>SatlyPrep Pro · Starting at {startingPriceEgp} EGP</span>
+              <span>SatlyPrep Pro · Starting at {price(startingPriceEgp)}</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-slate-900 dark:text-white mt-1 text-balance">
               Choose Your Pro Pass
@@ -459,10 +461,10 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
 
                         <div>
                           <div className="text-2xl font-display font-bold tabular-nums text-slate-900 dark:text-white">
-                            {plan.priceEgp.toLocaleString()} EGP
+                            {price(plan.priceEgp)}
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                            {plan.monthlyEquivalentEgp} EGP/mo · {plan.durationDays} days
+                            {price(plan.monthlyEquivalentEgp)}/mo · {plan.durationDays} days
                             {plan.savingsPct > 0 ? ` · Save ${plan.savingsPct}%` : ''}
                           </div>
                         </div>
@@ -526,7 +528,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                           <div className="flex items-center gap-3 shrink-0">
                             <div className="text-right">
                               <div className="text-lg font-display font-bold tabular-nums text-slate-900 dark:text-white">
-                                {exam.priceEgp.toLocaleString()} EGP
+                                {price(exam.priceEgp)}
                               </div>
                               <div className="text-[11px] text-slate-400 dark:text-slate-500">
                                 Through exam day
@@ -557,7 +559,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
               Checkout Summary
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Secured by Paymob Unified Checkout
+              Secure checkout
             </p>
           </div>
 
@@ -587,13 +589,13 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-500 dark:text-slate-400">Original Price</span>
                   <span className="font-mono line-through tabular-nums text-slate-400 dark:text-slate-500">
-                    {appliedDiscount.originalPriceEgp.toLocaleString()} EGP
+                    {price(appliedDiscount.originalPriceEgp)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 text-emerald-600 dark:text-emerald-400">
                   <span className="font-medium">Discount ({appliedDiscount.code})</span>
                   <span className="font-mono font-semibold tabular-nums">
-                    -{appliedDiscount.discountAmountEgp.toLocaleString()} EGP
+                    -{price(appliedDiscount.discountAmountEgp)}
                   </span>
                 </div>
               </>
@@ -603,9 +605,24 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                 Total
               </span>
               <span className="text-2xl font-display font-bold tabular-nums text-blue-600 dark:text-blue-400">
-                {finalPriceEgp.toLocaleString()} EGP
+                {price(finalPriceEgp)}
               </span>
             </div>
+            {isConverted && finalPriceEgp > 0 && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 text-right">
+                You’ll be charged {finalPriceEgp.toLocaleString()} EGP. The converted price is an
+                estimate;{' '}
+                <a
+                  href="https://www.exchangerate-api.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline"
+                >
+                  rates by Exchange Rate API
+                </a>
+                .
+              </p>
+            )}
           </div>
 
           {/* Discount Code Input */}
@@ -624,7 +641,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                     {appliedDiscount.code}
                   </span>
                   <span className="text-emerald-700/80 dark:text-emerald-300/80 ml-1.5">
-                    (-{appliedDiscount.discountAmountEgp.toLocaleString()} EGP)
+                    (-{price(appliedDiscount.discountAmountEgp)})
                   </span>
                 </div>
                 <button
@@ -708,8 +725,8 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                 <CreditCard className="h-4 w-4" />
                 <span>
                   {checkoutLoading
-                    ? 'Redirecting to Paymob...'
-                    : `Continue to Paymob (${finalPriceEgp.toLocaleString()} EGP)`}
+                    ? 'Redirecting to checkout...'
+                    : `Continue to Payment (${finalPriceEgp.toLocaleString()} EGP)`}
                 </span>
               </button>
             ) : (
@@ -739,7 +756,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
                 <Mail className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                <span>Paymob, InstaPay &amp; Telda</span>
+                <span>Payment issues?</span>
               </span>
               <button
                 type="button"
@@ -755,16 +772,14 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
               </button>
             </div>
             <p className="leading-relaxed">
-              Payment can be done through <span className="font-semibold text-slate-900 dark:text-white">Paymob</span>,{' '}
-              <span className="font-semibold text-slate-900 dark:text-white">InstaPay</span>, or{' '}
-              <span className="font-semibold text-slate-900 dark:text-white">Telda</span>. Contact{' '}
+              For payment issues, contact{' '}
               <a
                 href={mailtoHref}
                 className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
               >
                 satlysupport@gmail.com
               </a>{' '}
-              with your payment receipt and account email to activate Premium on your account.
+              with your account email and payment receipt.
             </p>
           </div>
         </aside>

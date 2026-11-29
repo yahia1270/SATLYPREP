@@ -306,7 +306,7 @@ export async function createPaymentCheckoutForUser(
       ok: false,
       status: 503,
       error:
-        'Online Paymob Unified Checkout is not configured yet. Set PAYMOB_PUBLIC_KEY, PAYMOB_SECRET_KEY, PAYMOB_HMAC_SECRET, PAYMOB_INTEGRATION_ID, and PAYMOB_BASE_URL.',
+        'Online checkout is unavailable. For payment issues, contact satlysupport@gmail.com.',
       code: 'PAYMOB_NOT_CONFIGURED',
     };
   }
@@ -337,7 +337,7 @@ export async function createPaymentCheckoutForUser(
       ok: false,
       status: 503,
       error:
-        'Recurring Paymob billing requires PAYMOB_API_KEY, PAYMOB_INTEGRATION_ID, PAYMOB_SECRET_KEY, PAYMOB_PUBLIC_KEY, PAYMOB_HMAC_SECRET, and PAYMOB_BASE_URL.',
+        'Recurring billing is unavailable. For payment issues, contact satlysupport@gmail.com.',
       code: 'PAYMOB_RECURRING_NOT_CONFIGURED',
     };
   }
@@ -586,7 +586,7 @@ export async function cancelSubscriptionForUser(params: {
       return {
         ok: false as const,
         status: 502,
-        error: `Unable to cancel recurring billing with Paymob: ${remoteRes.detail || 'Unknown error'}`,
+        error: 'Unable to cancel recurring billing. For payment issues, contact satlysupport@gmail.com.',
       };
     }
     remoteCanceled = true;

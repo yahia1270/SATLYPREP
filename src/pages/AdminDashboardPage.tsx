@@ -173,9 +173,6 @@ interface AdminUser {
   weeklyStudyHours?: number | null;
   examDate?: string | null;
   onboardingCompleted?: boolean;
-  hideFromLeaderboard: boolean;
-  forceOnLeaderboard: boolean;
-  leaderboardBonusPoints: number;
   isBanned: boolean;
   banReason: string | null;
   bannedAt: string | null;

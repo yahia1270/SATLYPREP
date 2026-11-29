@@ -2,6 +2,7 @@ import React from 'react';
 import { EscapeToClose } from '../hooks/useEscapeToClose.ts';
 import { ArrowRight, Check, Crown, Mail, Sparkles, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useCurrency } from '../hooks/useCurrency.ts';
 import type { NavRoute } from './SidebarLayout.tsx';
 import { getStartingPriceEgp } from '../lib/subscriptionPlans.ts';
 
@@ -10,6 +11,7 @@ interface UpgradePromptModalProps {
 }
 
 export function UpgradePromptModal({ onNavigate }: UpgradePromptModalProps) {
+  const { price } = useCurrency();
   const {
     profile,
     monthlyPriceEgp,
@@ -66,7 +68,7 @@ export function UpgradePromptModal({ onNavigate }: UpgradePromptModalProps) {
                 Unlock SatlyPrep Pro
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Starting at {getStartingPriceEgp(new Date(), monthlyPriceEgp).toLocaleString()} EGP · Practice without daily limits
+                Starting at {price(getStartingPriceEgp(new Date(), monthlyPriceEgp))} · Practice without daily limits
               </p>
             </div>
           </div>
@@ -103,18 +105,16 @@ export function UpgradePromptModal({ onNavigate }: UpgradePromptModalProps) {
           <div className="rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-blue-50/60 dark:bg-blue-950/25 p-3.5 text-xs text-slate-700 dark:text-slate-200 space-y-1.5">
             <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
               <Mail className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-              <span>Pay via Paymob, InstaPay, or Telda</span>
+              <span>Payment issues?</span>
             </div>
             <p className="leading-relaxed text-slate-600 dark:text-slate-300">
-              Payment can also be done through <span className="font-semibold">InstaPay</span> or{' '}
-              <span className="font-semibold">Telda</span>. Contact{' '}
+              For payment issues, contact{' '}
               <a
                 href="mailto:satlysupport@gmail.com"
                 className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
               >
                 satlysupport@gmail.com
-              </a>{' '}
-              to activate Premium on your account.
+              </a>.
             </p>
           </div>
 

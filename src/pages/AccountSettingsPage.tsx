@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useCurrency } from '../hooks/useCurrency.ts';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 import { AccountSecuritySection } from '../components/AccountSecuritySection.tsx';
 import {
@@ -98,6 +99,7 @@ interface AccountSettingsPageProps {
 }
 
 export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {}) {
+  const { price } = useCurrency();
   const {
     profile,
     subscription,
@@ -844,7 +846,7 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
               <div className="flex items-center justify-between mb-3">
                 <h3 className="font-display font-bold text-slate-900 dark:text-white">SatlyPrep Pro</h3>
                 <span className="font-mono text-sm font-bold text-blue-600 dark:text-blue-400 tabular-nums">
-                  Starting at {getStartingPriceEgp(new Date(), monthlyPriceEgp).toLocaleString()} EGP
+                  Starting at {price(getStartingPriceEgp(new Date(), monthlyPriceEgp))}
                 </span>
               </div>
               <ul className="space-y-2 text-xs text-slate-700 dark:text-slate-300 mb-5">
@@ -892,7 +894,7 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
                       <Mail className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                      <span>Paymob, InstaPay &amp; Telda Activation</span>
+                      <span>Payment issues?</span>
                     </span>
                     <button
                       type="button"
@@ -908,16 +910,14 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
                     </button>
                   </div>
                   <p className="leading-relaxed">
-                    Payment can be done through <span className="font-semibold text-slate-900 dark:text-white">Paymob</span>,{' '}
-                    <span className="font-semibold text-slate-900 dark:text-white">InstaPay</span>, or{' '}
-                    <span className="font-semibold text-slate-900 dark:text-white">Telda</span>. Please contact{' '}
+                    For payment issues, contact{' '}
                     <a
                       href="mailto:satlysupport@gmail.com"
                       className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
                     >
                       satlysupport@gmail.com
                     </a>{' '}
-                    with your payment confirmation and account email to activate Premium on your account.
+                    with your account email and payment receipt.
                   </p>
                 </div>
               </div>
@@ -941,11 +941,11 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
                   >
                     <div className="min-w-0">
                       <span className="font-medium text-slate-900 dark:text-slate-100">
-                        {p.description}
+                        {p.description.replace(/ (\(|days )via Paymob\)/, (_, a) => (a === '(' ? '' : ' days)')).trim()}
                       </span>
                       <span className="text-slate-400 ml-2">
                         · {p.billingType === 'recurring' ? 'Recurring' : 'One-Time'}
-                        {p.paymentMethod ? ` (${p.paymentMethod})` : ''} ·{' '}
+                        {p.paymentMethod && p.paymentMethod !== 'paymob' ? ` (${p.paymentMethod})` : ''} ·{' '}
                         {new Date(p.paidAt || p.createdAt).toLocaleDateString()}
                       </span>
                     </div>

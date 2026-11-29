@@ -4,14 +4,14 @@ export interface CountryDialOption {
 }
 
 export const PHONE_COUNTRY_CODES: CountryDialOption[] = [
+  { code: '+1', label: 'US / Canada (+1)' },
+  { code: '+44', label: 'UK (+44)' },
   { code: '+20', label: 'Egypt (+20)' },
   { code: '+966', label: 'Saudi Arabia (+966)' },
   { code: '+971', label: 'UAE (+971)' },
   { code: '+965', label: 'Kuwait (+965)' },
   { code: '+974', label: 'Qatar (+974)' },
   { code: '+962', label: 'Jordan (+962)' },
-  { code: '+1', label: 'US / Canada (+1)' },
-  { code: '+44', label: 'UK (+44)' },
   { code: 'other', label: 'Other (+country code)' },
 ];
 
@@ -60,7 +60,7 @@ export function normalizePhoneE164(
     } else {
       return {
         valid: false,
-        error: 'Include your country code (for example +201012345678 or +14155552671).',
+        error: 'Include your country code (for example +14155552671).',
       };
     }
   }
@@ -77,7 +77,7 @@ export function normalizePhoneE164(
   if (cleaned.startsWith('+20') && !/^\+201[0125]\d{8}$/.test(cleaned)) {
     return {
       valid: false,
-      error: 'Please enter a valid 11-digit Egyptian mobile number (010, 011, 012, or 015).',
+      error: 'Please enter a valid mobile number for the selected country code.',
     };
   }
 

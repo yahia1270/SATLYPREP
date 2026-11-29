@@ -27,8 +27,6 @@ export interface DailyQuestionCardData {
   difficulty: 'easy' | 'medium' | 'hard' | 'boss';
   promptPreview: string;
   stats: {
-    attemptCount: number;
-    studentCount: number;
     avgTimeSec: number | null;
     avgAccuracyPct: number | null;
   };
@@ -108,7 +106,7 @@ function DailySubjectMiniCard({
       </div>
 
       <div className="space-y-2.5 pt-2 border-t border-slate-200/80 dark:border-slate-800">
-        {item.stats.attemptCount > 0 && (
+        {item.stats.avgAccuracyPct !== null && (
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
             <div className="flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
@@ -126,19 +124,13 @@ function DailySubjectMiniCard({
               <span>Avg Accuracy</span>
             </div>
             <div className="text-sm font-mono font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
-              {item.stats.avgAccuracyPct !== null ? `${item.stats.avgAccuracyPct}%` : '—'}
+              {item.stats.avgAccuracyPct}%
             </div>
           </div>
         </div>
         )}
 
-        <div className="flex items-center justify-between gap-2 text-[11px]">
-          <span className="text-slate-500 dark:text-slate-400 tabular-nums">
-            {item.stats.attemptCount > 0
-              ? `${item.stats.studentCount} ${item.stats.studentCount === 1 ? 'student' : 'students'} (${item.stats.attemptCount} tries)`
-              : 'Be the first to solve this one'}
-          </span>
-
+        <div className="flex items-center justify-end gap-2 text-[11px]">
           {signedIn && item.userStatus.solvedToday ? (
             <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold shrink-0">
               <CheckCircle2 className="h-3.5 w-3.5" />
@@ -300,9 +292,7 @@ export function DailyChallengePopup() {
                     : 'Kick off today with 2 quick Question Bank picks'}
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                  {daily.rw.stats.attemptCount + daily.math.stats.attemptCount > 0
-                    ? 'Solve today’s random Reading & Writing and Math questions and see how your pace and accuracy stack up against other students.'
-                    : 'Solve today’s random Reading & Writing and Math questions — be one of the first students to try them.'}
+                  Solve today’s random Reading & Writing and Math questions.
                 </p>
               </div>
               <button
@@ -468,7 +458,7 @@ export function DailyQuestionsSection() {
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Two random Question Bank picks refreshed daily. Once students have solved them, you’ll see their average time and accuracy here.
+              Two random Question Bank picks refreshed daily.
             </p>
           </div>
 

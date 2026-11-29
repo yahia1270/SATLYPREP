@@ -85,7 +85,7 @@ router.post('/create', requireAuth, checkoutLimiter, async (req: AuthRequest, re
     });
   } catch (error) {
     console.error('Error in POST /api/payments/create:', error);
-    return res.status(500).json({ error: 'Failed to create Paymob checkout session.' });
+    return res.status(500).json({ error: 'Failed to start checkout. For payment issues, contact satlysupport@gmail.com.' });
   }
 });
 

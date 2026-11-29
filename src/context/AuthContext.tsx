@@ -46,7 +46,6 @@ export interface AccountProfile {
   email: string;
   emailVerified?: boolean;
   displayName: string;
-  hideFromLeaderboard?: boolean;
   usernameUpdatedAt: string | null;
   photoUrl: string | null;
   role: 'student' | 'admin';

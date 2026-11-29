@@ -39,7 +39,7 @@ export const DATABASE_RBAC_POLICY: TablePermissionRule[] = [
     table: 'users',
     category: 'Accounts & Auth',
     student: {
-      read: 'Own profile only (2FA secrets stripped); public displayName/stats only on leaderboard',
+      read: 'Own profile only (2FA secrets stripped)',
       insert: 'Verified auth auto-provision only with locked role="student"',
       update: 'Own safe profile fields only (role, ban, quotas, trialUsed, 2FA secrets locked)',
       delete: 'Own account only (DELETE /api/account/me)',
@@ -47,7 +47,7 @@ export const DATABASE_RBAC_POLICY: TablePermissionRule[] = [
     admin: {
       read: 'Manage all (2FA secrets stripped)',
       insert: 'Manage via auth/user flows',
-      update: 'Manage roles, bans, profile, onboarding, quotas, leaderboard flags',
+      update: 'Manage roles, bans, profile, onboarding, quotas',
       delete: 'Delete non-permanent users',
     },
     enforcementSummary:
