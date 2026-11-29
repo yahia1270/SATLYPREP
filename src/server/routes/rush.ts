@@ -199,10 +199,11 @@ router.get('/overview', optionalAuth, rushOverviewLimiter, async (req: AuthReque
         id: questions.id,
         subjectId: questions.subjectId,
         isPublished: questions.isPublished,
+        approvalStatus: questions.approvalStatus,
         isPremium: questions.isPremium,
       })
       .from(questions)
-      .where(eq(questions.isPublished, true));
+      .where(and(eq(questions.isPublished, true), eq(questions.approvalStatus, 'approved')));
 
     const pubQs = rawPubQs.filter((q) => canAccessQuestion(q, { isAdmin, hasPremium }));
 
@@ -374,7 +375,11 @@ router.post('/start', requireAuth, rushSessionStartLimiter, async (req: AuthRequ
     const rawCandidates = await db
       .select()
       .from(questions)
-      .where(isAdmin ? undefined : eq(questions.isPublished, true));
+      .where(
+        isAdmin
+          ? undefined
+          : and(eq(questions.isPublished, true), eq(questions.approvalStatus, 'approved'))
+      );
 
     let candidates = rawCandidates.filter((q) =>
       canAccessQuestion(q, { isAdmin, hasPremium })

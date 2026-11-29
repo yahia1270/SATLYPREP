@@ -87,7 +87,6 @@ export function securityHeadersMiddleware(req: Request, res: Response, next: Nex
   );
   res.setHeader('X-DNS-Prefetch-Control', 'off');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
-  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
 
   // Keep HSTS strictly on HTTPS responses so local HTTP dev is unaffected
   if (isHttpsRequest(req)) {
@@ -100,15 +99,15 @@ export function securityHeadersMiddleware(req: Request, res: Response, next: Nex
     'Content-Security-Policy',
     [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
-      "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob:",
-      "font-src 'self' data:",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://www.gstatic.com https://*.firebaseapp.com https://www.google.com https://challenges.cloudflare.com",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "img-src 'self' data: blob: https://*.googleusercontent.com https://lh3.googleusercontent.com https://*.gstatic.com https://www.google.com",
+      "font-src 'self' data: https://fonts.gstatic.com",
       "connect-src 'self' https: wss:",
       "object-src 'none'",
       "base-uri 'self'",
       `form-action 'self' ${paymobJoin}`,
-      `frame-src 'self' ${paymobJoin} https://*.firebaseapp.com https://accounts.google.com https://challenges.cloudflare.com`,
+      `frame-src 'self' ${paymobJoin} https://*.firebaseapp.com https://accounts.google.com https://challenges.cloudflare.com https://www.google.com https://apis.google.com`,
     ].join('; ')
   );
 

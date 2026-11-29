@@ -379,6 +379,7 @@ export const questions = pgTable('questions', {
   explanation: text('explanation').notNull(),
   sourceInfo: text('source_info').notNull().default('SATLY Original'),
   isPublished: boolean('is_published').notNull().default(true),
+  approvalStatus: text('approval_status').notNull().default('approved'), // 'approved' | 'waiting_for_approval'
   isPremium: boolean('is_premium').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

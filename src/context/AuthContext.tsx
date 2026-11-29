@@ -142,15 +142,15 @@ function mapFirebaseAuthError(err: unknown): string {
     case 'auth/user-disabled':
       return 'This account has been disabled. Please contact satlysupport@gmail.com.';
     case 'auth/operation-not-allowed':
-      return 'This sign-in method is not enabled yet. Please try "Continue with Google" or contact satlysupport@gmail.com.';
+      return 'Email/Password sign-in is not enabled in your Firebase project console. Please open your Firebase Console > Authentication > Sign-in method and enable Email/Password, or use "Continue with Google".';
     case 'auth/unauthorized-domain':
-      return 'This website address is not authorized for sign-in yet. Please contact satlysupport@gmail.com.';
+      return 'This website address is not authorized for sign-in in your Firebase console. Please add this domain in Firebase Console > Authentication > Settings > Authorized domains.';
     case 'auth/account-exists-with-different-credential':
       return 'An account with this email already exists using a different sign-in method. Try signing in another way.';
     case 'auth/requires-recent-login':
       return 'For your security, please sign in again and retry.';
     case 'auth/internal-error':
-      return 'The authentication service had a temporary problem. Please try again in a moment.';
+      return 'Firebase Authentication internal error (auth/internal-error). Please verify in your Firebase Console (Authentication > Sign-in method) that Google and Email/Password providers are enabled and this domain is added to Authorized domains.';
     default:
       // Strip Firebase's technical prefix, e.g. "Firebase: Error (auth/xyz)."
       return err instanceof Error && err.message && !/^Firebase: /i.test(err.message)

@@ -2,6 +2,10 @@
  * Full-length test import: turns a flat list of question rows (JSON or CSV, same columns as the
  * Question Bank import) into the 6 adaptive modules of a Digital SAT practice test.
  */
+import {
+  QUESTION_APPROVAL_WAITING,
+  normalizeApprovalStatus,
+} from '../../lib/questionApproval.ts';
 import { SPR_QUESTION_TYPE } from '../../lib/studentProducedResponse.ts';
 
 export type ExamModuleKey =
@@ -88,6 +92,8 @@ export function normalizeExamImportRow(row: Record<string, unknown>, codePrefix:
     correctChoice = correctChoice.trim().toUpperCase();
   }
 
+  const rawApproval = row.approvalStatus ?? (row.waitingForApproval ? QUESTION_APPROVAL_WAITING : undefined);
+  const approvalStatus = normalizeApprovalStatus(rawApproval, 'approved');
   const code = `${codePrefix}${String(row.code ?? '').trim()}`;
   return {
     code,
@@ -110,7 +116,8 @@ export function normalizeExamImportRow(row: Record<string, unknown>, codePrefix:
     hintC: strOrUndef(row.hintC),
     hintD: strOrUndef(row.hintD),
     // Exam questions default to unpublished so they stay out of the Question Bank.
-    isPublished: boolOr(row.isPublished, false),
+    isPublished: approvalStatus === QUESTION_APPROVAL_WAITING ? false : boolOr(row.isPublished, false),
+    approvalStatus,
     isPremium: boolOr(row.isPremium, false),
     diagramUrl: strOrUndef(row.diagramUrl),
     subtopic: strOrUndef(row.subtopic),

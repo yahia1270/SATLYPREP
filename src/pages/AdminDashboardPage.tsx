@@ -59,10 +59,17 @@ import {
   normalizeMonthlyPriceEgp,
 } from '../lib/subscriptionPlans.ts';
 import { HIDEABLE_TABS, type HideableTabId } from '../lib/uiSettings.ts';
+import {
+  QUESTION_APPROVAL_APPROVED,
+  QUESTION_APPROVAL_WAITING,
+  normalizeApprovalStatus,
+  type QuestionApprovalStatus,
+} from '../lib/questionApproval.ts';
 
 type AdminTab =
   | 'overview'
   | 'questions'
+  | 'waiting-approval'
   | 'import'
   | 'curriculum'
   | 'exams'
@@ -76,6 +83,8 @@ interface OverviewStats {
   totalUsers: number;
   premiumSubscribers: number;
   totalQuestions: number;
+  approvedQuestions?: number;
+  waitingApprovalQuestions?: number;
   publishedQuestions: number;
   openReports: number;
   examAttempts: number;
@@ -100,6 +109,7 @@ interface AdminQuestion {
   questionType?: string;
   explanation: string;
   isPublished: boolean;
+  approvalStatus?: QuestionApprovalStatus;
   isPremium: boolean;
   choices: Array<{ label: 'A' | 'B' | 'C' | 'D'; choiceText: string; wrongExplanation: string | null }>;
 }
@@ -268,6 +278,8 @@ export function AdminDashboardPage({
   const [adminHiddenTabs, setAdminHiddenTabs] = useState<HideableTabId[]>(() => hiddenTabs);
   const [savingHiddenTabs, setSavingHiddenTabs] = useState(false);
   const [tab, setTab] = useState<AdminTab>('overview');
+  const tabRef = useRef<AdminTab>(tab);
+  tabRef.current = tab;
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -343,6 +355,8 @@ export function AdminDashboardPage({
   const [lastClickedQId, setLastClickedQId] = useState<number | null>(null);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkApproving, setBulkApproving] = useState(false);
+  const [importAsWaitingApproval, setImportAsWaitingApproval] = useState(false);
   const [exportingQuestionsCsv, setExportingQuestionsCsv] = useState(false);
   const selectAllQRef = useRef<HTMLInputElement | null>(null);
 
@@ -436,6 +450,10 @@ export function AdminDashboardPage({
   const [examImportPremium, setExamImportPremium] = useState(false);
   const [examImportPublish, setExamImportPublish] = useState(false);
   const [examImportBusy, setExamImportBusy] = useState(false);
+  const [examImportProgress, setExamImportProgress] = useState<{
+    percent: number;
+    label: string;
+  } | null>(null);
   const [examImportReport, setExamImportReport] = useState<{
     codePrefix: string;
     totalRows: number;
@@ -458,9 +476,23 @@ export function AdminDashboardPage({
   const [importRows, setImportRows] = useState<Record<string, unknown>[]>([]);
   const [importChecking, setImportChecking] = useState(false);
   const [importSubmitting, setImportSubmitting] = useState(false);
+  const [importProgress, setImportProgress] = useState<{
+    phase: 'checking' | 'importing' | 'refreshing' | 'complete';
+    percent: number;
+    processed: number;
+    total: number;
+    batchIndex: number;
+    totalBatches: number;
+    imported: number;
+    updated: number;
+    skipped: number;
+    label: string;
+  } | null>(null);
   const [importConflictPreview, setImportConflictPreview] = useState<{
     totalRows: number;
     newCount: number;
+    unchangedCount: number;
+    unchangedRowNumbers: number[];
     duplicateCount: number;
     errorCount: number;
     duplicates: Array<{
@@ -482,6 +514,7 @@ export function AdminDashboardPage({
     importedCount: number;
     updatedCount: number;
     skippedCount: number;
+    unchangedCount?: number;
     updatedQuestions: Array<{
       row: number;
       code: string;
@@ -566,7 +599,11 @@ export function AdminDashboardPage({
   };
 
   const loadQuestionsPage = useCallback(
-    async (targetPage: number, searchText: string) => {
+    async (
+      targetPage: number,
+      searchText: string,
+      approvalOverride?: QuestionApprovalStatus
+    ) => {
       if (
         profile?.role !== 'admin' ||
         securityStatus.requiresTwoFactor ||
@@ -575,9 +612,15 @@ export function AdminDashboardPage({
         return;
       }
       try {
+        const effectiveApproval: QuestionApprovalStatus =
+          approvalOverride ??
+          (tabRef.current === 'waiting-approval'
+            ? QUESTION_APPROVAL_WAITING
+            : QUESTION_APPROVAL_APPROVED);
         const params = new URLSearchParams({
           page: String(targetPage),
           limit: '100',
+          approvalStatus: effectiveApproval,
         });
         if (searchText.trim()) params.set('search', searchText.trim());
         if (qQualityRef.current !== 'all') params.set('quality', qQualityRef.current);
@@ -622,9 +665,14 @@ export function AdminDashboardPage({
     }
     setError(null);
     try {
+      const effectiveApproval: QuestionApprovalStatus =
+        tabRef.current === 'waiting-approval'
+          ? QUESTION_APPROVAL_WAITING
+          : QUESTION_APPROVAL_APPROVED;
       const qParams = new URLSearchParams({
         page: String(qPageRef.current),
         limit: '100',
+        approvalStatus: effectiveApproval,
       });
       if (qSearchRef.current.trim()) qParams.set('search', qSearchRef.current.trim());
       if (qQualityRef.current !== 'all') qParams.set('quality', qQualityRef.current);
@@ -792,6 +840,7 @@ export function AdminDashboardPage({
     const firstSubj = curriculum?.subjects[0]?.id || 1;
     const firstDom = curriculum?.domains.find((d) => d.subjectId === firstSubj)?.id || 1;
     const firstTop = curriculum?.topics.find((t) => t.domainId === firstDom)?.id || 1;
+    const inWaitingTab = tab === 'waiting-approval';
     setQuestionModalState({
       questionId: null,
       initialQuestion: {
@@ -805,7 +854,8 @@ export function AdminDashboardPage({
         diagramUrl: '',
         correctChoice: 'A',
         explanation: '',
-        isPublished: true,
+        approvalStatus: inWaitingTab ? QUESTION_APPROVAL_WAITING : QUESTION_APPROVAL_APPROVED,
+        isPublished: !inWaitingTab,
         isPremium: false,
       },
     });
@@ -821,7 +871,20 @@ export function AdminDashboardPage({
 
   const handleQuestionModalSaved = async (saved: EditableAdminQuestion) => {
     const wasUpdate = Boolean(questionModalState?.questionId);
+    const activeTabApproval: QuestionApprovalStatus =
+      tab === 'waiting-approval' ? QUESTION_APPROVAL_WAITING : QUESTION_APPROVAL_APPROVED;
+    const savedApproval: QuestionApprovalStatus =
+      saved.approvalStatus === QUESTION_APPROVAL_WAITING
+        ? QUESTION_APPROVAL_WAITING
+        : QUESTION_APPROVAL_APPROVED;
+    const belongsInActiveList =
+      (tab !== 'questions' && tab !== 'waiting-approval') ||
+      savedApproval === activeTabApproval;
+
     setQuestions((prev) => {
+      if (!belongsInActiveList) {
+        return prev.filter((item) => item.id !== saved.id);
+      }
       const exists = prev.some((item) => item.id === saved.id);
       if (exists) {
         return prev.map((item) => (item.id === saved.id ? saved : item));
@@ -886,7 +949,7 @@ export function AdminDashboardPage({
   const EXAM_TEMPLATE_COLUMNS = [
     'index', 'code', 'module', 'subjectSlug', 'domainSlug', 'topicSlug', 'difficulty', 'questionType',
     'passageText', 'promptText', 'choiceA', 'choiceB', 'choiceC', 'choiceD', 'correctChoice',
-    'acceptedAnswers', 'explanation', 'hintA', 'hintB', 'hintC', 'hintD', 'isPublished', 'isPremium',
+    'acceptedAnswers', 'explanation', 'hintA', 'hintB', 'hintC', 'hintD', 'isPublished', 'approvalStatus', 'isPremium',
     'subtopic', 'diagramUrl', 'sourceInfo',
   ];
   const EXAM_TEMPLATE_SAMPLE_ROWS: Array<Record<string, unknown>> = [
@@ -896,14 +959,14 @@ export function AdminDashboardPage({
       passageText: 'Short passage text.', promptText: 'Which choice completes the text with the most logical and precise word or phrase?',
       choiceA: 'obstacle', choiceB: 'indicator', choiceC: 'imitation', choiceD: 'origin', correctChoice: 'B',
       acceptedAnswers: '', explanation: 'Why B is correct.', hintA: 'Hint shown if A is picked.', hintB: '', hintC: '', hintD: '',
-      isPublished: false, isPremium: false, subtopic: 'RW Module 1', diagramUrl: '', sourceInfo: 'SatlyPrep Original',
+      isPublished: false, approvalStatus: 'approved', isPremium: false, subtopic: 'RW Module 1', diagramUrl: '', sourceInfo: 'SatlyPrep Original',
     },
     {
       index: 1, code: 'M-M2-002', module: '2-harder', subjectSlug: 'math', domainSlug: 'algebra',
       topicSlug: 'linear-functions', difficulty: 'hard', questionType: 'student-produced-response',
       passageText: '', promptText: 'If 2x = 1, what is the value of x?', choiceA: '', choiceB: '', choiceC: '', choiceD: '',
       correctChoice: '', acceptedAnswers: '1/2|0.5', explanation: 'Divide both sides by 2, so x = 1/2.',
-      hintA: '', hintB: '', hintC: '', hintD: '', isPublished: false, isPremium: false,
+      hintA: '', hintB: '', hintC: '', hintD: '', isPublished: false, approvalStatus: 'approved', isPremium: false,
       subtopic: 'Math Module 2 (Harder)', diagramUrl: '', sourceInfo: 'SatlyPrep Original',
     },
   ];
@@ -985,6 +1048,19 @@ export function AdminDashboardPage({
     if (examImportRows.length === 0) return;
     setExamImportBusy(true);
     setError(null);
+    setExamImportProgress({
+      percent: 12,
+      label: dryRun
+        ? `Checking ${examImportRows.length} test questions...`
+        : `Importing ${examImportRows.length} test questions...`,
+    });
+    const timer = window.setInterval(() => {
+      setExamImportProgress((prev) =>
+        prev && prev.percent < 86
+          ? { ...prev, percent: Math.min(86, prev.percent + (prev.percent < 55 ? 9 : 4)) }
+          : prev
+      );
+    }, 220);
     try {
       const payload = {
         title: examImportTitle.trim(),
@@ -999,9 +1075,11 @@ export function AdminDashboardPage({
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      window.clearInterval(timer);
       setExamImportReport({ ...res, imported: !dryRun });
       if (!examImportPrefix.trim()) setExamImportPrefix(res.codePrefix);
       if (!dryRun) {
+        setExamImportProgress({ percent: 94, label: 'Refreshing tests & question bank...' });
         showNotice(
           res.published
             ? `Imported "${payload.title}" and published it.`
@@ -1014,7 +1092,9 @@ export function AdminDashboardPage({
         setExamImportPrefix('');
         await loadAllAdmin();
       }
+      setExamImportProgress({ percent: 100, label: dryRun ? 'Check complete' : 'Import complete' });
     } catch (err) {
+      window.clearInterval(timer);
       const e = err as Error & { status?: number };
       setError(e.message || 'Import failed.');
       // A rejected import returns 400 with the problem list; re-run the check to show it.
@@ -1038,7 +1118,9 @@ export function AdminDashboardPage({
         }
       }
     } finally {
+      window.clearInterval(timer);
       setExamImportBusy(false);
+      setExamImportProgress(null);
     }
   };
 
@@ -1082,8 +1164,70 @@ export function AdminDashboardPage({
       setQuestions((prev) => prev.filter((q) => q.id !== id));
       setSelectedQIds((prev) => prev.filter((qId) => qId !== id));
       showNotice('Question deleted.');
+      await loadAllAdmin();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete question.');
+    }
+  };
+
+  const approveQuestion = async (q: AdminQuestion, publish = true) => {
+    setError(null);
+    try {
+      await apiFetch(`/api/admin/questions/${q.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          approvalStatus: QUESTION_APPROVAL_APPROVED,
+          isPublished: publish,
+        }),
+      });
+      setQuestions((prev) => prev.filter((item) => item.id !== q.id));
+      setSelectedQIds((prev) => prev.filter((qId) => qId !== q.id));
+      showNotice(
+        publish
+          ? `${q.code} approved and published to Question Bank.`
+          : `${q.code} approved as Draft.`
+      );
+      await loadAllAdmin();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to approve question.');
+    }
+  };
+
+  const bulkSetApprovalStatus = async (
+    targetStatus: QuestionApprovalStatus,
+    publish?: boolean
+  ) => {
+    if (selectedQIds.length === 0) return;
+    setBulkApproving(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ updatedCount: number; updatedIds: number[] }>(
+        '/api/admin/questions/bulk-approval',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            ids: selectedQIds,
+            approvalStatus: targetStatus,
+            ...(publish !== undefined ? { publish } : {}),
+          }),
+        }
+      );
+      const movedSet = new Set(res.updatedIds || selectedQIds);
+      setQuestions((prev) => prev.filter((q) => !movedSet.has(q.id)));
+      setSelectedQIds([]);
+      setSelectedAllMatching(false);
+      setConfirmBulkDelete(false);
+      setLastClickedQId(null);
+      showNotice(
+        targetStatus === QUESTION_APPROVAL_APPROVED
+          ? `Approved ${res.updatedCount} question${res.updatedCount === 1 ? '' : 's'}${publish ? ' and published to Question Bank' : ' as Draft'}.`
+          : `Moved ${res.updatedCount} question${res.updatedCount === 1 ? '' : 's'} to Waiting for Approval.`
+      );
+      await loadAllAdmin();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update approval status.');
+    } finally {
+      setBulkApproving(false);
     }
   };
 
@@ -1245,15 +1389,29 @@ export function AdminDashboardPage({
   const normalizeImportRow = (rawRow: Record<string, unknown>): Record<string, unknown> => {
     const row = { ...rawRow };
     const pubRaw = String(row.isPublished ?? '').trim().toLowerCase();
+    const waitBoolRaw = String(row.waitingForApproval ?? '').trim().toLowerCase();
+    const waitFlag =
+      row.waitingForApproval === true ||
+      ['true', '1', 'yes', 'waiting', 'pending'].includes(waitBoolRaw);
+    const rawApproval = row.approvalStatus;
+    const approvalStatus: QuestionApprovalStatus = waitFlag
+      ? QUESTION_APPROVAL_WAITING
+      : normalizeApprovalStatus(rawApproval, QUESTION_APPROVAL_APPROVED);
+
+    const parsedPublished =
+      pubRaw === ''
+        ? row.isPublished === undefined
+          ? true
+          : Boolean(row.isPublished)
+        : pubRaw !== 'false' && pubRaw !== '0';
+
     const out: Record<string, unknown> = {
       ...row,
-      isPublished:
-        pubRaw === ''
-          ? row.isPublished === undefined
-            ? true
-            : Boolean(row.isPublished)
-          : pubRaw !== 'false' && pubRaw !== '0',
+      approvalStatus,
+      isPublished: approvalStatus === QUESTION_APPROVAL_WAITING ? false : parsedPublished,
     };
+    delete out.waitingForApproval;
+
     if (typeof row.isPremium === 'string' && row.isPremium.trim() !== '') {
       out.isPremium = row.isPremium.trim().toLowerCase() === 'true';
     } else if (typeof row.isPremium === 'boolean') {
@@ -1285,6 +1443,8 @@ export function AdminDashboardPage({
     setImportResult(null);
     setImportConflictPreview(null);
     setConflictDecisions({});
+    setImportProgress(null);
+    setImportAsWaitingApproval(false);
     setError(null);
     if (file.name.endsWith('.json')) {
       const reader = new FileReader();
@@ -1328,9 +1488,10 @@ export function AdminDashboardPage({
     const sampleSlug = curriculum?.topics[0]?.slug || 'words-in-context';
     const sampleDom = curriculum?.domains[0]?.slug || 'craft-and-structure';
     const csv = [
-      'code,subjectSlug,domainSlug,topicSlug,difficulty,passageText,promptText,choiceA,choiceB,choiceC,choiceD,correctChoice,explanation,hintA,hintB,hintC,hintD,isPublished,questionType,acceptedAnswers,diagramUrl',
-      `RW-SAMPLE-01,reading-writing,${sampleDom},${sampleSlug},medium,"Short reading passage text.","Which choice completes the text?","option A","option B","option C","option D",A,"Explanation for why A is correct.",,"Hint if student selects B","Hint if student selects C","Hint if student selects D",true,multiple_choice,,`,
-      `M-SPR-SAMPLE-01,math,<math-domain-slug>,<math-topic-slug>,medium,,"If 2x = 1, what is the value of x?",,,,,,"Divide both sides of 2x = 1 by 2 to get x = 1/2.",,,,,true,student_produced_response,"1/2|0.5",`,
+      'code,subjectSlug,domainSlug,topicSlug,difficulty,passageText,promptText,choiceA,choiceB,choiceC,choiceD,correctChoice,explanation,hintA,hintB,hintC,hintD,isPublished,approvalStatus,questionType,acceptedAnswers,diagramUrl',
+      `RW-SAMPLE-01,reading-writing,${sampleDom},${sampleSlug},medium,"Short reading passage text.","Which choice completes the text?","option A","option B","option C","option D",A,"Explanation for why A is correct.",,"Hint if student selects B","Hint if student selects C","Hint if student selects D",true,approved,multiple_choice,,`,
+      `RW-WAIT-SAMPLE-01,reading-writing,${sampleDom},${sampleSlug},medium,"Draft reading passage text.","Which choice best fits the draft question?","option A","option B","option C","option D",B,"Explanation for why B is correct.","Hint if student selects A",,"Hint if student selects C","Hint if student selects D",false,waiting_for_approval,multiple_choice,,`,
+      `M-SPR-SAMPLE-01,math,<math-domain-slug>,<math-topic-slug>,medium,,"If 2x = 1, what is the value of x?",,,,,,"Divide both sides of 2x = 1 by 2 to get x = 1/2.",,,,,true,approved,student_produced_response,"1/2|0.5",`,
     ].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -1341,12 +1502,13 @@ export function AdminDashboardPage({
     URL.revokeObjectURL(url);
   };
 
-  const exportAllQuestionsCsv = async () => {
+  const exportAllQuestionsCsv = async (approvalScope: 'all' | QuestionApprovalStatus = 'all') => {
     setExportingQuestionsCsv(true);
     setError(null);
     try {
+      const qsParam = approvalScope !== 'all' ? `?approvalStatus=${approvalScope}` : '';
       const res = await apiFetch<{ csv: string; count: number; filename: string }>(
-        '/api/admin/questions/export'
+        `/api/admin/questions/export${qsParam}`
       );
       const blob = new Blob([res.csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
@@ -1367,92 +1529,304 @@ export function AdminDashboardPage({
     }
   };
 
-  const submitBulkImport = async (decisions: Record<string, 'edit' | 'skip'>) => {
-    if (importRows.length === 0) return;
+  const getEffectiveImportRows = (limit?: number): Array<Record<string, unknown>> => {
+    const slice = typeof limit === 'number' ? importRows.slice(0, limit) : importRows;
+    return importAsWaitingApproval
+      ? slice.map((row) => ({
+          ...row,
+          approvalStatus: QUESTION_APPROVAL_WAITING,
+          isPublished: false,
+        }))
+      : slice;
+  };
+
+  type ImportPreviewPayload = NonNullable<typeof importConflictPreview>;
+
+  const submitBulkImport = async (
+    decisions: Record<string, 'edit' | 'skip'>,
+    previewOverride?: ImportPreviewPayload | null,
+    effectiveRowsOverride?: Array<Record<string, unknown>>
+  ) => {
+    const effectiveRows = effectiveRowsOverride ?? getEffectiveImportRows();
+    if (effectiveRows.length === 0) return;
+
+    const preview = previewOverride ?? importConflictPreview;
+    const unchangedCount = preview?.unchangedCount ?? 0;
+    const unchangedSet = new Set(preview?.unchangedRowNumbers ?? []);
+    const userSkippedDups = (preview?.duplicates ?? []).filter(
+      (d) => decisions[d.code] !== 'edit'
+    );
+    const userSkipSet = new Set(userSkippedDups.map((d) => d.row));
+    const errorSet = new Set((preview?.errors ?? []).map((e) => e.row));
+
+    const rowsToSendWithOrigin = preview
+      ? effectiveRows
+          .map((row, idx) => ({ row, originalRow: idx + 1 }))
+          .filter(
+            ({ originalRow }) =>
+              !unchangedSet.has(originalRow) &&
+              !userSkipSet.has(originalRow) &&
+              !errorSet.has(originalRow)
+          )
+      : effectiveRows.map((row, idx) => ({ row, originalRow: idx + 1 }));
+
+    const preSkippedCount = unchangedCount + userSkippedDups.length;
+    const preSkippedList = userSkippedDups.map((d) => ({ row: d.row, code: d.code }));
+
     setImportSubmitting(true);
     setError(null);
+    let totalImported = 0;
+    let totalUpdated = 0;
+    let totalBatchSkipped = 0;
+    const mergedUpdated: NonNullable<typeof importResult>['updatedQuestions'] = [];
+    const mergedSkipped: NonNullable<typeof importResult>['skippedQuestions'] = [...preSkippedList];
+    const mergedErrors: NonNullable<typeof importResult>['errors'] = [...(preview?.errors ?? [])];
+
     try {
-      const res = await apiFetch<{
-        importedCount: number;
-        updatedCount: number;
-        skippedCount: number;
-        updatedQuestions: Array<{
-          row: number;
-          code: string;
-          editedFields: string[];
-          changedFields: Array<{
-            field: string;
-            label: string;
-            before: string;
-            after: string;
-          }>;
-        }>;
-        skippedQuestions: Array<{ row: number; code: string }>;
-        errors: Array<{ row: number; message: string }>;
-      }>('/api/admin/questions/import', {
-        method: 'POST',
-        body: JSON.stringify({ rows: importRows, conflictDecisions: decisions }),
+      if (rowsToSendWithOrigin.length === 0) {
+        setImportProgress({
+          phase: 'complete',
+          percent: 100,
+          processed: 0,
+          total: 0,
+          batchIndex: 0,
+          totalBatches: 0,
+          imported: 0,
+          updated: 0,
+          skipped: preSkippedCount,
+          label: 'All matching questions auto-skipped',
+        });
+        setImportResult({
+          importedCount: 0,
+          updatedCount: 0,
+          skippedCount: preSkippedCount,
+          unchangedCount,
+          updatedQuestions: [],
+          skippedQuestions: preSkippedList,
+          errors: preview?.errors ?? [],
+        });
+        setImportConflictPreview(null);
+        setConflictDecisions({});
+        showNotice(
+          preSkippedCount > 0
+            ? `Bulk import complete: skipped ${preSkippedCount} unchanged/existing question${preSkippedCount === 1 ? '' : 's'}.`
+            : 'Bulk import finished with 0 changes.'
+        );
+        return;
+      }
+
+      const IMPORT_CHUNK_SIZE = 200;
+      const chunks: Array<typeof rowsToSendWithOrigin> = [];
+      for (let i = 0; i < rowsToSendWithOrigin.length; i += IMPORT_CHUNK_SIZE) {
+        chunks.push(rowsToSendWithOrigin.slice(i, i + IMPORT_CHUNK_SIZE));
+      }
+
+      const totalActionable = rowsToSendWithOrigin.length;
+      let processedCount = 0;
+
+      setImportProgress({
+        phase: 'importing',
+        percent: 20,
+        processed: 0,
+        total: totalActionable,
+        batchIndex: 1,
+        totalBatches: chunks.length,
+        imported: 0,
+        updated: 0,
+        skipped: preSkippedCount,
+        label:
+          chunks.length > 1
+            ? `Importing batch 1 of ${chunks.length} (0 / ${totalActionable.toLocaleString()} questions)...`
+            : `Importing ${totalActionable.toLocaleString()} question${totalActionable === 1 ? '' : 's'}...`,
       });
-      setImportResult(res);
+
+      for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
+        const chunk = chunks[chunkIdx];
+        const chunkDecisions: Record<string, 'edit' | 'skip'> = {};
+        for (const entry of chunk) {
+          const code = typeof entry.row.code === 'string' ? entry.row.code.trim() : '';
+          if (code && decisions[code]) {
+            chunkDecisions[code] = decisions[code];
+          }
+        }
+
+        const res = await apiFetch<{
+          importedCount: number;
+          updatedCount: number;
+          skippedCount: number;
+          updatedQuestions: Array<{
+            row: number;
+            code: string;
+            editedFields: string[];
+            changedFields: Array<{
+              field: string;
+              label: string;
+              before: string;
+              after: string;
+            }>;
+          }>;
+          skippedQuestions: Array<{ row: number; code: string }>;
+          errors: Array<{ row: number; message: string }>;
+        }>('/api/admin/questions/import', {
+          method: 'POST',
+          body: JSON.stringify({
+            rows: chunk.map((entry) => entry.row),
+            conflictDecisions: chunkDecisions,
+          }),
+        });
+
+        totalImported += res.importedCount;
+        totalUpdated += res.updatedCount;
+        totalBatchSkipped += res.skippedCount;
+
+        for (const uq of res.updatedQuestions) {
+          mergedUpdated.push({
+            ...uq,
+            row: chunk[uq.row - 1]?.originalRow ?? uq.row,
+          });
+        }
+        for (const sq of res.skippedQuestions) {
+          mergedSkipped.push({
+            ...sq,
+            row: chunk[sq.row - 1]?.originalRow ?? sq.row,
+          });
+        }
+        for (const er of res.errors) {
+          mergedErrors.push({
+            ...er,
+            row: chunk[er.row - 1]?.originalRow ?? er.row,
+          });
+        }
+
+        processedCount += chunk.length;
+        const pct = Math.min(95, Math.round(20 + (processedCount / totalActionable) * 75));
+        const nextBatch = Math.min(chunks.length, chunkIdx + 2);
+        setImportProgress({
+          phase: 'importing',
+          percent: pct,
+          processed: processedCount,
+          total: totalActionable,
+          batchIndex: chunkIdx + 1,
+          totalBatches: chunks.length,
+          imported: totalImported,
+          updated: totalUpdated,
+          skipped: preSkippedCount + totalBatchSkipped,
+          label:
+            processedCount < totalActionable
+              ? `Importing batch ${nextBatch} of ${chunks.length} (${processedCount.toLocaleString()} / ${totalActionable.toLocaleString()} questions)...`
+              : `Saved ${totalActionable.toLocaleString()} actionable rows...`,
+        });
+      }
+
+      const totalSkippedCount = totalBatchSkipped + preSkippedCount;
+
+      if (totalImported > 0 || totalUpdated > 0) {
+        setImportProgress({
+          phase: 'refreshing',
+          percent: 97,
+          processed: totalActionable,
+          total: totalActionable,
+          batchIndex: chunks.length,
+          totalBatches: chunks.length,
+          imported: totalImported,
+          updated: totalUpdated,
+          skipped: totalSkippedCount,
+          label: 'Refreshing question bank...',
+        });
+        await loadAllAdmin();
+      }
+
+      setImportResult({
+        importedCount: totalImported,
+        updatedCount: totalUpdated,
+        skippedCount: totalSkippedCount,
+        unchangedCount,
+        updatedQuestions: mergedUpdated,
+        skippedQuestions: mergedSkipped,
+        errors: mergedErrors,
+      });
       setImportConflictPreview(null);
       setConflictDecisions({});
 
       const summaryParts: string[] = [];
-      if (res.importedCount > 0) summaryParts.push(`imported ${res.importedCount} new`);
-      if (res.updatedCount > 0) summaryParts.push(`edited ${res.updatedCount} existing`);
-      if (res.skippedCount > 0) summaryParts.push(`skipped ${res.skippedCount}`);
+      if (totalImported > 0) summaryParts.push(`imported ${totalImported} new`);
+      if (totalUpdated > 0) summaryParts.push(`edited ${totalUpdated} existing`);
+      if (totalSkippedCount > 0) summaryParts.push(`skipped ${totalSkippedCount}`);
       showNotice(
         summaryParts.length > 0
           ? `Bulk import complete: ${summaryParts.join(', ')}.`
           : 'Bulk import finished with 0 changes.'
       );
-      await loadAllAdmin();
     } catch (err) {
+      if (totalImported > 0 || totalUpdated > 0) {
+        setImportResult({
+          importedCount: totalImported,
+          updatedCount: totalUpdated,
+          skippedCount: totalBatchSkipped + preSkippedCount,
+          unchangedCount,
+          updatedQuestions: mergedUpdated,
+          skippedQuestions: mergedSkipped,
+          errors: mergedErrors,
+        });
+        await loadAllAdmin().catch(() => {});
+      }
       setError(err instanceof Error ? err.message : 'Bulk import failed.');
     } finally {
       setImportSubmitting(false);
+      setImportProgress(null);
     }
   };
 
   const runBulkImport = async () => {
-    if (importRows.length === 0) return;
+    const effectiveRows = getEffectiveImportRows();
+    if (effectiveRows.length === 0) return;
     setImportChecking(true);
     setError(null);
     setImportResult(null);
+    setImportProgress({
+      phase: 'checking',
+      percent: 6,
+      processed: 0,
+      total: effectiveRows.length,
+      batchIndex: 0,
+      totalBatches: 1,
+      imported: 0,
+      updated: 0,
+      skipped: 0,
+      label: `Checking ${effectiveRows.length.toLocaleString()} rows against question bank...`,
+    });
+    const checkTimer = window.setInterval(() => {
+      setImportProgress((prev) =>
+        prev && prev.phase === 'checking' && prev.percent < 18
+          ? { ...prev, percent: Math.min(18, prev.percent + 2) }
+          : prev
+      );
+    }, 180);
+
     try {
-      const preview = await apiFetch<{
-        totalRows: number;
-        newCount: number;
-        duplicateCount: number;
-        errorCount: number;
-        duplicates: Array<{
-          row: number;
-          code: string;
-          existingQuestionId: number;
-          hasChanges: boolean;
-          changedFields: Array<{
-            field: string;
-            label: string;
-            before: string;
-            after: string;
-          }>;
-        }>;
-        errors: Array<{ row: number; code?: string; message: string }>;
-      }>('/api/admin/questions/import-preview', {
-        method: 'POST',
-        body: JSON.stringify({ rows: importRows }),
-      });
+      const preview = await apiFetch<ImportPreviewPayload>(
+        '/api/admin/questions/import-preview',
+        {
+          method: 'POST',
+          body: JSON.stringify({ rows: effectiveRows }),
+        }
+      );
+      window.clearInterval(checkTimer);
 
       if (preview.duplicateCount > 0) {
+        setImportProgress(null);
         setImportConflictPreview(preview);
         setConflictDecisions({});
         return;
       }
 
-      await submitBulkImport({});
+      await submitBulkImport({}, preview, effectiveRows);
     } catch (err) {
+      window.clearInterval(checkTimer);
+      setImportProgress(null);
       setError(err instanceof Error ? err.message : 'Failed to inspect import rows.');
     } finally {
+      window.clearInterval(checkTimer);
       setImportChecking(false);
     }
   };
@@ -2102,7 +2476,11 @@ export function AdminDashboardPage({
     setConfirmBulkDelete(false);
     setError(null);
     try {
-      const params = new URLSearchParams();
+      const effectiveApproval: QuestionApprovalStatus =
+        tab === 'waiting-approval' ? QUESTION_APPROVAL_WAITING : QUESTION_APPROVAL_APPROVED;
+      const params = new URLSearchParams({
+        approvalStatus: effectiveApproval,
+      });
       if (qSearch.trim()) params.set('search', qSearch.trim());
       if (qQuality !== 'all') params.set('quality', qQuality);
       const query = params.toString();
@@ -2116,6 +2494,28 @@ export function AdminDashboardPage({
       setError(err instanceof Error ? err.message : 'Failed to select all matching questions.');
     } finally {
       setSelectingAllMatching(false);
+    }
+  };
+
+  const switchTab = (nextTab: AdminTab) => {
+    if (nextTab === tab) return;
+    setTab(nextTab);
+    tabRef.current = nextTab;
+    setSelectedQIds([]);
+    setSelectedAllMatching(false);
+    setConfirmBulkDelete(false);
+    setLastClickedQId(null);
+    if (nextTab === 'questions' || nextTab === 'waiting-approval') {
+      setQPage(1);
+      setTemplateGroupsOpen(false);
+      setTemplateGroups(null);
+      void loadQuestionsPage(
+        1,
+        qSearch,
+        nextTab === 'waiting-approval'
+          ? QUESTION_APPROVAL_WAITING
+          : QUESTION_APPROVAL_APPROVED
+      );
     }
   };
 
@@ -2165,7 +2565,14 @@ export function AdminDashboardPage({
         {(
           [
             { id: 'overview', label: 'Overview' },
-            { id: 'questions', label: `Questions (${overview?.totalQuestions ?? qMeta.total})` },
+            {
+              id: 'questions',
+              label: `Questions (${overview?.approvedQuestions ?? (tab === 'questions' ? qMeta.total : overview?.totalQuestions ?? 0)})`,
+            },
+            {
+              id: 'waiting-approval',
+              label: `Waiting for Approval (${overview?.waitingApprovalQuestions ?? (tab === 'waiting-approval' ? qMeta.total : 0)})`,
+            },
             { id: 'import', label: 'Bulk Import' },
             { id: 'curriculum', label: 'Curriculum' },
             { id: 'exams', label: 'Exams & FLASH' },
@@ -2178,7 +2585,7 @@ export function AdminDashboardPage({
         ).map((t) => (
           <button
             key={t.id}
-            onClick={() => setTab(t.id)}
+            onClick={() => switchTab(t.id)}
             className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
               tab === t.id
                 ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
@@ -2233,7 +2640,11 @@ export function AdminDashboardPage({
             {[
               { label: 'Total Users', value: overview.totalUsers },
               { label: 'Premium Subscribers', value: overview.premiumSubscribers },
-              { label: 'Published Questions', value: `${overview.publishedQuestions}/${overview.totalQuestions}` },
+              {
+                label: 'Published Questions',
+                value: `${overview.publishedQuestions}/${overview.approvedQuestions ?? overview.totalQuestions}`,
+              },
+              { label: 'Waiting for Approval', value: overview.waitingApprovalQuestions ?? 0 },
               { label: 'Open Reports', value: overview.openReports },
               { label: 'Exam Attempts', value: overview.examAttempts },
               { label: 'FLASH Sessions', value: overview.rushSessions },
@@ -3377,8 +3788,13 @@ export function AdminDashboardPage({
         </div>
       )}
 
-      {/* TAB: QUESTIONS CRUD */}
-      {tab === 'questions' && (
+      {/* TAB: QUESTIONS CRUD & WAITING FOR APPROVAL */}
+      {(tab === 'questions' || tab === 'waiting-approval') && (() => {
+        const isWaitingTab = tab === 'waiting-approval';
+        const tabApprovalStatus: QuestionApprovalStatus = isWaitingTab
+          ? QUESTION_APPROVAL_WAITING
+          : QUESTION_APPROVAL_APPROVED;
+        return (
         <div className="space-y-4">
           {templateGroupsOpen && (
             <section
@@ -3402,7 +3818,9 @@ export function AdminDashboardPage({
                     setTemplateGroupsLoading(true);
                     try {
                       setTemplateGroups(
-                        await apiFetch(`/api/admin/questions/template-groups?subject=${subj}`)
+                        await apiFetch(
+                          `/api/admin/questions/template-groups?subject=${subj}&approvalStatus=${tabApprovalStatus}`
+                        )
                       );
                     } catch (err) {
                       setError(err instanceof Error ? err.message : 'Failed to group questions.');
@@ -3490,7 +3908,7 @@ export function AdminDashboardPage({
                     try {
                       setTemplateGroups(
                         await apiFetch(
-                          `/api/admin/questions/template-groups?subject=${templateGroupsSubject}`
+                          `/api/admin/questions/template-groups?subject=${templateGroupsSubject}&approvalStatus=${tabApprovalStatus}`
                         )
                       );
                     } catch (err) {
@@ -3532,14 +3950,25 @@ export function AdminDashboardPage({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={exportAllQuestionsCsv}
-                disabled={exportingQuestionsCsv || (overview?.totalQuestions ?? qMeta.total) === 0}
+                onClick={() =>
+                  exportAllQuestionsCsv(
+                    isWaitingTab ? QUESTION_APPROVAL_WAITING : 'all'
+                  )
+                }
+                disabled={
+                  exportingQuestionsCsv ||
+                  (isWaitingTab
+                    ? (overview?.waitingApprovalQuestions ?? qMeta.total) === 0
+                    : (overview?.totalQuestions ?? qMeta.total) === 0)
+                }
                 className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>
                   {exportingQuestionsCsv
                     ? 'Exporting CSV...'
+                    : isWaitingTab
+                    ? `Export Waiting CSV (${overview?.waitingApprovalQuestions ?? qMeta.total})`
                     : `Export All CSV (${overview?.totalQuestions ?? qMeta.total})`}
                 </span>
               </button>
@@ -3548,7 +3977,7 @@ export function AdminDashboardPage({
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold whitespace-nowrap shrink-0"
               >
                 <Plus className="h-4 w-4" />
-                <span>Add Question</span>
+                <span>{isWaitingTab ? 'Add Pending Question' : 'Add Question'}</span>
               </button>
             </div>
           </div>
@@ -3585,10 +4014,50 @@ export function AdminDashboardPage({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {isWaitingTab ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={bulkApproving || bulkDeleting}
+                      onClick={() => bulkSetApprovalStatus(QUESTION_APPROVAL_APPROVED, true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>
+                        {bulkApproving
+                          ? 'Approving...'
+                          : `Approve & Publish (${selectedQIds.length})`}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkApproving || bulkDeleting}
+                      onClick={() => bulkSetApprovalStatus(QUESTION_APPROVAL_APPROVED, false)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold disabled:opacity-50"
+                    >
+                      <span>Approve as Draft</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={bulkApproving || bulkDeleting}
+                    onClick={() => bulkSetApprovalStatus(QUESTION_APPROVAL_WAITING)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-semibold disabled:opacity-50"
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    <span>
+                      {bulkApproving
+                        ? 'Moving...'
+                        : `Move to Waiting (${selectedQIds.length})`}
+                    </span>
+                  </button>
+                )}
+
                 {!confirmBulkDelete ? (
                   <button
                     type="button"
-                    disabled={bulkDeleting}
+                    disabled={bulkDeleting || bulkApproving}
                     onClick={() => setConfirmBulkDelete(true)}
                     className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-50"
                   >
@@ -3654,7 +4123,9 @@ export function AdminDashboardPage({
                       className="py-8 px-4 text-center text-slate-500 dark:text-slate-400"
                     >
                       {questions.length === 0
-                        ? 'No questions in the bank yet.'
+                        ? isWaitingTab
+                          ? 'No questions waiting for approval.'
+                          : 'No questions in the bank yet.'
                         : 'No questions match your filter.'}
                     </td>
                   </tr>
@@ -3703,10 +4174,26 @@ export function AdminDashboardPage({
                           {q.difficulty}
                         </td>
                         <td className="py-3 px-4">
-                          {q.isPublished ? 'Published' : 'Draft'}
+                          {q.approvalStatus === QUESTION_APPROVAL_WAITING ? (
+                            <span className="font-semibold text-amber-700 dark:text-amber-300">
+                              Waiting for Approval
+                            </span>
+                          ) : q.isPublished ? (
+                            'Published'
+                          ) : (
+                            'Draft'
+                          )}
                           {q.isPremium ? ' · Premium' : ''}
                         </td>
                         <td className="py-3 px-4 text-right space-x-2">
+                          {isWaitingTab && (
+                            <button
+                              onClick={() => approveQuestion(q, true)}
+                              className="text-emerald-600 dark:text-emerald-400 hover:underline font-semibold"
+                            >
+                              Approve
+                            </button>
+                          )}
                           <button
                             onClick={() => openEditQuestion(q)}
                             className="text-blue-600 hover:underline font-semibold"
@@ -3740,7 +4227,7 @@ export function AdminDashboardPage({
                   onClick={() => {
                     const prevPage = Math.max(1, qMeta.page - 1);
                     setQPage(prevPage);
-                    loadQuestionsPage(prevPage, qSearch);
+                    loadQuestionsPage(prevPage, qSearch, tabApprovalStatus);
                   }}
                   className="px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
                 >
@@ -3752,7 +4239,7 @@ export function AdminDashboardPage({
                   onClick={() => {
                     const nextPage = Math.min(qMeta.totalPages, qMeta.page + 1);
                     setQPage(nextPage);
-                    loadQuestionsPage(nextPage, qSearch);
+                    loadQuestionsPage(nextPage, qSearch, tabApprovalStatus);
                   }}
                   className="px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
                 >
@@ -3762,7 +4249,8 @@ export function AdminDashboardPage({
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* TAB: BULK IMPORT */}
       {tab === 'import' && (
@@ -3780,7 +4268,7 @@ export function AdminDashboardPage({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={exportAllQuestionsCsv}
+                onClick={() => exportAllQuestionsCsv('all')}
                 disabled={exportingQuestionsCsv || (overview?.totalQuestions ?? qMeta.total) === 0}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
               >
@@ -3807,15 +4295,29 @@ export function AdminDashboardPage({
             <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
               Choose a .csv or .json file to preview
             </span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+              Set <span className="font-mono">approvalStatus=waiting_for_approval</span> in your CSV to route rows to the Waiting for Approval tab.
+            </span>
             <input type="file" accept=".csv,.json" onChange={handleFileUpload} className="hidden" />
           </label>
 
           {importRows.length > 0 && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Previewing {importRows.length} rows
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Previewing {importRows.length} rows
+                  </span>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={importAsWaitingApproval}
+                      onChange={(e) => setImportAsWaitingApproval(e.target.checked)}
+                      className="rounded border-slate-300 dark:border-slate-600 accent-amber-600"
+                    />
+                    <span>Send all uploaded rows to Waiting for Approval</span>
+                  </label>
+                </div>
                 <button
                   type="button"
                   disabled={importChecking || importSubmitting}
@@ -3830,10 +4332,17 @@ export function AdminDashboardPage({
                 </button>
               </div>
               <div className="max-h-72 overflow-auto border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs space-y-2">
-                {importRows.slice(0, 8).map((r, i) => (
+                {getEffectiveImportRows(8).map((r, i) => (
                   <div key={i} className="py-2 border-b border-slate-100 dark:border-slate-800/70 space-y-1">
-                    <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                      #{i + 1}: {String(r.code || '')} · {String(r.subjectSlug || '')} · {String(r.topicSlug || '')}
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                      <span>
+                        #{i + 1}: {String(r.code || '')} · {String(r.subjectSlug || '')} · {String(r.topicSlug || '')}
+                      </span>
+                      {r.approvalStatus === QUESTION_APPROVAL_WAITING && (
+                        <span className="font-sans font-semibold text-amber-700 dark:text-amber-300">
+                          Waiting for Approval
+                        </span>
+                      )}
                     </div>
                     <div className="text-slate-800 dark:text-slate-200">
                       <MathText text={String(r.promptText || '')} />
@@ -3866,6 +4375,46 @@ export function AdminDashboardPage({
             </div>
           )}
 
+          {importProgress && (
+            <div className="rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-3 text-xs">
+                <span className="font-semibold text-slate-800 dark:text-slate-100">
+                  {importProgress.label}
+                </span>
+                <span className="font-mono font-bold text-blue-700 dark:text-blue-300 tabular-nums shrink-0">
+                  {importProgress.percent}%
+                </span>
+              </div>
+              <div
+                role="progressbar"
+                aria-label="Bulk question import progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={importProgress.percent}
+                className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
+              >
+                <div
+                  className="h-full rounded-full bg-blue-600 dark:bg-blue-500 transition-all duration-300 ease-out"
+                  style={{ width: `${importProgress.percent}%` }}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
+                <span>
+                  {importProgress.phase === 'checking'
+                    ? `Inspecting ${importProgress.total.toLocaleString()} uploaded rows`
+                    : `${importProgress.processed.toLocaleString()} / ${importProgress.total.toLocaleString()} actionable rows`}
+                </span>
+                {importProgress.phase !== 'checking' && (
+                  <span>
+                    {importProgress.imported.toLocaleString()} added ·{' '}
+                    {importProgress.updated.toLocaleString()} edited ·{' '}
+                    {importProgress.skipped.toLocaleString()} skipped
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Duplicate Question Code Confirmation Modal */}
           {importConflictPreview && (
             <div
@@ -3885,10 +4434,14 @@ export function AdminDashboardPage({
                       id="bulk-conflict-title"
                       className="text-base font-display font-bold text-slate-900 dark:text-white"
                     >
-                      Duplicate Question Codes Found ({importConflictPreview.duplicateCount})
+                      Duplicate Question Codes With Changes ({importConflictPreview.duplicateCount})
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                      {importConflictPreview.newCount} new · {importConflictPreview.duplicateCount} matching existing codes · {importConflictPreview.errorCount} validation errors. Choose Edit or Skip for each matching code.
+                      {importConflictPreview.newCount} new · {importConflictPreview.duplicateCount} with changes
+                      {importConflictPreview.unchangedCount > 0
+                        ? ` · ${importConflictPreview.unchangedCount} identical (auto-skipped)`
+                        : ''}{' '}
+                      · {importConflictPreview.errorCount} validation errors. Choose Edit or Skip for each differing code.
                     </p>
                   </div>
                   <button
@@ -4048,6 +4601,32 @@ export function AdminDashboardPage({
                   })}
                 </div>
 
+                {importSubmitting && importProgress && (
+                  <div className="px-6 py-3 border-t border-slate-200 dark:border-slate-800 bg-blue-50/60 dark:bg-blue-950/25 space-y-1.5">
+                    <div className="flex items-center justify-between gap-3 text-xs">
+                      <span className="font-semibold text-slate-800 dark:text-slate-100">
+                        {importProgress.label}
+                      </span>
+                      <span className="font-mono font-bold text-blue-700 dark:text-blue-300 tabular-nums shrink-0">
+                        {importProgress.percent}%
+                      </span>
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-label="Applying bulk import progress"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={importProgress.percent}
+                      className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
+                    >
+                      <div
+                        className="h-full rounded-full bg-blue-600 dark:bg-blue-500 transition-all duration-300 ease-out"
+                        style={{ width: `${importProgress.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-t border-slate-200 dark:border-slate-800">
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {importConflictPreview.duplicates.some((d) => !conflictDecisions[d.code])
@@ -4093,6 +4672,9 @@ export function AdminDashboardPage({
                 <span aria-hidden="true" className="text-slate-400">·</span>
                 <span className="text-slate-600 dark:text-slate-300">
                   Skipped {importResult.skippedCount}
+                  {importResult.unchangedCount && importResult.unchangedCount > 0
+                    ? ` (${importResult.unchangedCount} unchanged auto-skipped)`
+                    : ''}
                 </span>
               </div>
 
@@ -4143,7 +4725,14 @@ export function AdminDashboardPage({
 
               {importResult.skippedQuestions.length > 0 && (
                 <div className="text-slate-600 dark:text-slate-400 pt-1">
-                  Skipped codes: {importResult.skippedQuestions.map((s) => s.code).join(', ')}
+                  Skipped codes:{' '}
+                  {importResult.skippedQuestions
+                    .slice(0, 30)
+                    .map((s) => s.code)
+                    .join(', ')}
+                  {importResult.skippedQuestions.length > 30
+                    ? ` … and ${importResult.skippedQuestions.length - 30} more`
+                    : ''}
                 </div>
               )}
 
@@ -4371,6 +4960,32 @@ export function AdminDashboardPage({
                     </button>
                   </div>
                 </div>
+
+                {examImportProgress && (
+                  <div className="sm:col-span-2 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-3 text-xs">
+                      <span className="font-semibold text-slate-800 dark:text-slate-100">
+                        {examImportProgress.label}
+                      </span>
+                      <span className="font-mono font-bold text-blue-700 dark:text-blue-300 tabular-nums shrink-0">
+                        {examImportProgress.percent}%
+                      </span>
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-label="Full-length test import progress"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={examImportProgress.percent}
+                      className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
+                    >
+                      <div
+                        className="h-full rounded-full bg-blue-600 dark:bg-blue-500 transition-all duration-300 ease-out"
+                        style={{ width: `${examImportProgress.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

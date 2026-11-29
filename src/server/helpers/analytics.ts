@@ -390,7 +390,7 @@ export async function getUserFullAnalytics(userId: number | null, subjectFilterS
       difficulty: questions.difficulty,
     })
     .from(questions)
-    .where(eq(questions.isPublished, true));
+    .where(and(eq(questions.isPublished, true), eq(questions.approvalStatus, 'approved')));
 
   const subjectBySlug = new Map(allSubjects.map((s) => [s.slug, s]));
   const targetSubject = subjectFilterSlug ? subjectBySlug.get(subjectFilterSlug) : undefined;

@@ -1,8 +1,9 @@
 // Must be the first import: ES imports are hoisted, so src/db/index.ts (which builds the Postgres
 // pool at import time) and the Paymob/Firebase modules would otherwise read process.env before
 // dotenv.config() had run, and every .env value (SQL_*, PAYMOB_*, ADMIN_*) would be ignored.
-import 'dotenv/config';
+import './src/server/loadEnv.ts';
 import express from 'express';
+import compression from 'compression';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import questionBankRoutes from './src/server/routes/questionBank.ts';
@@ -14,10 +15,12 @@ import authRoutes from './src/server/routes/auth.ts';
 import paymentsRoutes from './src/server/routes/payments.ts';
 import subscriptionsRoutes from './src/server/routes/subscriptions.ts';
 import webhooksRoutes from './src/server/routes/webhooks.ts';
+import realtimeRoutes from './src/server/routes/realtime.ts';
 import { studentGradesRouter } from './src/server/routes/studentGrades.ts';
 import { resolveTrustProxyConfig } from './src/server/middleware/rateLimit.ts';
 import { validatePaymobEnv } from './src/server/services/paymob.ts';
 import { initTwoFactorKey } from './src/server/helpers/totp.ts';
+import { getDatabaseConnectionInfo } from './src/db/index.ts';
 import {
   apiErrorHandler,
   corsPolicyMiddleware,
@@ -32,17 +35,35 @@ import {
 registerProcessErrorMonitoring();
 
 async function startServer() {
+  const dbInfo = getDatabaseConnectionInfo();
+  if (dbInfo.configured) {
+    console.log(
+      `[DB] Active database: ${dbInfo.provider.toUpperCase()} (host=${dbInfo.host}, db=${dbInfo.database}, pooled=${dbInfo.pooled})`
+    );
+  } else {
+    console.error(
+      '[DB] ERROR: DATABASE_URL is not set. Add your Neon PostgreSQL connection string as DATABASE_URL in AI Studio Secrets so all live and dev writes go to Neon.'
+    );
+  }
+
   await initTwoFactorKey();
   validatePaymobEnv({
     log: true,
     strict: process.env.PAYMOB_STRICT_ENV === 'true',
   });
 
+  if (dbInfo.provider === 'neon' && !dbInfo.pooled) {
+    console.warn(
+      `[DB] DATABASE_URL points at a non-pooled Neon host (${dbInfo.host}). Use the "-pooler" connection string to avoid slow connection setup under load.`
+    );
+  }
+
   const app = express();
   const PORT = 3000;
 
   app.disable('x-powered-by');
   app.set('trust proxy', resolveTrustProxyConfig());
+  app.use(compression());
   app.use(enforceHttpsInProduction);
   app.use(securityHeadersMiddleware);
   app.use('/api', corsPolicyMiddleware);
@@ -66,10 +87,29 @@ async function startServer() {
 
   // Health check
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', app: 'SatlyPrep' });
+    const info = getDatabaseConnectionInfo();
+    res.json({
+      status: info.configured ? 'ok' : 'degraded',
+      app: 'SatlyPrep',
+      database: info.provider,
+      databaseHost: info.host,
+      databaseName: info.database,
+      databasePooled: info.pooled,
+    });
+  });
+
+  app.use('/api', (_req, res, next) => {
+    if (!getDatabaseConnectionInfo().configured) {
+      return res.status(503).json({
+        error:
+          'Neon database is not configured yet. Add DATABASE_URL to AI Studio Secrets and redeploy so live updates write to Neon.',
+      });
+    }
+    next();
   });
 
   // API Routes
+  app.use('/api/realtime', realtimeRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api/question-bank', questionBankRoutes);
   app.use('/api/rush', rushRoutes);
@@ -98,8 +138,13 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distPath));
+    app.use(
+      '/assets',
+      express.static(path.join(distPath, 'assets'), { maxAge: '1y', immutable: true })
+    );
+    app.use(express.static(distPath, { maxAge: '1h', index: false }));
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

@@ -98,6 +98,14 @@ export function validatePaymobEnv(opts: { strict?: boolean; log?: boolean } = {}
   const hmacSecret = process.env.PAYMOB_HMAC_SECRET?.trim() || '';
   const iframeId = process.env.PAYMOB_IFRAME_ID?.trim() || null;
 
+  const secretMode = secretKey.includes('_live_') ? 'Live' : secretKey.includes('_test_') ? 'Test' : null;
+  const publicMode = publicKey.includes('_live_') ? 'Live' : publicKey.includes('_test_') ? 'Test' : null;
+  if (secretMode && publicMode && secretMode !== publicMode) {
+    warnings.push(
+      `Paymob mode mismatch: PAYMOB_SECRET_KEY is in ${secretMode} mode, but PAYMOB_PUBLIC_KEY is in ${publicMode} mode. Both keys and PAYMOB_INTEGRATION_ID must be from the same mode (either all Test or all Live).`
+    );
+  }
+
   const hmacConfigured = Boolean(hmacSecret);
   const unifiedCheckoutConfigured = Boolean(
     publicKey && secretKey && hmacSecret && integrationId && baseCheck.valid
@@ -534,17 +542,22 @@ export async function createPaymobUnifiedIntention(params: {
       `Paymob Intention API failed (HTTP ${resp.status})`;
 
     if (/integration/i.test(String(detail)) && /(not exist|invalid|not found|unknown)/i.test(String(detail))) {
-      // Paymob rejected the Integration ID for the account that owns PAYMOB_SECRET_KEY.
-      // Almost always: test-mode ID used with live keys (or vice versa), or the wrong number was copied.
+      const secretMode = secretKey.includes('_live_') ? 'Live' : secretKey.includes('_test_') ? 'Test' : 'current';
+      const publicMode = publicKey.includes('_live_') ? 'Live' : publicKey.includes('_test_') ? 'Test' : 'current';
+      let message = `Paymob rejected Integration ID ${integrationId}: integration does not exist under your Secret Key (${secretMode} mode).`;
+      if (secretMode !== 'current' && publicMode !== 'current' && secretMode !== publicMode) {
+        message += ` Notice: your Secret Key is in ${secretMode} mode, but your Public Key is in ${publicMode} mode.`;
+      }
+      message += ` In Paymob Dashboard → Developers → Payment Integrations, switch to ${secretMode} mode and copy the numeric ID of your active Online Card integration into PAYMOB_INTEGRATION_ID.`;
       console.error(
         `[PAYMOB] Integration ID ${integrationId} was rejected by ${env.baseUrl}: "${detail}". ` +
           `Set ${params.billingType === 'recurring' ? 'PAYMOB_SUBSCRIPTION_INTEGRATION_ID' : 'PAYMOB_INTEGRATION_ID'} ` +
           `to the numeric ID of an ONLINE CARD integration from the same Paymob account and mode ` +
-          `(Test vs Live) as PAYMOB_SECRET_KEY / PAYMOB_PUBLIC_KEY (Paymob Dashboard → Developers → Payment Integrations).`
+          `(${secretMode}) as PAYMOB_SECRET_KEY / PAYMOB_PUBLIC_KEY (Paymob Dashboard → Developers → Payment Integrations).`
       );
       throw new PaymobApiError(
-        'Online payment is temporarily unavailable. Please try again later or contact support.',
-        503,
+        message,
+        400,
         'PAYMOB_INTEGRATION_INVALID'
       );
     }

@@ -32,6 +32,13 @@ import { ensureSeeded } from '../../db/seed.ts';
 import { backfillMemberNumbers, isPermanentAdminEmail } from '../../db/users.ts';
 import { isValidDiscountCodeFormat, normalizeDiscountCode } from '../../lib/discountCodes.ts';
 import { stripNoOpExplanationSteps } from '../../lib/explanationSteps.ts';
+import {
+  QUESTION_APPROVAL_APPROVED,
+  QUESTION_APPROVAL_WAITING,
+  formatApprovalStatusLabel,
+  isValidApprovalStatusInput,
+  normalizeApprovalStatus,
+} from '../../lib/questionApproval.ts';
 import { questionTemplateKey } from '../../lib/questionTemplates.ts';
 import { adminAuth } from '../../lib/firebase-admin.ts';
 import {
@@ -107,10 +114,23 @@ router.get('/overview', async (_req: AuthRequest, res) => {
         )
       );
     const [{ value: questionCount }] = await db.select({ value: count() }).from(questions);
+    const [{ value: approvedQuestionCount }] = await db
+      .select({ value: count() })
+      .from(questions)
+      .where(eq(questions.approvalStatus, QUESTION_APPROVAL_APPROVED));
+    const [{ value: waitingApprovalQuestionCount }] = await db
+      .select({ value: count() })
+      .from(questions)
+      .where(eq(questions.approvalStatus, QUESTION_APPROVAL_WAITING));
     const [{ value: publishedQuestionCount }] = await db
       .select({ value: count() })
       .from(questions)
-      .where(eq(questions.isPublished, true));
+      .where(
+        and(
+          eq(questions.isPublished, true),
+          eq(questions.approvalStatus, QUESTION_APPROVAL_APPROVED)
+        )
+      );
     const [{ value: openReports }] = await db
       .select({ value: count() })
       .from(reportedQuestions)
@@ -127,6 +147,8 @@ router.get('/overview', async (_req: AuthRequest, res) => {
       totalUsers: Number(userCount),
       premiumSubscribers: Number(premiumCount),
       totalQuestions: Number(questionCount),
+      approvedQuestions: Number(approvedQuestionCount),
+      waitingApprovalQuestions: Number(waitingApprovalQuestionCount),
       publishedQuestions: Number(publishedQuestionCount),
       openReports: Number(openReports),
       examAttempts: Number(examAttemptCount),
@@ -260,6 +282,7 @@ const adminQuestionsQuerySchema = z.object({
   quality: z
     .enum(['all', 'missing_diagram', 'has_diagram', 'short_explanation', 'grid_in', 'multiple_choice'])
     .optional(),
+  approvalStatus: z.enum(['all', 'approved', 'waiting_for_approval']).optional(),
 });
 
 /** Drops no-op steps ("Divide by 1", "Subtract 0") from explanations before they're saved. */
@@ -312,7 +335,7 @@ router.get('/questions', async (req: AuthRequest, res) => {
       });
     }
 
-    const { page, limit, search, quality } = parsedQuery.data;
+    const { page, limit, search, quality, approvalStatus } = parsedQuery.data;
     const trimmedSearch = search?.trim() || '';
     const searchPattern = trimmedSearch ? `%${trimmedSearch}%` : null;
 
@@ -325,7 +348,10 @@ router.get('/questions', async (req: AuthRequest, res) => {
             ilike(subjects.name, searchPattern)
           )
         : undefined,
-      adminQualityWhere(quality)
+      adminQualityWhere(quality),
+      approvalStatus && approvalStatus !== 'all'
+        ? eq(questions.approvalStatus, approvalStatus)
+        : undefined
     );
 
     const [{ value: totalRaw }] = await db
@@ -394,7 +420,15 @@ router.get('/questions', async (req: AuthRequest, res) => {
 router.get('/questions/template-groups', async (req: AuthRequest, res) => {
   try {
     const subjectSlug = typeof req.query.subject === 'string' ? req.query.subject : 'all';
+    const approvalStatusParam =
+      req.query.approvalStatus === 'approved' || req.query.approvalStatus === 'waiting_for_approval'
+        ? req.query.approvalStatus
+        : undefined;
     const minSize = Math.max(2, Math.min(1000, Number(req.query.minSize) || 2));
+    const whereClause = and(
+      subjectSlug === 'all' ? undefined : eq(subjects.slug, subjectSlug),
+      approvalStatusParam ? eq(questions.approvalStatus, approvalStatusParam) : undefined
+    );
     const rows = await db
       .select({
         id: questions.id,
@@ -407,7 +441,7 @@ router.get('/questions/template-groups', async (req: AuthRequest, res) => {
       .from(questions)
       .innerJoin(subjects, eq(questions.subjectId, subjects.id))
       .innerJoin(topics, eq(questions.topicId, topics.id))
-      .where(subjectSlug === 'all' ? undefined : eq(subjects.slug, subjectSlug));
+      .where(whereClause);
 
     const groups = new Map<string, typeof rows>();
     for (const r of rows) {
@@ -446,6 +480,10 @@ router.get('/questions/ids', async (req: AuthRequest, res) => {
     const trimmedSearch = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 120) : '';
     const searchPattern = trimmedSearch ? `%${trimmedSearch}%` : null;
     const quality = typeof req.query.quality === 'string' ? req.query.quality : undefined;
+    const approvalStatusParam =
+      req.query.approvalStatus === 'approved' || req.query.approvalStatus === 'waiting_for_approval'
+        ? req.query.approvalStatus
+        : undefined;
 
     const searchWhere = and(
       searchPattern
@@ -456,7 +494,8 @@ router.get('/questions/ids', async (req: AuthRequest, res) => {
             ilike(subjects.name, searchPattern)
           )
         : undefined,
-      adminQualityWhere(quality)
+      adminQualityWhere(quality),
+      approvalStatusParam ? eq(questions.approvalStatus, approvalStatusParam) : undefined
     );
 
     const rows = await db
@@ -534,6 +573,11 @@ function escapeCsvCell(value: unknown): string {
 router.get('/questions/export', requireAdmin2faForSensitive('export the question bank'), async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
+    const approvalFilter =
+      req.query.approvalStatus === QUESTION_APPROVAL_APPROVED ||
+      req.query.approvalStatus === QUESTION_APPROVAL_WAITING
+        ? req.query.approvalStatus
+        : undefined;
     const rows = await db
       .select({
         question: questions,
@@ -545,6 +589,7 @@ router.get('/questions/export', requireAdmin2faForSensitive('export the question
       .innerJoin(subjects, eq(questions.subjectId, subjects.id))
       .innerJoin(domains, eq(questions.domainId, domains.id))
       .innerJoin(topics, eq(questions.topicId, topics.id))
+      .where(approvalFilter ? eq(questions.approvalStatus, approvalFilter) : undefined)
       .orderBy(
         asc(subjects.sortOrder),
         asc(domains.sortOrder),
@@ -588,6 +633,7 @@ router.get('/questions/export', requireAdmin2faForSensitive('export the question
       'hintC',
       'hintD',
       'isPublished',
+      'approvalStatus',
       'isPremium',
       'diagramUrl',
       'subtopic',
@@ -618,6 +664,7 @@ router.get('/questions/export', requireAdmin2faForSensitive('export the question
         choiceMap.C?.wrongExplanation ?? '',
         choiceMap.D?.wrongExplanation ?? '',
         q.isPublished ? 'true' : 'false',
+        q.approvalStatus || QUESTION_APPROVAL_APPROVED,
         q.isPremium ? 'true' : 'false',
         q.diagramUrl ?? '',
         q.subtopic ?? '',
@@ -635,10 +682,16 @@ router.get('/questions/export', requireAdmin2faForSensitive('export the question
       endpoint: 'GET /api/admin/questions/export',
       questionCount: rows.length,
     });
+    const filePrefix =
+      approvalFilter === QUESTION_APPROVAL_WAITING
+        ? 'satlyprep_waiting_approval_questions'
+        : approvalFilter === QUESTION_APPROVAL_APPROVED
+        ? 'satlyprep_approved_questions'
+        : 'satlyprep_all_questions';
     res.json({
       csv: `\uFEFF${lines.join('\r\n')}`,
       count: rows.length,
-      filename: `satlyprep_all_questions_${dateStamp}.csv`,
+      filename: `${filePrefix}_${dateStamp}.csv`,
     });
   } catch (error) {
     console.error('Error in GET /api/admin/questions/export:', error);
@@ -687,6 +740,7 @@ const questionPayloadSchema = z.object({
   acceptedAnswers: z.array(z.string().trim().min(1).max(12)).max(20).optional(),
   explanation: z.string().min(3),
   isPublished: z.boolean().default(true),
+  approvalStatus: z.enum([QUESTION_APPROVAL_APPROVED, QUESTION_APPROVAL_WAITING]).default(QUESTION_APPROVAL_APPROVED),
   isPremium: z.boolean().default(false),
   choices: z
     .array(
@@ -780,6 +834,10 @@ router.post('/questions', async (req: AuthRequest, res) => {
       return res.status(409).json({ error: `Question code "${d.code}" already exists.` });
     }
 
+    const effectiveApprovalStatus = d.approvalStatus ?? QUESTION_APPROVAL_APPROVED;
+    const effectivePublished =
+      effectiveApprovalStatus === QUESTION_APPROVAL_WAITING ? false : d.isPublished;
+
     const createdId = await db.transaction(async (tx) => {
       const [created] = await tx
         .insert(questions)
@@ -796,7 +854,8 @@ router.post('/questions', async (req: AuthRequest, res) => {
           questionType,
           correctChoice: answerFields.correctChoice ?? d.correctChoice,
           explanation: d.explanation,
-          isPublished: d.isPublished,
+          isPublished: effectivePublished,
+          approvalStatus: effectiveApprovalStatus,
           isPremium: d.isPremium,
         })
         .returning();
@@ -844,6 +903,7 @@ router.patch('/questions/:id', async (req: AuthRequest, res) => {
         domainId: questions.domainId,
         topicId: questions.topicId,
         questionType: questions.questionType,
+        approvalStatus: questions.approvalStatus,
       })
       .from(questions)
       .where(eq(questions.id, id))
@@ -909,10 +969,14 @@ router.patch('/questions/:id', async (req: AuthRequest, res) => {
       }
     }
 
+    const effectiveApprovalStatus = rawFields.approvalStatus ?? existingQ.approvalStatus;
     const updateSet: Partial<typeof questions.$inferInsert> = {
       ...rawFields,
       updatedAt: new Date(),
     };
+    if (effectiveApprovalStatus === QUESTION_APPROVAL_WAITING) {
+      updateSet.isPublished = false;
+    }
     if (rawFields.diagramUrl !== undefined) {
       updateSet.diagramUrl = rawFields.diagramUrl?.trim() || null;
     }
@@ -1020,6 +1084,70 @@ router.post('/questions/bulk-delete', requireAdmin2faForSensitive('bulk-delete q
   }
 });
 
+router.post('/questions/bulk-approval', async (req: AuthRequest, res) => {
+  try {
+    const schema = z.object({
+      ids: z.array(z.number().int().positive()).min(1, 'Select at least one question.'),
+      approvalStatus: z.enum([QUESTION_APPROVAL_APPROVED, QUESTION_APPROVAL_WAITING]),
+      publish: z.boolean().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Provide at least one valid question ID.',
+      });
+    }
+
+    const uniqueIds = Array.from(new Set(parsed.data.ids));
+    const CHUNK_SIZE = 500;
+    const updatedIds: number[] = [];
+    const targetApproval = parsed.data.approvalStatus;
+
+    const updateFields: Partial<typeof questions.$inferInsert> = {
+      approvalStatus: targetApproval,
+      updatedAt: new Date(),
+    };
+    if (targetApproval === QUESTION_APPROVAL_WAITING) {
+      updateFields.isPublished = false;
+    } else if (parsed.data.publish !== undefined) {
+      updateFields.isPublished = parsed.data.publish;
+    }
+
+    await db.transaction(async (tx) => {
+      for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+        const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
+        const rows = await tx
+          .update(questions)
+          .set(updateFields)
+          .where(inArray(questions.id, chunk))
+          .returning({ id: questions.id });
+        updatedIds.push(...rows.map((row) => row.id));
+      }
+    });
+
+    await logSecurityEvent({
+      eventType:
+        targetApproval === QUESTION_APPROVAL_APPROVED
+          ? 'ADMIN_QUESTIONS_BULK_APPROVE'
+          : 'ADMIN_QUESTIONS_BULK_MARK_WAITING',
+      severity: 'info',
+      req,
+      endpoint: 'POST /api/admin/questions/bulk-approval',
+      questionCount: updatedIds.length,
+      details: { approvalStatus: targetApproval, publish: parsed.data.publish },
+    });
+
+    res.json({
+      updatedCount: updatedIds.length,
+      updatedIds,
+      approvalStatus: targetApproval,
+    });
+  } catch (error) {
+    console.error('Error updating bulk approval status:', error);
+    res.status(500).json({ error: 'Failed to update question approval status.' });
+  }
+});
+
 // Bulk Import (with duplicate-code Edit/Skip preview & field-level diff summary)
 /**
  * Common topic names used by question writers → the official Digital SAT topic slugs in
@@ -1092,6 +1220,21 @@ const bulkImportRowSchema = z.object({
   wrongExplanationC: z.string().nullable().optional(),
   wrongExplanationD: z.string().nullable().optional(),
   isPublished: z.boolean().default(true),
+  approvalStatus: z
+    .preprocess((val) => {
+      if (val === undefined || val === null || String(val).trim() === '') return undefined;
+      if (!isValidApprovalStatusInput(val)) return val;
+      return normalizeApprovalStatus(val);
+    }, z.enum([QUESTION_APPROVAL_APPROVED, QUESTION_APPROVAL_WAITING]).optional()),
+  waitingForApproval: z
+    .preprocess((val) => {
+      if (val === undefined || val === null || String(val).trim() === '') return undefined;
+      if (typeof val === 'boolean') return val;
+      const s = String(val).trim().toLowerCase();
+      if (['true', '1', 'yes', 'waiting', 'pending'].includes(s)) return true;
+      if (['false', '0', 'no'].includes(s)) return false;
+      return val;
+    }, z.boolean().optional()),
   isPremium: z.boolean().nullable().optional(),
   diagramUrl: z.string().nullable().optional(),
   subtopic: z.string().nullable().optional(),
@@ -1119,7 +1262,11 @@ function normalizeDiffText(val: string | null | undefined): string {
   return (val ?? '').trim();
 }
 
-async function analyzeBulkImportRows(rawRows: unknown[]) {
+async function analyzeBulkImportRows(
+  rawRows: unknown[],
+  options: { fetchChoices?: boolean; choiceCodeFilter?: Set<string> } = {}
+) {
+  const fetchChoices = options.fetchChoices ?? true;
   const [allSubjects, allDomains, allTopics] = await Promise.all([
     db.select().from(subjects),
     db.select().from(domains),
@@ -1155,6 +1302,13 @@ async function analyzeBulkImportRows(rawRows: unknown[]) {
 
     const r = parsed.data;
     r.explanation = cleanExplanation(r.explanation);
+    const resolvedApproval =
+      r.approvalStatus ??
+      (r.waitingForApproval === true ? QUESTION_APPROVAL_WAITING : QUESTION_APPROVAL_APPROVED);
+    r.approvalStatus = resolvedApproval;
+    if (resolvedApproval === QUESTION_APPROVAL_WAITING) {
+      r.isPublished = false;
+    }
     const rowType = r.questionType ?? 'multiple_choice';
     if (isSprQuestionType(rowType)) {
       const answers = (r.acceptedAnswers || r.correctChoice || '')
@@ -1269,36 +1423,48 @@ async function analyzeBulkImportRows(rawRows: unknown[]) {
   }
 
   const uniqueCandidateCodes = Array.from(new Set(preparedRows.map((p) => p.data.code)));
-  const DB_IN_CHUNK_SIZE = 500;
-  const existingRows: Array<typeof questions.$inferSelect> = [];
+  const DB_IN_CHUNK_SIZE = 2000;
+  const codeChunks: string[][] = [];
   for (let i = 0; i < uniqueCandidateCodes.length; i += DB_IN_CHUNK_SIZE) {
-    const chunk = uniqueCandidateCodes.slice(i, i + DB_IN_CHUNK_SIZE);
-    const rowsChunk = await db.select().from(questions).where(inArray(questions.code, chunk));
-    existingRows.push(...rowsChunk);
+    codeChunks.push(uniqueCandidateCodes.slice(i, i + DB_IN_CHUNK_SIZE));
   }
-
-  const existingIds = existingRows.map((q) => q.id);
-  const existingChoicesRows: Array<typeof answerChoices.$inferSelect> = [];
-  for (let i = 0; i < existingIds.length; i += DB_IN_CHUNK_SIZE) {
-    const chunk = existingIds.slice(i, i + DB_IN_CHUNK_SIZE);
-    const choicesChunk = await db
-      .select()
-      .from(answerChoices)
-      .where(inArray(answerChoices.questionId, chunk));
-    existingChoicesRows.push(...choicesChunk);
-  }
+  const existingRowBatches = await Promise.all(
+    codeChunks.map((chunk) => db.select().from(questions).where(inArray(questions.code, chunk)))
+  );
+  const existingRows = existingRowBatches.flat();
 
   const choicesByQuestionId = new Map<
     number,
     Record<string, { choiceText: string; wrongExplanation: string | null }>
   >();
-  for (const c of existingChoicesRows) {
-    let map = choicesByQuestionId.get(c.questionId);
-    if (!map) {
-      map = {};
-      choicesByQuestionId.set(c.questionId, map);
+
+  if (fetchChoices && existingRows.length > 0) {
+    const choiceCodeFilter = options.choiceCodeFilter;
+    const existingIds = (
+      choiceCodeFilter
+        ? existingRows.filter((q) => choiceCodeFilter.has(q.code))
+        : existingRows
+    ).map((q) => q.id);
+
+    if (existingIds.length > 0) {
+      const idChunks: number[][] = [];
+      for (let i = 0; i < existingIds.length; i += DB_IN_CHUNK_SIZE) {
+        idChunks.push(existingIds.slice(i, i + DB_IN_CHUNK_SIZE));
+      }
+      const choicesBatches = await Promise.all(
+        idChunks.map((chunk) =>
+          db.select().from(answerChoices).where(inArray(answerChoices.questionId, chunk))
+        )
+      );
+      for (const c of choicesBatches.flat()) {
+        let map = choicesByQuestionId.get(c.questionId);
+        if (!map) {
+          map = {};
+          choicesByQuestionId.set(c.questionId, map);
+        }
+        map[c.label] = { choiceText: c.choiceText, wrongExplanation: c.wrongExplanation };
+      }
     }
-    map[c.label] = { choiceText: c.choiceText, wrongExplanation: c.wrongExplanation };
   }
 
   const existingByCode = new Map(existingRows.map((q) => [q.code, q]));
@@ -1353,6 +1519,17 @@ async function analyzeBulkImportRows(rawRows: unknown[]) {
       });
     }
 
+    const existingApproval = existing.approvalStatus || QUESTION_APPROVAL_APPROVED;
+    const incomingApproval = r.approvalStatus || QUESTION_APPROVAL_APPROVED;
+    if (existingApproval !== incomingApproval) {
+      diffs.push({
+        field: 'approvalStatus',
+        label: 'Approval Status',
+        before: formatApprovalStatusLabel(existingApproval),
+        after: formatApprovalStatusLabel(incomingApproval),
+      });
+    }
+
     if (r.isPremium !== undefined && existing.isPremium !== r.isPremium) {
       diffs.push({
         field: 'isPremium',
@@ -1389,7 +1566,7 @@ router.post('/questions/import-preview', async (req: AuthRequest, res) => {
     }
 
     const { preparedRows, existingByCode, errors, computeQuestionDiffs } =
-      await analyzeBulkImportRows(rows);
+      await analyzeBulkImportRows(rows, { fetchChoices: true });
 
     const duplicates: Array<{
       row: number;
@@ -1398,17 +1575,25 @@ router.post('/questions/import-preview', async (req: AuthRequest, res) => {
       hasChanges: boolean;
       changedFields: BulkImportFieldDiff[];
     }> = [];
+    const unchangedRowNumbers: number[] = [];
     let newCount = 0;
+    let unchangedCount = 0;
 
     for (const item of preparedRows) {
       const existing = existingByCode.get(item.data.code);
       if (existing) {
         const changedFields = computeQuestionDiffs(existing, item);
+        if (changedFields.length === 0) {
+          // Matches existing question identically — skip automatically.
+          unchangedCount += 1;
+          unchangedRowNumbers.push(item.rowNumber);
+          continue;
+        }
         duplicates.push({
           row: item.rowNumber,
           code: item.data.code,
           existingQuestionId: existing.id,
-          hasChanges: changedFields.length > 0,
+          hasChanges: true,
           changedFields,
         });
       } else {
@@ -1419,6 +1604,8 @@ router.post('/questions/import-preview', async (req: AuthRequest, res) => {
     res.json({
       totalRows: rows.length,
       newCount,
+      unchangedCount,
+      unchangedRowNumbers,
       duplicateCount: duplicates.length,
       errorCount: errors.length,
       duplicates,
@@ -1441,13 +1628,25 @@ router.post('/questions/import', async (req: AuthRequest, res) => {
     const decisionsSchema = z.record(z.string(), z.enum(['edit', 'skip'])).optional();
     const parsedDecisions = decisionsSchema.safeParse(req.body?.conflictDecisions);
     const conflictDecisions = parsedDecisions.success ? parsedDecisions.data || {} : {};
+    const editCodeFilter = new Set(
+      Object.entries(conflictDecisions)
+        .filter(([, decision]) => decision === 'edit')
+        .map(([code]) => code)
+    );
 
     const { preparedRows, existingByCode, errors, computeQuestionDiffs } =
-      await analyzeBulkImportRows(rows);
+      await analyzeBulkImportRows(rows, {
+        fetchChoices: editCodeFilter.size > 0,
+        choiceCodeFilter: editCodeFilter,
+      });
 
-    let importedCount = 0;
-    let updatedCount = 0;
-    let skippedCount = 0;
+    const toInsert: PreparedBulkRow[] = [];
+    const toUpdate: Array<{
+      item: PreparedBulkRow;
+      existing: typeof questions.$inferSelect;
+      changedFields: BulkImportFieldDiff[];
+      updateValues: Partial<typeof questions.$inferInsert>;
+    }> = [];
     const updatedQuestions: Array<{
       row: number;
       code: string;
@@ -1463,62 +1662,41 @@ router.post('/questions/import', async (req: AuthRequest, res) => {
       if (existing) {
         const decision = conflictDecisions[r.code] ?? 'skip';
         if (decision !== 'edit') {
-          skippedCount += 1;
           skippedQuestions.push({ row: item.rowNumber, code: r.code });
           continue;
         }
 
         const changedFields = computeQuestionDiffs(existing, item);
-        await db.transaction(async (tx) => {
-          const updateValues: Partial<typeof questions.$inferInsert> = {
-            subjectId: item.subjectId,
-            domainId: item.domainId,
-            topicId: item.topicId,
-            difficulty: r.difficulty,
-            passageText: r.passageText?.trim() || null,
-            promptText: r.promptText,
-            questionType: r.questionType ?? 'multiple_choice',
-            correctChoice: r.correctChoice!,
-            explanation: r.explanation,
-            isPublished: r.isPublished,
-            updatedAt: new Date(),
-          };
-          if (r.isPremium !== undefined && r.isPremium !== null) {
-            updateValues.isPremium = Boolean(r.isPremium);
-          }
-          if (r.diagramUrl !== undefined) {
-            updateValues.diagramUrl = r.diagramUrl ? r.diagramUrl.trim() || null : null;
-          }
-          if (r.subtopic !== undefined) {
-            updateValues.subtopic = r.subtopic ? r.subtopic.trim() || null : null;
-          }
+        if (changedFields.length === 0) {
+          skippedQuestions.push({ row: item.rowNumber, code: r.code });
+          continue;
+        }
 
-          await tx.update(questions).set(updateValues).where(eq(questions.id, existing.id));
+        const updateValues: Partial<typeof questions.$inferInsert> = {
+          subjectId: item.subjectId,
+          domainId: item.domainId,
+          topicId: item.topicId,
+          difficulty: r.difficulty,
+          passageText: r.passageText?.trim() || null,
+          promptText: r.promptText,
+          questionType: r.questionType ?? 'multiple_choice',
+          correctChoice: r.correctChoice!,
+          explanation: r.explanation,
+          isPublished: r.approvalStatus === QUESTION_APPROVAL_WAITING ? false : r.isPublished,
+          approvalStatus: r.approvalStatus ?? QUESTION_APPROVAL_APPROVED,
+          updatedAt: new Date(),
+        };
+        if (r.isPremium !== undefined && r.isPremium !== null) {
+          updateValues.isPremium = Boolean(r.isPremium);
+        }
+        if (r.diagramUrl !== undefined) {
+          updateValues.diagramUrl = r.diagramUrl ? r.diagramUrl.trim() || null : null;
+        }
+        if (r.subtopic !== undefined) {
+          updateValues.subtopic = r.subtopic ? r.subtopic.trim() || null : null;
+        }
 
-          if (isSprQuestionType(r.questionType)) {
-            await tx.delete(answerChoices).where(eq(answerChoices.questionId, existing.id));
-          } else {
-            for (const c of item.choiceMap) {
-              await tx
-                .insert(answerChoices)
-                .values({
-                  questionId: existing.id,
-                  label: c.label,
-                  choiceText: c.text,
-                  wrongExplanation: c.hint,
-                })
-                .onConflictDoUpdate({
-                  target: [answerChoices.questionId, answerChoices.label],
-                  set: {
-                    choiceText: c.text,
-                    wrongExplanation: c.hint,
-                  },
-                });
-            }
-          }
-        });
-
-        updatedCount += 1;
+        toUpdate.push({ item, existing, changedFields, updateValues });
         updatedQuestions.push({
           row: item.rowNumber,
           code: r.code,
@@ -1528,42 +1706,112 @@ router.post('/questions/import', async (req: AuthRequest, res) => {
         continue;
       }
 
-      const created = await db.transaction(async (tx) => {
-        const [inserted] = await tx
-          .insert(questions)
-          .values({
-            code: r.code,
-            subjectId: item.subjectId,
-            domainId: item.domainId,
-            topicId: item.topicId,
-            difficulty: r.difficulty,
-            passageText: r.passageText ? r.passageText.trim() || null : null,
-            promptText: r.promptText,
-            questionType: r.questionType ?? 'multiple_choice',
-            correctChoice: r.correctChoice!,
-            explanation: r.explanation,
-            isPublished: r.isPublished,
-            ...(r.isPremium !== undefined && r.isPremium !== null ? { isPremium: Boolean(r.isPremium) } : {}),
-            ...(r.diagramUrl !== undefined ? { diagramUrl: r.diagramUrl ? r.diagramUrl.trim() || null : null } : {}),
-            ...(r.subtopic !== undefined ? { subtopic: r.subtopic ? r.subtopic.trim() || null : null } : {}),
-          })
-          .returning();
+      toInsert.push(item);
+    }
 
-        for (const c of item.choiceMap) {
-          await tx.insert(answerChoices).values({
-            questionId: inserted.id,
-            label: c.label,
-            choiceText: c.text,
-            wrongExplanation: c.hint,
-          });
+    if (toInsert.length > 0 || toUpdate.length > 0) {
+      await db.transaction(async (tx) => {
+        if (toUpdate.length > 0) {
+          const UPDATE_CONCURRENCY = 25;
+          for (let i = 0; i < toUpdate.length; i += UPDATE_CONCURRENCY) {
+            const chunk = toUpdate.slice(i, i + UPDATE_CONCURRENCY);
+            await Promise.all(
+              chunk.map(({ existing, updateValues }) =>
+                tx.update(questions).set(updateValues).where(eq(questions.id, existing.id))
+              )
+            );
+          }
+
+          const allUpdatedIds = toUpdate.map((u) => u.existing.id);
+          const DELETE_CHUNK = 1000;
+          for (let i = 0; i < allUpdatedIds.length; i += DELETE_CHUNK) {
+            await tx
+              .delete(answerChoices)
+              .where(inArray(answerChoices.questionId, allUpdatedIds.slice(i, i + DELETE_CHUNK)));
+          }
+
+          const updatedChoices: Array<typeof answerChoices.$inferInsert> = [];
+          for (const { item, existing } of toUpdate) {
+            if (!isSprQuestionType(item.data.questionType)) {
+              for (const c of item.choiceMap) {
+                updatedChoices.push({
+                  questionId: existing.id,
+                  label: c.label,
+                  choiceText: c.text,
+                  wrongExplanation: c.hint,
+                });
+              }
+            }
+          }
+          const CHOICE_BATCH = 500;
+          for (let i = 0; i < updatedChoices.length; i += CHOICE_BATCH) {
+            await tx.insert(answerChoices).values(updatedChoices.slice(i, i + CHOICE_BATCH));
+          }
         }
 
-        return inserted;
-      });
+        if (toInsert.length > 0) {
+          const INSERT_BATCH = 200;
+          const CHOICE_BATCH = 500;
+          for (let i = 0; i < toInsert.length; i += INSERT_BATCH) {
+            const batch = toInsert.slice(i, i + INSERT_BATCH);
+            const insertedRows = await tx
+              .insert(questions)
+              .values(
+                batch.map((item) => {
+                  const r = item.data;
+                  return {
+                    code: r.code,
+                    subjectId: item.subjectId,
+                    domainId: item.domainId,
+                    topicId: item.topicId,
+                    difficulty: r.difficulty,
+                    passageText: r.passageText ? r.passageText.trim() || null : null,
+                    promptText: r.promptText,
+                    questionType: r.questionType ?? 'multiple_choice',
+                    correctChoice: r.correctChoice!,
+                    explanation: r.explanation,
+                    isPublished:
+                      r.approvalStatus === QUESTION_APPROVAL_WAITING ? false : r.isPublished,
+                    approvalStatus: r.approvalStatus ?? QUESTION_APPROVAL_APPROVED,
+                    ...(r.isPremium !== undefined && r.isPremium !== null
+                      ? { isPremium: Boolean(r.isPremium) }
+                      : {}),
+                    ...(r.diagramUrl !== undefined
+                      ? { diagramUrl: r.diagramUrl ? r.diagramUrl.trim() || null : null }
+                      : {}),
+                    ...(r.subtopic !== undefined
+                      ? { subtopic: r.subtopic ? r.subtopic.trim() || null : null }
+                      : {}),
+                  };
+                })
+              )
+              .returning({ id: questions.id, code: questions.code });
 
-      existingByCode.set(r.code, created);
-      importedCount += 1;
+            const insertedIdByCode = new Map(insertedRows.map((row) => [row.code, row.id]));
+            const choiceValues: Array<typeof answerChoices.$inferInsert> = [];
+            for (const item of batch) {
+              const qId = insertedIdByCode.get(item.data.code);
+              if (!qId) continue;
+              for (const c of item.choiceMap) {
+                choiceValues.push({
+                  questionId: qId,
+                  label: c.label,
+                  choiceText: c.text,
+                  wrongExplanation: c.hint,
+                });
+              }
+            }
+            for (let j = 0; j < choiceValues.length; j += CHOICE_BATCH) {
+              await tx.insert(answerChoices).values(choiceValues.slice(j, j + CHOICE_BATCH));
+            }
+          }
+        }
+      });
     }
+
+    const importedCount = toInsert.length;
+    const updatedCount = toUpdate.length;
+    const skippedCount = skippedQuestions.length;
 
     await logSecurityEvent({
       eventType: 'ADMIN_QUESTIONS_BULK_IMPORT',
@@ -1813,11 +2061,23 @@ router.post('/exams', async (req: AuthRequest, res) => {
     const rwQs = await db
       .select()
       .from(questions)
-      .where(and(eq(questions.subjectId, rwSubj.id), eq(questions.isPublished, true)));
+      .where(
+        and(
+          eq(questions.subjectId, rwSubj.id),
+          eq(questions.isPublished, true),
+          eq(questions.approvalStatus, QUESTION_APPROVAL_APPROVED)
+        )
+      );
     const mathQs = await db
       .select()
       .from(questions)
-      .where(and(eq(questions.subjectId, mathSubj.id), eq(questions.isPublished, true)));
+      .where(
+        and(
+          eq(questions.subjectId, mathSubj.id),
+          eq(questions.isPublished, true),
+          eq(questions.approvalStatus, QUESTION_APPROVAL_APPROVED)
+        )
+      );
 
     if (rwQs.length === 0 && mathQs.length === 0) {
       return res.status(400).json({
@@ -2096,7 +2356,8 @@ router.post('/exams/import', async (req: AuthRequest, res) => {
                 typeof raw?.sourceInfo === 'string' && raw.sourceInfo.trim()
                   ? raw.sourceInfo.trim().slice(0, 200)
                   : `Imported with full test: ${input.title}`.slice(0, 200),
-              isPublished: r.isPublished,
+              isPublished: r.approvalStatus === QUESTION_APPROVAL_WAITING ? false : r.isPublished,
+              approvalStatus: r.approvalStatus ?? QUESTION_APPROVAL_APPROVED,
               isPremium: r.isPremium ?? false,
             })
             .returning({ id: questions.id });

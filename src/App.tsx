@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -15,22 +15,7 @@ import { ThemeProvider } from './context/ThemeContext.tsx';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { NavRoute, SidebarLayout } from './components/SidebarLayout.tsx';
 import { isRouteHidden } from './lib/uiSettings.ts';
-import { DashboardPage } from './pages/DashboardPage.tsx';
-import { QuestionBankHomePage } from './pages/QuestionBankHomePage.tsx';
-import { SubjectBankPage } from './pages/SubjectBankPage.tsx';
-import { RushPage } from './pages/RushPage.tsx';
-import { FullLengthTestsPage } from './pages/FullLengthTestsPage.tsx';
-import { ProgressPage } from './pages/ProgressPage.tsx';
-import { SavedQuestionsPage } from './pages/SavedQuestionsPage.tsx';
-import { StudyPlannerPage } from './pages/StudyPlannerPage.tsx';
-import { AccountSettingsPage } from './pages/AccountSettingsPage.tsx';
-import { SubscribePage } from './pages/SubscribePage.tsx';
-import { PaymentResultPage } from './pages/PaymentResultPage.tsx';
-import { ReferralPage } from './pages/ReferralPage.tsx';
-import { OurStudentsGradesPage } from './pages/OurStudentsGradesPage.tsx';
-import { LegalDocumentPage } from './pages/LegalDocumentPage.tsx';
 import { LegalAcceptanceModal } from './components/LegalAcceptanceModal.tsx';
-import { AdminDashboardPage } from './pages/AdminDashboardPage.tsx';
 import { UpgradePromptModal } from './components/UpgradePromptModal.tsx';
 import { DailyChallengePopup } from './components/DailyQuestions.tsx';
 import { StudentOnboardingModal } from './components/StudentOnboardingModal.tsx';
@@ -38,6 +23,52 @@ import { CustomSurveyPopupModal } from './components/CustomSurveyPopupModal.tsx'
 import { NewsPopupModal } from './components/NewsPopupModal.tsx';
 import { AuthModal } from './components/AuthModal.tsx';
 import { TrialActivationModal } from './components/TrialActivationModal.tsx';
+
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage.tsx').then((m) => ({ default: m.DashboardPage }))
+);
+const QuestionBankHomePage = lazy(() =>
+  import('./pages/QuestionBankHomePage.tsx').then((m) => ({ default: m.QuestionBankHomePage }))
+);
+const SubjectBankPage = lazy(() =>
+  import('./pages/SubjectBankPage.tsx').then((m) => ({ default: m.SubjectBankPage }))
+);
+const RushPage = lazy(() =>
+  import('./pages/RushPage.tsx').then((m) => ({ default: m.RushPage }))
+);
+const FullLengthTestsPage = lazy(() =>
+  import('./pages/FullLengthTestsPage.tsx').then((m) => ({ default: m.FullLengthTestsPage }))
+);
+const ProgressPage = lazy(() =>
+  import('./pages/ProgressPage.tsx').then((m) => ({ default: m.ProgressPage }))
+);
+const SavedQuestionsPage = lazy(() =>
+  import('./pages/SavedQuestionsPage.tsx').then((m) => ({ default: m.SavedQuestionsPage }))
+);
+const StudyPlannerPage = lazy(() =>
+  import('./pages/StudyPlannerPage.tsx').then((m) => ({ default: m.StudyPlannerPage }))
+);
+const AccountSettingsPage = lazy(() =>
+  import('./pages/AccountSettingsPage.tsx').then((m) => ({ default: m.AccountSettingsPage }))
+);
+const SubscribePage = lazy(() =>
+  import('./pages/SubscribePage.tsx').then((m) => ({ default: m.SubscribePage }))
+);
+const PaymentResultPage = lazy(() =>
+  import('./pages/PaymentResultPage.tsx').then((m) => ({ default: m.PaymentResultPage }))
+);
+const ReferralPage = lazy(() =>
+  import('./pages/ReferralPage.tsx').then((m) => ({ default: m.ReferralPage }))
+);
+const OurStudentsGradesPage = lazy(() =>
+  import('./pages/OurStudentsGradesPage.tsx').then((m) => ({ default: m.OurStudentsGradesPage }))
+);
+const LegalDocumentPage = lazy(() =>
+  import('./pages/LegalDocumentPage.tsx').then((m) => ({ default: m.LegalDocumentPage }))
+);
+const AdminDashboardPage = lazy(() =>
+  import('./pages/AdminDashboardPage.tsx').then((m) => ({ default: m.AdminDashboardPage }))
+);
 
 const VALID_ROUTES: NavRoute[] = [
   'dashboard',
@@ -447,7 +478,13 @@ function SatlyShell() {
             </button>
           </div>
         )}
-        {renderPage()}
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center py-24 text-sm opacity-60">Loading…</div>
+          }
+        >
+          {renderPage()}
+        </Suspense>
       </SidebarLayout>
       <AuthModal />
       <TrialActivationModal />

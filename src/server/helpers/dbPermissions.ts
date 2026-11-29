@@ -728,10 +728,11 @@ export async function hasPremiumEntitlement(
 }
 
 export function canAccessQuestion(
-  question: { isPublished: boolean; isPremium: boolean },
+  question: { isPublished: boolean; isPremium: boolean; approvalStatus?: string | null },
   opts: { isAdmin: boolean; hasPremium: boolean }
 ): boolean {
   if (opts.isAdmin) return true;
+  if (question.approvalStatus && question.approvalStatus !== 'approved') return false;
   if (!question.isPublished) return false;
   if (question.isPremium && !opts.hasPremium) return false;
   return true;
