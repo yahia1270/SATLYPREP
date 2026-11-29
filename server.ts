@@ -3,6 +3,7 @@
 // dotenv.config() had run, and every .env value (SQL_*, PAYMOB_*, ADMIN_*) would be ignored.
 import './src/server/loadEnv.ts';
 import express from 'express';
+import compression from 'compression';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import questionBankRoutes from './src/server/routes/questionBank.ts';
@@ -51,11 +52,18 @@ async function startServer() {
     strict: process.env.PAYMOB_STRICT_ENV === 'true',
   });
 
+  if (dbInfo.provider === 'neon' && !dbInfo.pooled) {
+    console.warn(
+      `[DB] DATABASE_URL points at a non-pooled Neon host (${dbInfo.host}). Use the "-pooler" connection string to avoid slow connection setup under load.`
+    );
+  }
+
   const app = express();
   const PORT = 3000;
 
   app.disable('x-powered-by');
   app.set('trust proxy', resolveTrustProxyConfig());
+  app.use(compression());
   app.use(enforceHttpsInProduction);
   app.use(securityHeadersMiddleware);
   app.use('/api', corsPolicyMiddleware);
@@ -86,6 +94,7 @@ async function startServer() {
       database: info.provider,
       databaseHost: info.host,
       databaseName: info.database,
+      databasePooled: info.pooled,
     });
   });
 
@@ -129,8 +138,13 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distPath));
+    app.use(
+      '/assets',
+      express.static(path.join(distPath, 'assets'), { maxAge: '1y', immutable: true })
+    );
+    app.use(express.static(distPath, { maxAge: '1h', index: false }));
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
