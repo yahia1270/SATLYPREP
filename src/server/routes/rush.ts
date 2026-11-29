@@ -35,6 +35,7 @@ import {
   resolveServerTimedMs,
 } from '../helpers/answerTiming.ts';
 
+import { QUESTION_LIST_COLUMNS } from '../helpers/questionColumns.ts';
 import {
   isPlausibleSubmittedResponse,
   isQuestionResponseCorrect,
@@ -373,7 +374,7 @@ router.post('/start', requireAuth, rushSessionStartLimiter, async (req: AuthRequ
     const subjSlugToId = new Map(allSubjects.map((s) => [s.slug, s.id]));
 
     const rawCandidates = await db
-      .select()
+      .select(QUESTION_LIST_COLUMNS)
       .from(questions)
       .where(
         isAdmin
@@ -531,7 +532,7 @@ router.get('/:sessionId/resume', requireAuth, rushSessionStartLimiter, async (re
     const qIds = (session.questionIdsJson as number[]) || [];
     const qRows =
       qIds.length > 0
-        ? await db.select().from(questions).where(inArray(questions.id, qIds))
+        ? await db.select(QUESTION_LIST_COLUMNS).from(questions).where(inArray(questions.id, qIds))
         : [];
     const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
@@ -902,7 +903,7 @@ router.get('/:sessionId', requireAuth, rushActionLimiter, async (req: AuthReques
       qIds.length > 0
         ? await db
             .select({
-              question: questions,
+              question: QUESTION_LIST_COLUMNS,
               subjectName: subjects.name,
               domainName: domains.name,
               topicName: topics.name,
@@ -948,6 +949,7 @@ router.get('/:sessionId', requireAuth, rushActionLimiter, async (req: AuthReques
           difficulty: meta.question.difficulty,
           passageText: meta.question.passageText,
           promptText: meta.question.promptText,
+          hasDesmosGuide: Boolean(meta.question.hasDesmosGuide),
           correctChoice: meta.question.correctChoice,
           ...formatExplanationPayload(meta.question.explanation, isAdmin || hasPremium),
           selectedChoice: ans?.selectedChoice ?? null,

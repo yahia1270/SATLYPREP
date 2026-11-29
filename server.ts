@@ -22,6 +22,7 @@ import { validatePaymobEnv } from './src/server/services/paymob.ts';
 import { initTwoFactorKey } from './src/server/helpers/totp.ts';
 import { getDatabaseConnectionInfo } from './src/db/index.ts';
 import { ensurePerformanceIndexes } from './src/db/ensureIndexes.ts';
+import { ensureSchemaColumns } from './src/db/ensureSchema.ts';
 import {
   apiErrorHandler,
   corsPolicyMiddleware,
@@ -41,6 +42,7 @@ async function startServer() {
     console.log(
       `[DB] Active database: ${dbInfo.provider.toUpperCase()} (host=${dbInfo.host}, db=${dbInfo.database}, pooled=${dbInfo.pooled})`
     );
+    await ensureSchemaColumns();
   } else {
     console.error(
       '[DB] ERROR: DATABASE_URL is not set. Add your Neon PostgreSQL connection string as DATABASE_URL in AI Studio Secrets so all live and dev writes go to Neon.'

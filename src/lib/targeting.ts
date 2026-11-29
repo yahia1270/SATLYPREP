@@ -34,11 +34,30 @@ export function isUserTargetedBySurvey(
   return user.role === 'student' || user.role === 'admin';
 }
 
+export function isUpgradePromoAnnouncement(news: {
+  category?: string | null;
+  promoCode?: string | null;
+  ctaRoute?: string | null;
+  targetAudience?: string | null;
+}): boolean {
+  if (news.targetAudience === 'premium_users' || news.targetAudience === 'specific_users') {
+    return false;
+  }
+  return Boolean(
+    news.category === 'promo' ||
+      (typeof news.promoCode === 'string' && news.promoCode.trim().length > 0) ||
+      news.ctaRoute === 'subscribe'
+  );
+}
+
 export function isUserTargetedByNews(
   news: {
     targetAudience: string;
     targetUserIdsJson?: unknown;
     showToGuests: boolean;
+    category?: string | null;
+    promoCode?: string | null;
+    ctaRoute?: string | null;
   },
   user: {
     id: number;
@@ -62,9 +81,14 @@ export function isUserTargetedByNews(
     );
   }
 
+  // Pro / Premium users (including admins) should not see free-plan or upgrade promos
+  if (user.isPremiumUser && isUpgradePromoAnnouncement(news)) {
+    return false;
+  }
+
   if (news.targetAudience === 'all') return true;
-  if (news.targetAudience === 'new_users') return user.isNewUser || user.role === 'admin';
-  if (news.targetAudience === 'free_users') return !user.isPremiumUser || user.role === 'admin';
+  if (news.targetAudience === 'new_users') return !user.isPremiumUser && user.isNewUser;
+  if (news.targetAudience === 'free_users') return !user.isPremiumUser;
   if (news.targetAudience === 'premium_users') return user.isPremiumUser || user.role === 'admin';
   return true;
 }

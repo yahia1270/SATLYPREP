@@ -3,11 +3,13 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ExternalLink, Maximize2, Minimize2, X } from 'lucide-react';
 import { SatCalculator } from './calculator/SatCalculator.tsx';
 import type { CalculatorMode } from './calculator/types.ts';
+import { loadDesmosApi, type DesmosCalculatorInstance } from '../lib/desmosLoader.ts';
 
 interface GraphingCalculatorPanelProps {
   isOpen: boolean;
   onClose: () => void;
   className?: string;
+  preferBuiltin?: boolean;
 }
 
 const MODE_KEY = 'satly-calculator-mode';
@@ -120,14 +122,21 @@ function Header({ mode, onMode, popped, onTogglePop, full, onToggleFull, onClose
 }
 
 /**
- * The SatlyPrep calculator, docked next to the question. "Pop Out" lifts it into a floating
- * window you can drag and resize (your work stays exactly as it was); "Dock" puts it back.
- * It stays mounted while hidden so expressions survive closing and reopening.
+ * Real Desmos Graphing & Scientific calculator panel, docked next to the question.
+ * "Pop Out" lifts it into a floating window you can drag and resize (expressions stay intact);
+ * "Dock" puts it back. Falls back to the built-in offline engine if Desmos fails to load.
  */
-export function GraphingCalculatorPanel({ isOpen, onClose, className = '' }: GraphingCalculatorPanelProps) {
+export function GraphingCalculatorPanel({
+  isOpen,
+  onClose,
+  className = '',
+  preferBuiltin = false,
+}: GraphingCalculatorPanelProps) {
   const [mode, setModeState] = useState<CalculatorMode>(loadMode);
   const [popped, setPopped] = useState(false);
   const [full, setFull] = useState(false);
+  const [desmosReady, setDesmosReady] = useState(false);
+  const [desmosFailed, setDesmosFailed] = useState(false);
   const floatRef = useRef<HTMLElement | null>(null);
   const [box, setBox] = useState(() => ({
     left: typeof window === 'undefined' ? 40 : Math.max(12, window.innerWidth - 640),
@@ -135,6 +144,11 @@ export function GraphingCalculatorPanel({ isOpen, onClose, className = '' }: Gra
   }));
   const dockedSlot = useRef<HTMLDivElement | null>(null);
   const floatSlot = useRef<HTMLDivElement | null>(null);
+  const graphMountRef = useRef<HTMLDivElement | null>(null);
+  const sciMountRef = useRef<HTMLDivElement | null>(null);
+  const graphCalcRef = useRef<DesmosCalculatorInstance | null>(null);
+  const sciCalcRef = useRef<DesmosCalculatorInstance | null>(null);
+
   // One host element holds the calculator; it is *moved* between the docked and floating slots,
   // so popping out never remounts the calculator (nothing typed is lost).
   const [host] = useState(() => {
@@ -156,6 +170,81 @@ export function GraphingCalculatorPanel({ isOpen, onClose, className = '' }: Gra
     const target = popped && isOpen ? floatSlot.current : dockedSlot.current;
     if (target && host.parentElement !== target) target.appendChild(host);
   });
+
+  // Lazily load the real Desmos API script the first time the panel is opened.
+  useEffect(() => {
+    if (preferBuiltin || !isOpen || desmosReady || desmosFailed) return;
+    let cancelled = false;
+    loadDesmosApi()
+      .then(() => {
+        if (!cancelled) setDesmosReady(true);
+      })
+      .catch((err) => {
+        console.warn('[Desmos] Falling back to built-in calculator:', err);
+        if (!cancelled) setDesmosFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [preferBuiltin, isOpen, desmosReady, desmosFailed]);
+
+  // Mount real Desmos Graphing / Scientific instances on demand and keep them alive across mode switches.
+  useEffect(() => {
+    if (preferBuiltin || !isOpen || !desmosReady || desmosFailed) return;
+    const Desmos = window.Desmos;
+    if (!Desmos) return;
+
+    if (mode === 'graphing' && !graphCalcRef.current && graphMountRef.current) {
+      graphCalcRef.current = Desmos.GraphingCalculator(graphMountRef.current, {
+        expressions: true,
+        keypad: true,
+        settingsMenu: true,
+        zoomButtons: true,
+        expressionsTopbar: true,
+        border: false,
+        autosize: true,
+      });
+    } else if (mode === 'scientific' && !sciCalcRef.current && sciMountRef.current) {
+      sciCalcRef.current = Desmos.ScientificCalculator(sciMountRef.current, {
+        keypad: true,
+        settingsMenu: true,
+        autosize: true,
+      });
+    }
+
+    const active = mode === 'graphing' ? graphCalcRef.current : sciCalcRef.current;
+    const raf = requestAnimationFrame(() => active?.resize?.());
+    return () => cancelAnimationFrame(raf);
+  }, [preferBuiltin, isOpen, desmosReady, desmosFailed, mode, popped, full]);
+
+  // Keep Desmos canvas crisp whenever the docked panel or floating window resizes.
+  useEffect(() => {
+    if (preferBuiltin || !isOpen || !desmosReady || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      const active = mode === 'graphing' ? graphCalcRef.current : sciCalcRef.current;
+      active?.resize?.();
+    });
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [preferBuiltin, isOpen, desmosReady, mode, host]);
+
+  // Clean up Desmos instances only when this panel unmounts completely.
+  useEffect(() => {
+    return () => {
+      try {
+        graphCalcRef.current?.destroy?.();
+      } catch {
+        // ignore
+      }
+      try {
+        sciCalcRef.current?.destroy?.();
+      } catch {
+        // ignore
+      }
+      graphCalcRef.current = null;
+      sciCalcRef.current = null;
+    };
+  }, []);
 
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const dragProps: React.HTMLAttributes<HTMLDivElement> = {
@@ -203,8 +292,39 @@ export function GraphingCalculatorPanel({ isOpen, onClose, className = '' }: Gra
     });
   };
 
-  const body = <SatCalculator key={mode} variant={mode} stacked={popped} />;
-  const headerProps = { mode, onMode: setMode, onTogglePop: () => { setFull(false); if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined); setPopped((p) => !p); }, full, onToggleFull: toggleFull, onClose };
+  const useFallback = preferBuiltin || desmosFailed;
+  const body = useFallback ? (
+    <SatCalculator key={mode} variant={mode} stacked={popped} />
+  ) : (
+    <div className="relative flex-1 min-h-0 min-w-0 flex flex-col bg-white">
+      {!desmosReady && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center bg-white text-xs font-medium text-slate-500">
+          Loading Desmos {MODE_LABELS[mode]} Calculator…
+        </div>
+      )}
+      <div
+        ref={graphMountRef}
+        className={mode === 'graphing' ? 'flex-1 min-h-0 w-full h-full' : 'hidden'}
+      />
+      <div
+        ref={sciMountRef}
+        className={mode === 'scientific' ? 'flex-1 min-h-0 w-full h-full' : 'hidden'}
+      />
+    </div>
+  );
+
+  const headerProps = {
+    mode,
+    onMode: setMode,
+    onTogglePop: () => {
+      setFull(false);
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+      setPopped((p) => !p);
+    },
+    full,
+    onToggleFull: toggleFull,
+    onClose,
+  };
 
   return (
     <>

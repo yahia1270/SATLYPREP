@@ -6,6 +6,7 @@ import {
   answerChoices,
   bookmarks,
   dailyQuestions,
+  desmosGuideMedia,
   domains,
   examAnswers,
   examAttempts,
@@ -48,10 +49,15 @@ import {
 import { plausibleTimeAvg, resolveServerTimedMs } from '../helpers/answerTiming.ts';
 
 import {
+  QUESTION_DESMOS_GUIDE_COLUMNS,
+  QUESTION_LIST_COLUMNS,
+} from '../helpers/questionColumns.ts';
+import {
   isPlausibleSubmittedResponse,
   isQuestionResponseCorrect,
   isSprQuestionType,
 } from '../../lib/studentProducedResponse.ts';
+import { buildSprHint } from '../../lib/sprHint.ts';
 
 const router = Router();
 
@@ -114,6 +120,67 @@ router.get('/diagrams/:id', async (req, res) => {
   } catch (error) {
     console.error('Error serving question diagram:', error);
     return res.status(500).json({ error: 'Failed to load diagram.' });
+  }
+});
+
+router.get('/desmos-media/:id', async (req, res) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid media ID.' });
+    const [row] = await db
+      .select({
+        mimeType: desmosGuideMedia.mimeType,
+        dataBase64: desmosGuideMedia.dataBase64,
+      })
+      .from(desmosGuideMedia)
+      .where(eq(desmosGuideMedia.id, id))
+      .limit(1);
+
+    if (
+      !row ||
+      !/^(?:image\/(?:png|jpeg|webp|gif)|video\/(?:mp4|webm))$/.test(row.mimeType)
+    ) {
+      return res.status(404).json({ error: 'Media not found.' });
+    }
+
+    const buffer = Buffer.from(row.dataBase64, 'base64');
+    res.setHeader('Content-Type', row.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+    res.setHeader('Accept-Ranges', 'bytes');
+
+    const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : '';
+    if (rangeHeader && buffer.length > 0) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+      if (match) {
+        const start = match[1] ? Number(match[1]) : 0;
+        const end = match[2] ? Math.min(Number(match[2]), buffer.length - 1) : buffer.length - 1;
+        if (
+          Number.isInteger(start) &&
+          Number.isInteger(end) &&
+          start >= 0 &&
+          start <= end &&
+          end < buffer.length
+        ) {
+          const chunk = buffer.subarray(start, end + 1);
+          res.status(206);
+          res.setHeader('Content-Range', `bytes ${start}-${end}/${buffer.length}`);
+          res.setHeader('Content-Length', chunk.length);
+          return res.send(chunk);
+        }
+        res.status(416);
+        res.setHeader('Content-Range', `bytes */${buffer.length}`);
+        return res.end();
+      }
+    }
+
+    res.setHeader('Content-Length', buffer.length);
+    return res.send(buffer);
+  } catch (error) {
+    console.error('Error serving Desmos guide media:', error);
+    return res.status(500).json({ error: 'Failed to load Desmos guide media.' });
   }
 });
 
@@ -387,7 +454,17 @@ router.get('/subject/:slug', optionalAuth, catalogReadLimiter, async (req: AuthR
       .orderBy(topics.sortOrder);
 
     const rawSubjectQuestions = await db
-      .select()
+      .select({
+        id: questions.id,
+        subjectId: questions.subjectId,
+        domainId: questions.domainId,
+        topicId: questions.topicId,
+        difficulty: questions.difficulty,
+        questionType: questions.questionType,
+        isPublished: questions.isPublished,
+        approvalStatus: questions.approvalStatus,
+        isPremium: questions.isPremium,
+      })
       .from(questions)
       .where(
         and(
@@ -638,7 +715,7 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
     }
 
     const rawQuestions = await db
-      .select()
+      .select(QUESTION_LIST_COLUMNS)
       .from(questions)
       .where(
         subjectId
@@ -934,6 +1011,7 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
         passageText: q.passageText,
         promptText: q.promptText,
         diagramUrl: q.diagramUrl,
+        hasDesmosGuide: Boolean(q.hasDesmosGuide),
         questionType: q.questionType,
         isBookmarked: bookmarkSet.has(q.id),
         previousStatus,
@@ -1122,7 +1200,13 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
         rawHint.length > 0
           ? rawHint
           : isSprQuestionType(question.questionType)
-          ? `${parsed.data.selectedChoice} isn't correct. Re-check your work (and the units or form the question asks for), then try again.`
+          ? buildSprHint({
+              customHint: question.hint,
+              promptText: question.promptText,
+              explanation: question.explanation,
+              correctChoice: question.correctChoice,
+              wrongResponse: parsed.data.selectedChoice,
+            })
           : `Choice ${parsed.data.selectedChoice} does not match what the question asks. Re-check the key constraint and try another option.`;
 
       return res.json({
@@ -1328,6 +1412,57 @@ router.get('/questions/:questionId/explanation', requireAuth, answerActionLimite
   }
 });
 
+// Lazy-fetched Desmos solution guide (only selected & returned on click, never in list queries)
+router.get('/questions/:questionId/desmos-guide', requireAuth, answerActionLimiter, async (req: AuthRequest, res) => {
+  try {
+    const userId = req.dbUser!.id;
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
+    const questionId = parsePositiveIntId(req.params.questionId);
+    if (!questionId) {
+      return res.status(400).json({ error: 'Invalid question ID.' });
+    }
+
+    const [question] = await db
+      .select(QUESTION_DESMOS_GUIDE_COLUMNS)
+      .from(questions)
+      .where(eq(questions.id, questionId))
+      .limit(1);
+
+    if (!question) {
+      return res.status(404).json({ error: 'Question not found.' });
+    }
+
+    const hasPremium = await hasPremiumEntitlement(
+      userId,
+      req.dbUser,
+      req.twoFactorVerified,
+      req.adminGateVerified
+    );
+    if (!canAccessQuestion(question, { isAdmin, hasPremium })) {
+      return res.status(question.isPremium && !hasPremium ? 402 : 403).json({
+        error:
+          question.isPremium && !hasPremium
+            ? 'This question requires a SatlyPrep Premium subscription.'
+            : 'This question is not available.',
+        ...(question.isPremium && !hasPremium ? { code: 'PREMIUM_REQUIRED' } : {}),
+      });
+    }
+
+    const resolvedUrl = question.desmosImageUrl || question.desmosGuideMediaUrl || null;
+    res.json({
+      questionId: question.id,
+      code: question.code,
+      desmosImageUrl: resolvedUrl,
+      desmosGuideMediaUrl: resolvedUrl,
+      desmosGuideMediaType: question.desmosGuideMediaType || null,
+      desmosGuideText: question.desmosGuideText || null,
+    });
+  } catch (error) {
+    console.error('Error in GET /api/question-bank/questions/:questionId/desmos-guide:', error);
+    res.status(500).json({ error: 'Failed to load Desmos solution guide.' });
+  }
+});
+
 router.post('/practice/:sessionId/complete', requireAuth, answerActionLimiter, async (req: AuthRequest, res) => {
   try {
     const userId = req.dbUser!.id;
@@ -1394,7 +1529,7 @@ router.get('/bookmarks', requireAuth, reviewReadLimiter, async (req: AuthRequest
       .select({
         bookmarkId: bookmarks.id,
         createdAt: bookmarks.createdAt,
-        question: questions,
+        question: QUESTION_LIST_COLUMNS,
         subjectName: subjects.name,
         subjectSlug: subjects.slug,
         domainName: domains.name,
@@ -1446,6 +1581,7 @@ router.get('/bookmarks', requireAuth, reviewReadLimiter, async (req: AuthRequest
           passageText: r.question.passageText,
           promptText: r.question.promptText,
           questionType: r.question.questionType,
+          hasDesmosGuide: Boolean(r.question.hasDesmosGuide),
           answerLocked: !canViewAnswer,
           correctChoice: canViewAnswer ? r.question.correctChoice : null,
           ...(canViewAnswer
@@ -1589,7 +1725,7 @@ router.get('/mistakes', requireAuth, reviewReadLimiter, async (req: AuthRequest,
 
     const qRows = await db
       .select({
-        question: questions,
+        question: QUESTION_LIST_COLUMNS,
         subjectName: subjects.name,
         subjectSlug: subjects.slug,
         domainName: domains.name,
@@ -1642,6 +1778,7 @@ router.get('/mistakes', requireAuth, reviewReadLimiter, async (req: AuthRequest,
           passageText: r.question.passageText,
           promptText: r.question.promptText,
           questionType: r.question.questionType,
+          hasDesmosGuide: Boolean(r.question.hasDesmosGuide),
           correctChoice: r.question.correctChoice,
           ...formatExplanationPayload(r.question.explanation, isAdmin || hasPremium),
           wrongCount: st.wrongCount,
@@ -2117,7 +2254,18 @@ router.get('/daily', optionalAuth, catalogReadLimiter, async (req: AuthRequest, 
     const targetIds = [pair.rwQuestionId, pair.mathQuestionId];
 
     const [qRows, allDomains, allTopics, statsMap] = await Promise.all([
-      db.select().from(questions).where(inArray(questions.id, targetIds)),
+      db
+        .select({
+          id: questions.id,
+          code: questions.code,
+          domainId: questions.domainId,
+          topicId: questions.topicId,
+          difficulty: questions.difficulty,
+          passageText: questions.passageText,
+          promptText: questions.promptText,
+        })
+        .from(questions)
+        .where(inArray(questions.id, targetIds)),
       db.select().from(domains),
       db.select().from(topics),
       getQuestionCommunityStats(targetIds),
@@ -2255,7 +2403,10 @@ router.post('/daily/start', requireAuth, sessionStartLimiter, async (req: AuthRe
       .set({ lastDailyPromptDate: todayKey, updatedAt: new Date() })
       .where(eq(users.id, userId));
 
-    const qRows = await db.select().from(questions).where(inArray(questions.id, targetIds));
+    const qRows = await db
+      .select(QUESTION_LIST_COLUMNS)
+      .from(questions)
+      .where(inArray(questions.id, targetIds));
     const selected = targetIds
       .map((id) => qRows.find((q) => q.id === id))
       .filter((q): q is NonNullable<typeof q> => Boolean(q));
@@ -2332,6 +2483,7 @@ router.post('/daily/start', requireAuth, sessionStartLimiter, async (req: AuthRe
         passageText: q.passageText,
         promptText: q.promptText,
         diagramUrl: q.diagramUrl,
+        hasDesmosGuide: Boolean(q.hasDesmosGuide),
         questionType: q.questionType,
         isBookmarked: bookmarkSet.has(q.id),
         previousStatus,

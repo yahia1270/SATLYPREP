@@ -27,6 +27,7 @@ import type { NavRoute } from '../components/SidebarLayout.tsx';
 import { DailyQuestionsSection } from '../components/DailyQuestions.tsx';
 import { PENDING_PROMO_STORAGE_KEY } from '../components/NewsPopupModal.tsx';
 import type { NewsAnnouncementDTO } from '../lib/newsTypes.ts';
+import { isUpgradePromoAnnouncement } from '../lib/targeting.ts';
 import { formatExamDateDisplay } from '../lib/satDates.ts';
 
 interface DashboardAnalytics {
@@ -238,16 +239,21 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
         </div>
       </section>
 
-      {newsItems.length > 0 && (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-              <Megaphone className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Announcements &amp; Offers</span>
-            </h2>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {newsItems.slice(0, 4).map((item) => {
+      {(() => {
+        const visibleNewsItems = isPremium
+          ? newsItems.filter((item) => !isUpgradePromoAnnouncement(item))
+          : newsItems;
+        if (visibleNewsItems.length === 0) return null;
+        return (
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                <Megaphone className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <span>Announcements &amp; Offers</span>
+              </h2>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {visibleNewsItems.slice(0, 4).map((item) => {
               const isPromo = item.category === 'promo';
               return (
                 <div
@@ -334,9 +340,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                 </div>
               );
             })}
-          </div>
-        </section>
-      )}
+            </div>
+          </section>
+        );
+      })()}
 
       {profile && inGracePeriod && subscription?.gracePeriodEndsAt && (
         <section className="rounded-2xl border border-amber-200 dark:border-amber-900/70 bg-amber-50 dark:bg-amber-950/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

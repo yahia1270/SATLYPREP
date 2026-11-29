@@ -6,6 +6,6 @@ import { GraphingCalculatorPanel } from '../../src/components/GraphingCalculator
 
 createRoot(document.getElementById('root')!).render(
   <div style={{ height: '100dvh', display: 'flex' }}>
-    <GraphingCalculatorPanel isOpen onClose={() => undefined} className="flex-1" />
+    <GraphingCalculatorPanel isOpen preferBuiltin onClose={() => undefined} className="flex-1" />
   </div>
 );

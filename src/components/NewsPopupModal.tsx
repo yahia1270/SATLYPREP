@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import type { NewsAnnouncementDTO } from '../lib/newsTypes.ts';
+import { isUpgradePromoAnnouncement } from '../lib/targeting.ts';
 import type { NavRoute } from './SidebarLayout.tsx';
 
 export const PENDING_PROMO_STORAGE_KEY = 'satly_pending_promo_code';
@@ -48,7 +49,7 @@ export function NewsPopupModal({
 }: {
   onNavigate: (route: NavRoute) => void;
 }) {
-  const { loading, profile, apiFetch } = useAuth();
+  const { loading, profile, isPremium, apiFetch } = useAuth();
   const [activeItem, setActiveItem] = useState<NewsAnnouncementDTO | null>(null);
   const [isPreview, setIsPreview] = useState(false);
   const [sessionDismissedIds, setSessionDismissedIds] = useState<number[]>([]);
@@ -74,6 +75,7 @@ export function NewsPopupModal({
       const currentSessionDismissed = sessionDismissedIdsRef.current;
       const candidate =
         (data.items || []).find((item) => {
+          if (isPremium && isUpgradePromoAnnouncement(item)) return false;
           if (!item.showAsPopup) return false;
           if (item.dismissed) return false;
           if (currentSessionDismissed.includes(item.id)) return false;
@@ -85,7 +87,7 @@ export function NewsPopupModal({
     } catch {
       // Non-blocking background check
     }
-  }, [apiFetch, loading, profile?.id, profile?.onboardingCompleted]);
+  }, [apiFetch, isPremium, loading, profile?.id, profile?.onboardingCompleted]);
 
   useEffect(() => {
     void loadPendingNews();

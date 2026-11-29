@@ -31,6 +31,11 @@ import {
 import { isUpgradeRequiredError, useAuth } from '../context/AuthContext.tsx';
 import { MathText } from '../components/MathText.tsx';
 import { StepByStepExplanation } from '../components/StepByStepExplanation.tsx';
+import {
+  invalidateDesmosGuideCache,
+  primeDesmosGuideCache,
+} from '../components/DesmosGuideModal.tsx';
+import { hasDesmosGuide } from '../lib/desmosGuide.ts';
 import { GraphingCalculatorPanel } from '../components/GraphingCalculatorPanel.tsx';
 import { QuestionToolsBar } from '../components/QuestionToolsBar.tsx';
 import { QuestionNotesPanel } from '../components/QuestionNotesPanel.tsx';
@@ -93,6 +98,7 @@ interface RushQuestion {
   passageText: string | null;
   promptText: string;
   diagramUrl: string | null;
+  hasDesmosGuide?: boolean;
   questionType?: string;
   targetTimeSec?: number;
   timeSource?: 'student_avg' | 'expected';
@@ -137,6 +143,7 @@ interface RushResultPayload {
     difficulty: string;
     passageText: string | null;
     promptText: string;
+    hasDesmosGuide?: boolean;
     correctChoice: string;
     explanation: string;
     explanationSteps?: string[];
@@ -304,6 +311,7 @@ export function RushPage({
                 passageText: updated.passageText,
                 promptText: updated.promptText,
                 diagramUrl: updated.diagramUrl,
+                hasDesmosGuide: hasDesmosGuide(updated),
                 choices: updated.choices.map((c) => ({
                   label: c.label,
                   choiceText: c.choiceText,
@@ -312,6 +320,18 @@ export function RushPage({
             : q
         )
       );
+      invalidateDesmosGuideCache(updated.id);
+      if (hasDesmosGuide(updated)) {
+        const resolvedUrl = updated.desmosImageUrl ?? updated.desmosGuideMediaUrl ?? null;
+        primeDesmosGuideCache(updated.id, {
+          questionId: updated.id,
+          code: updated.code,
+          desmosImageUrl: resolvedUrl,
+          desmosGuideMediaUrl: resolvedUrl,
+          desmosGuideMediaType: updated.desmosGuideMediaType ?? null,
+          desmosGuideText: updated.desmosGuideText ?? null,
+        });
+      }
       const activeQ = rushQuestions[currentIdx];
       if (activeQ && activeQ.id === updated.id) {
         setQuestionFeedback((prev) =>
@@ -342,6 +362,7 @@ export function RushPage({
                       difficulty: updated.difficulty,
                       passageText: updated.passageText,
                       promptText: updated.promptText,
+                      hasDesmosGuide: hasDesmosGuide(updated),
                       correctChoice: updated.correctChoice,
                       explanation: updated.explanation,
                       explanationSteps: undefined,
@@ -1127,6 +1148,8 @@ export function RushPage({
                   <div className="pt-1">
                     <StepByStepExplanation
                       questionId={q.id}
+                      questionCode={q.code}
+                      hasDesmosGuide={q.hasDesmosGuide}
                       explanation={questionFeedback.explanation}
                       explanationSteps={questionFeedback.explanationSteps}
                       totalExplanationSteps={questionFeedback.totalExplanationSteps}
@@ -1550,6 +1573,8 @@ export function RushPage({
                         <div className="rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 p-4">
                           <StepByStepExplanation
                             questionId={selectedItem.questionId}
+                            questionCode={selectedItem.code}
+                            hasDesmosGuide={selectedItem.hasDesmosGuide}
                             explanation={selectedItem.explanation}
                             explanationSteps={selectedItem.explanationSteps}
                             totalExplanationSteps={selectedItem.totalExplanationSteps}

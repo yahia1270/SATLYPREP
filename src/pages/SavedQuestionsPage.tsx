@@ -20,6 +20,11 @@ import {
   AdminQuestionEditModal,
   type EditableAdminQuestion,
 } from '../components/AdminQuestionEditModal.tsx';
+import {
+  invalidateDesmosGuideCache,
+  primeDesmosGuideCache,
+} from '../components/DesmosGuideModal.tsx';
+import { hasDesmosGuide } from '../lib/desmosGuide.ts';
 import { useQuestionAnnotations } from '../hooks/useQuestionAnnotations.ts';
 
 interface SavedItem {
@@ -35,6 +40,7 @@ interface SavedItem {
   difficulty: 'easy' | 'medium' | 'hard' | 'boss';
   passageText: string | null;
   promptText: string;
+  hasDesmosGuide?: boolean;
   correctChoice: string | null;
   explanation: string | null;
   explanationSteps?: string[];
@@ -54,6 +60,7 @@ interface MistakeItem {
   difficulty: 'easy' | 'medium' | 'hard' | 'boss';
   passageText: string | null;
   promptText: string;
+  hasDesmosGuide?: boolean;
   correctChoice: string;
   explanation: string;
   explanationSteps?: string[];
@@ -132,6 +139,7 @@ export function SavedQuestionsPage() {
               difficulty: updated.difficulty,
               passageText: updated.passageText,
               promptText: updated.promptText,
+              hasDesmosGuide: hasDesmosGuide(updated),
               correctChoice: b.answerLocked ? null : updated.correctChoice,
               explanation: b.answerLocked ? null : updated.explanation,
               explanationSteps: undefined,
@@ -154,6 +162,7 @@ export function SavedQuestionsPage() {
               difficulty: updated.difficulty,
               passageText: updated.passageText,
               promptText: updated.promptText,
+              hasDesmosGuide: hasDesmosGuide(updated),
               correctChoice: updated.correctChoice,
               explanation: updated.explanation,
               explanationSteps: undefined,
@@ -164,6 +173,18 @@ export function SavedQuestionsPage() {
           : m
       )
     );
+    invalidateDesmosGuideCache(updated.id);
+    if (hasDesmosGuide(updated)) {
+      const resolvedUrl = updated.desmosImageUrl ?? updated.desmosGuideMediaUrl ?? null;
+      primeDesmosGuideCache(updated.id, {
+        questionId: updated.id,
+        code: updated.code,
+        desmosImageUrl: resolvedUrl,
+        desmosGuideMediaUrl: resolvedUrl,
+        desmosGuideMediaType: updated.desmosGuideMediaType ?? null,
+        desmosGuideText: updated.desmosGuideText ?? null,
+      });
+    }
     setEditingQuestionId(null);
   }, []);
 
@@ -585,6 +606,8 @@ export function SavedQuestionsPage() {
                           </div>
                           <StepByStepExplanation
                             questionId={b.questionId}
+                            questionCode={b.code}
+                            hasDesmosGuide={b.hasDesmosGuide}
                             explanation={b.explanation}
                             explanationSteps={b.explanationSteps}
                             totalExplanationSteps={b.totalExplanationSteps}
@@ -734,6 +757,8 @@ export function SavedQuestionsPage() {
                       </div>
                       <StepByStepExplanation
                         questionId={m.questionId}
+                        questionCode={m.code}
+                        hasDesmosGuide={m.hasDesmosGuide}
                         explanation={m.explanation}
                         explanationSteps={m.explanationSteps}
                         totalExplanationSteps={m.totalExplanationSteps}

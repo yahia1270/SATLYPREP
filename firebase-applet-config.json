@@ -3,6 +3,10 @@
   "appId": "1:796125398282:web:3b83ef678b0431a359e6f3",
   "apiKey": "AIzaSyDyeZ7hsEKBIt4LQQAxS7Tv8KtW28VxE5o",
   "authDomain": "satlyprep.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-satly-a22a9750-ad47-4242-9a51-438b13585873",
   "storageBucket": "satlyprep.firebasestorage.app",
-  "messagingSenderId": "796125398282"
+  "messagingSenderId": "796125398282",
+  "measurementId": "G-W63PG21PHZ",
+  "oAuthClientId": "796125398282-56fv58cst9uerupqeq4tm422ojf4c5ql.apps.googleusercontent.com",
+  "recaptchaSiteKey": ""
 }

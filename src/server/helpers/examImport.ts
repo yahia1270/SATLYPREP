@@ -111,6 +111,11 @@ export function normalizeExamImportRow(row: Record<string, unknown>, codePrefix:
     correctChoice,
     acceptedAnswers,
     explanation: strOrUndef(row.explanation),
+    hint:
+      strOrUndef(row.hint) ??
+      strOrUndef(row.sprHint) ??
+      strOrUndef(row.spr_hint) ??
+      (isSpr ? strOrUndef(row.hintA) ?? strOrUndef(row.wrongExplanationA) : undefined),
     hintA: strOrUndef(row.hintA),
     hintB: strOrUndef(row.hintB),
     hintC: strOrUndef(row.hintC),
@@ -121,6 +126,13 @@ export function normalizeExamImportRow(row: Record<string, unknown>, codePrefix:
     isPremium: boolOr(row.isPremium, false),
     diagramUrl: strOrUndef(row.diagramUrl),
     subtopic: strOrUndef(row.subtopic),
+    desmosGuideText: strOrUndef(row.desmosGuideText),
+    desmosImageUrl: strOrUndef(row.desmosImageUrl) ?? strOrUndef(row.desmos_image_url) ?? strOrUndef(row.desmosGuideMediaUrl),
+    desmosGuideMediaUrl: strOrUndef(row.desmosGuideMediaUrl) ?? strOrUndef(row.desmosImageUrl) ?? strOrUndef(row.desmos_image_url),
+    desmosGuideMediaType:
+      row.desmosGuideMediaType === 'image' || row.desmosGuideMediaType === 'video'
+        ? row.desmosGuideMediaType
+        : undefined,
   };
 }
 

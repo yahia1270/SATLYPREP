@@ -382,6 +382,11 @@ export const questions = pgTable(
   diagramUrl: text('diagram_url'),
   correctChoice: text('correct_choice').notNull(), // 'A' | 'B' | 'C' | 'D'
   explanation: text('explanation').notNull(),
+  hint: text('hint'),
+  desmosImageUrl: text('desmos_image_url'),
+  desmosGuideText: text('desmos_guide_text'),
+  desmosGuideMediaUrl: text('desmos_guide_media_url'),
+  desmosGuideMediaType: text('desmos_guide_media_type'),
   sourceInfo: text('source_info').notNull().default('SATLY Original'),
   isPublished: boolean('is_published').notNull().default(true),
   approvalStatus: text('approval_status').notNull().default('approved'), // 'approved' | 'waiting_for_approval'
@@ -400,6 +405,19 @@ export const questionDiagrams = pgTable('question_diagrams', {
   id: serial('id').primaryKey(),
   mimeType: text('mime_type').notNull(),
   imageDataBase64: text('image_data_base64').notNull(),
+  altText: text('alt_text').notNull().default(''),
+  uploadedByUserId: integer('uploaded_by_user_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+/** Uploaded Desmos solution photos/videos (served at /api/question-bank/desmos-media/:id). */
+export const desmosGuideMedia = pgTable('desmos_guide_media', {
+  id: serial('id').primaryKey(),
+  mimeType: text('mime_type').notNull(),
+  mediaKind: text('media_kind').notNull(), // 'image' | 'video'
+  dataBase64: text('data_base64').notNull(),
   altText: text('alt_text').notNull().default(''),
   uploadedByUserId: integer('uploaded_by_user_id').references(() => users.id, {
     onDelete: 'set null',
