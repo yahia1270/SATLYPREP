@@ -17,13 +17,16 @@ import { NavRoute, SidebarLayout } from './components/SidebarLayout.tsx';
 import { isRouteHidden } from './lib/uiSettings.ts';
 import { LegalAcceptanceModal } from './components/LegalAcceptanceModal.tsx';
 import { UpgradePromptModal } from './components/UpgradePromptModal.tsx';
-import { DailyChallengePopup } from './components/DailyQuestions.tsx';
 import { StudentOnboardingModal } from './components/StudentOnboardingModal.tsx';
 import { CustomSurveyPopupModal } from './components/CustomSurveyPopupModal.tsx';
 import { NewsPopupModal } from './components/NewsPopupModal.tsx';
 import { AuthModal } from './components/AuthModal.tsx';
 import { TrialActivationModal } from './components/TrialActivationModal.tsx';
 
+// Lazy: pulls in the question engine, KaTeX and annotation code, which shouldn't block first paint.
+const DailyChallengePopup = lazy(() =>
+  import('./components/DailyQuestions.tsx').then((m) => ({ default: m.DailyChallengePopup }))
+);
 const DashboardPage = lazy(() =>
   import('./pages/DashboardPage.tsx').then((m) => ({ default: m.DashboardPage }))
 );
@@ -503,7 +506,9 @@ function SatlyShell() {
         !needsAdminGate &&
         !legalStatus?.needsAcceptance && (
         <>
-          <DailyChallengePopup />
+          <Suspense fallback={null}>
+            <DailyChallengePopup />
+          </Suspense>
           <StudentOnboardingModal />
           <CustomSurveyPopupModal />
           <NewsPopupModal onNavigate={navigate} />
