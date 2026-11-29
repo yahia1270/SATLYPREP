@@ -1,3 +1,4 @@
+<<<<<<< Updated upstream
 import { Pool } from 'pg';
 import { createPool } from '../db/index.ts';
 
@@ -406,5 +407,224 @@ export async function migrateToNeonOnce(): Promise<void> {
   } finally {
     await neonPool.end().catch(() => {});
     if (isCustom) await sourcePool.end().catch(() => {});
+=======
+// TEMPORARY one-time copy of the old Cloud SQL database into Neon. Remove after the migration.
+//
+// Runs at server start, only when NEON_MIGRATION_URL is set (Neon's direct, non-pooled URL) and the
+// app is connected to the production database. The old database is only read. All Neon writes happen
+// in one transaction, and nothing is written if Neon already holds data. Logs contain table names,
+// column names and row counts only. Needs the "pg" package and the SQL_* variables the app already has.
+import pg from 'pg';
+
+const PRODUCTION_DB = 'cloud_sql_production_database';
+// Row the app creates by itself on first start (see helpers/totp.ts). The old database's row wins.
+const AUTO_KEY = 'security.twoFactorEncryptionKey';
+
+type Db = Pick<pg.Client, 'query'>;
+type Log = (message: string) => void;
+
+const ident = (name: string) => `"${name.replace(/"/g, '""')}"`;
+
+async function tableColumns(db: Db, schema: string) {
+  // pg_catalog, not information_schema: the latter silently hides tables the user cannot read.
+  const { rows } = await db.query(
+    `select c.relname t, a.attname col from pg_class c
+     join pg_namespace n on n.oid = c.relnamespace
+     left join pg_attribute a on a.attrelid = c.oid and a.attnum > 0
+       and not a.attisdropped and a.attgenerated = ''
+     where n.nspname = $1 and c.relkind in ('r', 'p') and not c.relispartition
+     order by c.relname, a.attnum`,
+    [schema],
+  );
+  const tables = new Map<string, string[]>();
+  for (const { t, col } of rows) {
+    if (!tables.has(t)) tables.set(t, []);
+    if (col) tables.get(t)!.push(col);
+  }
+  return tables;
+}
+
+const hasRows = async (db: Db, table: string) =>
+  (await db.query(`select exists(select 1 from ${table}) e`)).rows[0].e as boolean;
+
+/** Copies every table. Returns false (writing nothing) if the target already holds data. */
+export async function copyDatabase(
+  source: Db,
+  target: Db,
+  log: Log,
+  sourceSchema = 'public',
+  targetSchema = 'public',
+): Promise<boolean> {
+  const from = (t: string) => `${ident(sourceSchema)}.${ident(t)}`;
+  const to = (t: string) => `${ident(targetSchema)}.${ident(t)}`;
+
+  await source.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'); // one consistent snapshot
+  await target.query('BEGIN');
+  try {
+    // Fail loudly instead of copying a filtered subset if row-level security applies.
+    await source.query('SET LOCAL row_security = off');
+    await target.query('select pg_advisory_xact_lock(727274)');
+
+    const oldTables = await tableColumns(source, sourceSchema);
+    const newTables = await tableColumns(target, targetSchema);
+
+    const occupied: string[] = [];
+    for (const t of newTables.keys()) {
+      if (!(await hasRows(target, to(t)))) continue;
+      if (t === 'app_settings') {
+        const other = await target.query(
+          `select 1 from ${to(t)} where not (key = $1 and updated_by_email = 'system') limit 1`,
+          [AUTO_KEY],
+        );
+        if (!other.rows.length) continue;
+      }
+      occupied.push(t);
+    }
+    if (occupied.length) {
+      log(`nothing done: Neon already has data in ${occupied.join(', ')}`);
+      await target.query('ROLLBACK');
+      await source.query('ROLLBACK');
+      return false;
+    }
+
+    // Anything in the old database that has no home in Neon stops the copy.
+    const missing: string[] = [];
+    for (const [t, cols] of oldTables) {
+      const newCols = newTables.get(t);
+      const lost = newCols ? cols.filter((c) => !newCols.includes(c)) : cols;
+      if ((!newCols || lost.length) && (await hasRows(source, from(t)))) {
+        missing.push(newCols ? `${t} (columns: ${lost.join(', ')})` : `${t} (whole table)`);
+      }
+    }
+    if (missing.length) throw new Error(`SCHEMA: Neon is missing: ${missing.join('; ')}`);
+
+    // Replace the auto-created key only if the old database has its own.
+    if (oldTables.has('app_settings') && newTables.has('app_settings')) {
+      const old = await source.query(`select 1 from ${from('app_settings')} where key = $1`, [AUTO_KEY]);
+      if (old.rows.length) await target.query(`delete from ${to('app_settings')} where key = $1`, [AUTO_KEY]);
+    }
+
+    // Parents before children.
+    const fks = await target.query(
+      `select cl.relname child, pr.relname parent from pg_constraint c
+       join pg_class cl on cl.oid = c.conrelid join pg_class pr on pr.oid = c.confrelid
+       join pg_namespace n on n.oid = cl.relnamespace where c.contype = 'f' and n.nspname = $1`,
+      [targetSchema],
+    );
+    const order: string[] = [];
+    const seen = new Set<string>();
+    const visit = (t: string) => {
+      if (seen.has(t)) return;
+      seen.add(t);
+      for (const fk of fks.rows) if (fk.child === t) visit(fk.parent);
+      order.push(t);
+    };
+    [...newTables.keys()].forEach(visit);
+
+    for (const t of order) {
+      const oldCols = oldTables.get(t);
+      if (!oldCols) {
+        log(`${t}: not in the old database, left as is`);
+        continue;
+      }
+      const cols = newTables.get(t)!.filter((c) => oldCols.includes(c));
+      if (!cols.length) continue;
+      const before = Number((await target.query(`select count(*) n from ${to(t)}`)).rows[0].n);
+      // Everything travels as text so Postgres re-parses it exactly (keeps timestamp microseconds).
+      await source.query(
+        `DECLARE copy_cursor NO SCROLL CURSOR FOR select ${cols.map((c) => `${ident(c)}::text as ${ident(c)}`).join(', ')} from ${from(t)}`,
+      );
+      let copied = 0;
+      for (;;) {
+        const { rows } = await source.query('FETCH 200 FROM copy_cursor');
+        if (!rows.length) break;
+        const params: unknown[] = [];
+        const tuples = rows.map(
+          (row) => `(${cols.map((c) => `$${params.push(row[c])}`).join(', ')})`,
+        );
+        await target.query(
+          `insert into ${to(t)} (${cols.map(ident).join(', ')}) overriding system value values ${tuples.join(', ')}`,
+          params,
+        );
+        copied += rows.length;
+      }
+      await source.query('CLOSE copy_cursor');
+      const after = Number((await target.query(`select count(*) n from ${to(t)}`)).rows[0].n);
+      if (after - before !== copied) throw new Error(`COUNT: ${t} copied ${copied}, Neon gained ${after - before}`);
+      log(`${t}: ${copied} rows copied, ${after} in Neon`);
+    }
+
+    // Move each sequence past both the copied ids and the old database's last issued value.
+    const oldSeqs = await source.query(
+      'select sequencename s, last_value v from pg_sequences where schemaname = $1',
+      [sourceSchema],
+    );
+    const seqs = await target.query(
+      `select s.relname seq, t.relname tbl, a.attname col from pg_class s
+       join pg_namespace n on n.oid = s.relnamespace
+       join pg_depend d on d.objid = s.oid and d.deptype in ('a', 'i')
+       join pg_class t on t.oid = d.refobjid
+       join pg_attribute a on a.attrelid = t.oid and a.attnum = d.refobjsubid
+       where s.relkind = 'S' and n.nspname = $1`,
+      [targetSchema],
+    );
+    for (const { seq, tbl, col } of seqs.rows) {
+      const oldValue = oldSeqs.rows.find((r) => r.s === seq)?.v ?? 0;
+      await target.query(
+        `select setval($1::regclass, greatest(coalesce((select max(${ident(col)}) from ${to(tbl)}), 0), $2::bigint) + 1, false)`,
+        [to(seq), oldValue],
+      );
+    }
+    log(`${seqs.rows.length} sequences re-synced`);
+
+    await target.query('COMMIT');
+    await source.query('ROLLBACK');
+    return true;
+  } catch (error) {
+    await target.query('ROLLBACK').catch(() => {});
+    await source.query('ROLLBACK').catch(() => {});
+    throw error;
+  }
+}
+
+/** Safe to call on every start: never throws, and does nothing unless NEON_MIGRATION_URL is set. */
+export async function migrateToNeonOnce() {
+  const url = process.env.NEON_MIGRATION_URL?.trim();
+  if (!url) return;
+  const log: Log = (message) => console.log(`[neon-migration] ${message}`);
+  if (process.env.DATABASE_URL || process.env.SQL_DB_NAME !== PRODUCTION_DB) {
+    log(`skipped: needs SQL_DB_NAME=${PRODUCTION_DB} and no DATABASE_URL`);
+    return;
+  }
+
+  let source: pg.Client | undefined;
+  let target: pg.Client | undefined;
+  try {
+    source = new pg.Client({
+      host: process.env.SQL_HOST,
+      user: process.env.SQL_USER,
+      password: process.env.SQL_PASSWORD,
+      database: process.env.SQL_DB_NAME,
+      connectionTimeoutMillis: 15000,
+    });
+    target = new pg.Client({ connectionString: url, connectionTimeoutMillis: 30000 });
+    source.on('error', () => {});
+    target.on('error', () => {});
+    log('connecting');
+    await source.connect();
+    await target.connect();
+    log('started');
+    if (await copyDatabase(source, target, log)) log('SUCCESS: committed to Neon');
+  } catch (error) {
+    // Postgres messages and details can quote row values, so log only identifiers.
+    const e = error as { message?: string; code?: string; table?: string; column?: string; constraint?: string };
+    const own = /^(SCHEMA|COUNT):/.test(e.message ?? '');
+    log(
+      `FAILED, nothing written: ${own ? e.message : `code=${e.code} table=${e.table} column=${e.column} constraint=${e.constraint}`}`,
+    );
+  } finally {
+    await source?.end().catch(() => {});
+    await target?.end().catch(() => {});
+>>>>>>> Stashed changes
   }
 }
