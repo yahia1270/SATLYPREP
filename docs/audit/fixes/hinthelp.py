@@ -54,3 +54,14 @@ def rwset(CUR, P, code, passage, choices, key, body, hints, evidence=None, promp
     if prompt: d['promptText'] = prompt
     if difficulty: d['difficulty'] = difficulty
     P[code] = d
+
+def rwext(CUR, P, code, pre, post, body, hints, choices=None, why=None, difficulty=None, passage=None):
+    """Keep the tested sentence and its choices; add context before/after it (to reach SAT length),
+    and replace the thin explanation and terse hints."""
+    r = CUR[code]; orig = r['passageText'].strip()
+    if passage is None:
+        passage = ' '.join(x for x in [pre, orig, post] if x)
+    ch = choices or [r['choice' + L] for L in 'ABCD']
+    ev = orig if '\n' not in orig and orig in passage else None
+    rwset(CUR, P, code, passage, ch, r['correctChoice'], body, hints, evidence=ev, difficulty=difficulty,
+          why=why or 'Passage under 20 words and/or thin explanation: context added to reach SAT passage length; explanation now states the rule and why each choice fails; hints rewritten.')
