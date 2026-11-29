@@ -52,6 +52,13 @@ async function startServer() {
     strict: process.env.PAYMOB_STRICT_ENV === 'true',
   });
 
+  const dbInfo = getDatabaseConnectionInfo();
+  if (dbInfo.provider === 'neon' && !dbInfo.pooled) {
+    console.warn(
+      `[DB] DATABASE_URL points at a non-pooled Neon host (${dbInfo.host}). Use the "-pooler" connection string to avoid slow connection setup under load.`
+    );
+  }
+
   const app = express();
   const PORT = 3000;
 
@@ -88,6 +95,7 @@ async function startServer() {
       database: info.provider,
       databaseHost: info.host,
       databaseName: info.database,
+      databasePooled: info.pooled,
     });
   });
 
