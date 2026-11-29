@@ -1,7 +1,7 @@
 // Must be the first import: ES imports are hoisted, so src/db/index.ts (which builds the Postgres
 // pool at import time) and the Paymob/Firebase modules would otherwise read process.env before
 // dotenv.config() had run, and every .env value (SQL_*, PAYMOB_*, ADMIN_*) would be ignored.
-import 'dotenv/config';
+import './src/server/loadEnv.ts';
 import express from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
@@ -14,6 +14,7 @@ import authRoutes from './src/server/routes/auth.ts';
 import paymentsRoutes from './src/server/routes/payments.ts';
 import subscriptionsRoutes from './src/server/routes/subscriptions.ts';
 import webhooksRoutes from './src/server/routes/webhooks.ts';
+import realtimeRoutes from './src/server/routes/realtime.ts';
 import { studentGradesRouter } from './src/server/routes/studentGrades.ts';
 import { resolveTrustProxyConfig } from './src/server/middleware/rateLimit.ts';
 import { validatePaymobEnv } from './src/server/services/paymob.ts';
@@ -70,6 +71,7 @@ async function startServer() {
   });
 
   // API Routes
+  app.use('/api/realtime', realtimeRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api/question-bank', questionBankRoutes);
   app.use('/api/rush', rushRoutes);
