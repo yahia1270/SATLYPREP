@@ -133,7 +133,6 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
   const [cancelingSub, setCancelingSub] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [refundPolicyModalOpen, setRefundPolicyModalOpen] = useState(false);
-  const [leaderboardSaving, setLeaderboardSaving] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [copiedSupportEmail, setCopiedSupportEmail] = useState(false);
@@ -580,40 +579,6 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
           </button>
         </div>
       </form>
-
-      {/* Privacy: public leaderboard */}
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="max-w-xl">
-          <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
-            Leaderboard privacy
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            When on, other students can see your display name, profile photo and points on the
-            public leaderboard. Turn it off to be hidden.
-          </p>
-        </div>
-        <label className="inline-flex items-center gap-2 text-sm font-semibold cursor-pointer">
-          <input
-            type="checkbox"
-            checked={!profile.hideFromLeaderboard}
-            disabled={leaderboardSaving}
-            onChange={async (e) => {
-              setLeaderboardSaving(true);
-              try {
-                await apiFetch('/api/account/leaderboard-visibility', {
-                  method: 'PATCH',
-                  body: JSON.stringify({ visible: e.target.checked }),
-                });
-                await refreshAccount();
-              } finally {
-                setLeaderboardSaving(false);
-              }
-            }}
-            className="h-4 w-4 rounded border-slate-300"
-          />
-          <span>Show me on the leaderboard</span>
-        </label>
-      </section>
 
       {/* Assigned Custom Surveys */}
       {assignedSurveys.length > 0 && (

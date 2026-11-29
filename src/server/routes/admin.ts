@@ -2878,53 +2878,6 @@ router.patch('/users/:id/subscription', async (req: AuthRequest, res) => {
   }
 });
 
-router.patch('/users/:id/leaderboard', async (req: AuthRequest, res) => {
-  try {
-    const id = parsePositiveIntId(req.params.id);
-    if (!id) return res.status(400).json({ error: 'Invalid user ID.' });
-
-    const schema = z.object({
-      status: z.enum(['auto', 'hidden', 'added']).optional(),
-      bonusPoints: z.number().int().min(-100000).max(100000).optional(),
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ error: 'Invalid leaderboard settings.' });
-    }
-
-    const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
-    if (!targetUser) return res.status(404).json({ error: 'User not found.' });
-
-    const updates: Partial<typeof users.$inferInsert> = {
-      updatedAt: new Date(),
-    };
-    if (parsed.data.status === 'hidden') {
-      updates.hideFromLeaderboard = true;
-      updates.forceOnLeaderboard = false;
-    } else if (parsed.data.status === 'added') {
-      updates.hideFromLeaderboard = false;
-      updates.forceOnLeaderboard = true;
-    } else if (parsed.data.status === 'auto') {
-      updates.hideFromLeaderboard = false;
-      updates.forceOnLeaderboard = false;
-    }
-    if (parsed.data.bonusPoints !== undefined) {
-      updates.leaderboardBonusPoints = parsed.data.bonusPoints;
-    }
-
-    const [updated] = await db
-      .update(users)
-      .set(updates)
-      .where(eq(users.id, id))
-      .returning();
-
-    res.json({ user: sanitizeAccountUser(updated) });
-  } catch (error) {
-    console.error('Error updating user leaderboard state:', error);
-    res.status(500).json({ error: 'Failed to update leaderboard settings.' });
-  }
-});
-
 router.patch('/users/:id/profile', async (req: AuthRequest, res) => {
   try {
     const id = parsePositiveIntId(req.params.id);

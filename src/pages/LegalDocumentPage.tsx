@@ -295,10 +295,6 @@ const PRIVACY: Section[] = [
     body: (
       <ul>
         <li>
-          The leaderboard shows your display name, profile photo and points. You can hide yourself
-          at any time with “Show me on the leaderboard” in Account Settings.
-        </li>
-        <li>
           Question statistics shown to others (such as average time and accuracy) are combined and
           never identify you.
         </li>
