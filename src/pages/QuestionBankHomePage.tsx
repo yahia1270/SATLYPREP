@@ -19,7 +19,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { useAuth } from '../context/AuthContext.tsx';
+import { peekStaleGet, useAuth } from '../context/AuthContext.tsx';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 import { DailyGoalBar } from '../components/DailyGoalBar.tsx';
 import rwIllustration from '../assets/images/rw_card_illustration_1794768269961.jpg';
@@ -156,13 +156,17 @@ function TopicAccuracyList({
 
 export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) {
   const { apiFetch, profile } = useAuth();
-  const [data, setData] = useState<OverviewResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<OverviewResponse | null>(() =>
+    peekStaleGet<OverviewResponse>('/api/question-bank/overview')
+  );
+  const [loading, setLoading] = useState(data === null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    const cached = peekStaleGet<OverviewResponse>('/api/question-bank/overview');
+    if (cached) setData(cached);
+    setLoading(!cached);
     apiFetch<OverviewResponse>('/api/question-bank/overview')
       .then((res) => {
         if (active) {

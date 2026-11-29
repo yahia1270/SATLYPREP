@@ -253,6 +253,19 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 const GET_DEDUPE_WINDOW_MS = 4000;
 const recentGetCache = new Map<string, { promise: Promise<unknown>; at: number; pending: boolean }>();
 
+/**
+ * Last good response per user+URL, kept for the whole browser session. Pages read it with
+ * peekStaleGet() to paint instantly when you navigate back, then refresh in the background
+ * (stale-while-revalidate). It is keyed by user id, so accounts never see each other's data.
+ */
+const staleGetCache = new Map<string, unknown>();
+const STALE_CACHE_MAX_ENTRIES = 60;
+
+export function peekStaleGet<T>(url: string): T | null {
+  const key = `${auth.currentUser?.uid ?? 'anon'}|${url}`;
+  return staleGetCache.has(key) ? (structuredClone(staleGetCache.get(key)) as T) : null;
+}
+
 function readCookieValue(name: string): string | null {
   if (typeof document === 'undefined') return null;
   const prefix = `${name}=`;
@@ -557,6 +570,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           (data) => {
             entry.pending = false;
             entry.at = Date.now();
+            if (staleGetCache.size >= STALE_CACHE_MAX_ENTRIES && !staleGetCache.has(cacheKey)) {
+              const oldest = staleGetCache.keys().next().value;
+              if (oldest !== undefined) staleGetCache.delete(oldest);
+            }
+            staleGetCache.set(cacheKey, data);
             return data;
           },
           (err) => {
