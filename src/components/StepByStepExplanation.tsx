@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, CheckCircle2, Crown, Lock } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Crown, Lock, Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { parseExplanationSteps } from '../lib/explanationSteps.ts';
 import { MathText } from './MathText.tsx';
+import { DesmosGuideModal } from './DesmosGuideModal.tsx';
 
 export interface StepByStepExplanationProps {
   questionId?: number;
+  questionCode?: string;
+  hasDesmosGuide?: boolean;
   explanation?: string | null;
   explanationSteps?: string[];
   totalExplanationSteps?: number;
@@ -16,6 +19,8 @@ export interface StepByStepExplanationProps {
 
 export function StepByStepExplanation({
   questionId,
+  questionCode,
+  hasDesmosGuide = false,
   explanation,
   explanationSteps,
   totalExplanationSteps,
@@ -36,6 +41,7 @@ export function StepByStepExplanation({
   const [loadingMore, setLoadingMore] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [revealedCount, setRevealedCount] = useState(1);
+  const [desmosGuideOpen, setDesmosGuideOpen] = useState(false);
   const pendingUnlockAdvanceRef = useRef(false);
 
   const baseSteps = useMemo(() => {
@@ -57,6 +63,7 @@ export function StepByStepExplanation({
     setFetchedSteps(null);
     setFetchError(null);
     setRevealedCount(1);
+    setDesmosGuideOpen(false);
     pendingUnlockAdvanceRef.current = false;
   }, [resetKey, questionId, explanation]);
 
@@ -140,7 +147,7 @@ export function StepByStepExplanation({
   return (
     <div className={compact ? 'space-y-2.5' : 'space-y-3'}>
       {/* Step progress header */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
           {totalSteps > 1
             ? `Step-by-Step Explanation · ${visibleCount} of ${totalSteps} ${
@@ -148,16 +155,28 @@ export function StepByStepExplanation({
               } Unlocked`
             : 'Explanation'}
         </span>
-        {hasFullAccess && hasMoreSteps && totalSteps - visibleCount > 1 && (
-          <button
-            type="button"
-            disabled={loadingMore}
-            onClick={handleShowAll}
-            className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50"
-          >
-            Show All Steps
-          </button>
-        )}
+        <div className="flex items-center gap-2 ml-auto">
+          {hasDesmosGuide && questionId && (
+            <button
+              type="button"
+              onClick={() => setDesmosGuideOpen(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-purple-600 hover:bg-purple-700 text-white border border-purple-500 shadow-xs whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <Sparkles className="h-3 w-3" />
+              <span>Show how to solve with Desmos</span>
+            </button>
+          )}
+          {hasFullAccess && hasMoreSteps && totalSteps - visibleCount > 1 && (
+            <button
+              type="button"
+              disabled={loadingMore}
+              onClick={handleShowAll}
+              className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50"
+            >
+              Show All Steps
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Rendered unlocked steps */}
@@ -254,6 +273,14 @@ export function StepByStepExplanation({
             )}
           </button>
         </div>
+      )}
+      {hasDesmosGuide && questionId && (
+        <DesmosGuideModal
+          isOpen={desmosGuideOpen}
+          questionId={questionId}
+          questionCode={questionCode}
+          onClose={() => setDesmosGuideOpen(false)}
+        />
       )}
     </div>
   );

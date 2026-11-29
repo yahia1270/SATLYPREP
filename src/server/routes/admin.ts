@@ -87,6 +87,8 @@ import {
 import adminSurveysRouter from './adminSurveys.ts';
 import adminNewsRouter from './adminNews.ts';
 import { adminStudentGradesRouter, parseAndValidateImageDataUrl } from './studentGrades.ts';
+import { QUESTION_LIST_COLUMNS } from '../helpers/questionColumns.ts';
+import { isSafeDesmosMediaUrl, resolveDesmosMediaKind } from '../../lib/desmosGuide.ts';
 import { sanitizeAccountUser } from './auth.ts';
 
 const router = Router();
@@ -369,7 +371,7 @@ router.get('/questions', async (req: AuthRequest, res) => {
 
     const rows = await db
       .select({
-        question: questions,
+        question: QUESTION_LIST_COLUMNS,
         subjectName: subjects.name,
         domainName: domains.name,
         topicName: topics.name,
@@ -394,6 +396,7 @@ router.get('/questions', async (req: AuthRequest, res) => {
         const { sourceInfo: _sourceInfo, ...questionRest } = r.question;
         return {
           ...questionRest,
+          hasDesmosGuide: Boolean(r.question.hasDesmosGuide),
           subjectName: r.subjectName,
           domainName: r.domainName,
           topicName: r.topicName,
@@ -553,8 +556,11 @@ async function getEnrichedAdminQuestion(questionId: number) {
     .where(eq(answerChoices.questionId, questionId));
 
   const { sourceInfo: _sourceInfo, ...questionRest } = row.question;
+  const resolvedDesmosMediaUrl = questionRest.desmosImageUrl || questionRest.desmosGuideMediaUrl || null;
   return {
     ...questionRest,
+    desmosImageUrl: resolvedDesmosMediaUrl,
+    desmosGuideMediaUrl: resolvedDesmosMediaUrl,
     subjectName: row.subjectName,
     domainName: row.domainName,
     topicName: row.topicName,
@@ -639,12 +645,18 @@ router.get('/questions/export', requireAdmin2faForSensitive('export the question
       'subtopic',
       'questionType',
       'acceptedAnswers',
+      'hint',
+      'desmosImageUrl',
+      'desmosGuideText',
+      'desmosGuideMediaUrl',
+      'desmosGuideMediaType',
     ];
 
     const lines = [headers.join(',')];
     for (const r of rows) {
       const q = r.question;
       const choiceMap = choicesByQId.get(q.id) || {};
+      const exportedDesmosUrl = q.desmosImageUrl ?? q.desmosGuideMediaUrl ?? '';
       const rowValues = [
         q.code,
         r.subjectSlug,
@@ -670,6 +682,11 @@ router.get('/questions/export', requireAdmin2faForSensitive('export the question
         q.subtopic ?? '',
         q.questionType,
         isSprQuestionType(q.questionType) ? q.correctChoice : '',
+        q.hint ?? '',
+        exportedDesmosUrl,
+        q.desmosGuideText ?? '',
+        exportedDesmosUrl,
+        q.desmosGuideMediaType ?? '',
       ];
       lines.push(rowValues.map(escapeCsvCell).join(','));
     }
@@ -739,6 +756,25 @@ const questionPayloadSchema = z.object({
   // Optional convenience for grid-in questions (overrides correctChoice when given).
   acceptedAnswers: z.array(z.string().trim().min(1).max(12)).max(20).optional(),
   explanation: z.string().min(3),
+  hint: z.string().max(4000).nullable().optional(),
+  desmosGuideText: z.string().max(8000).nullable().optional(),
+  desmosImageUrl: z
+    .string()
+    .max(2048)
+    .refine(isSafeDesmosMediaUrl, {
+      message: 'Desmos image URL must be an http(s) URL or a relative path starting with /.',
+    })
+    .nullable()
+    .optional(),
+  desmosGuideMediaUrl: z
+    .string()
+    .max(2048)
+    .refine(isSafeDesmosMediaUrl, {
+      message: 'Desmos guide media URL must be an http(s) URL or a relative path starting with /.',
+    })
+    .nullable()
+    .optional(),
+  desmosGuideMediaType: z.enum(['image', 'video']).nullable().optional(),
   isPublished: z.boolean().default(true),
   approvalStatus: z.enum([QUESTION_APPROVAL_APPROVED, QUESTION_APPROVAL_WAITING]).default(QUESTION_APPROVAL_APPROVED),
   isPremium: z.boolean().default(false),
@@ -838,6 +874,9 @@ router.post('/questions', async (req: AuthRequest, res) => {
     const effectivePublished =
       effectiveApprovalStatus === QUESTION_APPROVAL_WAITING ? false : d.isPublished;
 
+    const resolvedDesmosMediaUrl =
+      (d.desmosImageUrl !== undefined ? d.desmosImageUrl : d.desmosGuideMediaUrl)?.trim() || null;
+
     const createdId = await db.transaction(async (tx) => {
       const [created] = await tx
         .insert(questions)
@@ -854,6 +893,13 @@ router.post('/questions', async (req: AuthRequest, res) => {
           questionType,
           correctChoice: answerFields.correctChoice ?? d.correctChoice,
           explanation: d.explanation,
+          hint: d.hint?.trim() || null,
+          desmosImageUrl: resolvedDesmosMediaUrl,
+          desmosGuideText: d.desmosGuideText?.trim() || null,
+          desmosGuideMediaUrl: resolvedDesmosMediaUrl,
+          desmosGuideMediaType: resolvedDesmosMediaUrl
+            ? d.desmosGuideMediaType ?? resolveDesmosMediaKind(resolvedDesmosMediaUrl)
+            : null,
           isPublished: effectivePublished,
           approvalStatus: effectiveApprovalStatus,
           isPremium: d.isPremium,
@@ -985,6 +1031,26 @@ router.patch('/questions/:id', async (req: AuthRequest, res) => {
     }
     if (rawFields.subtopic !== undefined) {
       updateSet.subtopic = rawFields.subtopic?.trim() || null;
+    }
+    if (rawFields.hint !== undefined) {
+      updateSet.hint = rawFields.hint?.trim() || null;
+    }
+    if (rawFields.desmosGuideText !== undefined) {
+      updateSet.desmosGuideText = rawFields.desmosGuideText?.trim() || null;
+    }
+    if (rawFields.desmosImageUrl !== undefined || rawFields.desmosGuideMediaUrl !== undefined) {
+      const rawUrl =
+        rawFields.desmosImageUrl !== undefined
+          ? rawFields.desmosImageUrl
+          : rawFields.desmosGuideMediaUrl;
+      const cleanedMediaUrl = rawUrl?.trim() || null;
+      updateSet.desmosImageUrl = cleanedMediaUrl;
+      updateSet.desmosGuideMediaUrl = cleanedMediaUrl;
+      updateSet.desmosGuideMediaType = cleanedMediaUrl
+        ? rawFields.desmosGuideMediaType ?? resolveDesmosMediaKind(cleanedMediaUrl)
+        : null;
+    } else if (rawFields.desmosGuideMediaType !== undefined) {
+      updateSet.desmosGuideMediaType = rawFields.desmosGuideMediaType;
     }
 
     await db.transaction(async (tx) => {
@@ -1211,6 +1277,8 @@ const bulkImportRowSchema = z.object({
   // Grid-in only: accepted answers separated by "|" or ";" (e.g. "1/2|0.5").
   acceptedAnswers: z.string().trim().max(200).nullable().optional(),
   explanation: z.string().min(3),
+  hint: z.string().max(4000).nullable().optional(),
+  sprHint: z.string().max(4000).nullable().optional(),
   hintA: z.string().nullable().optional(),
   hintB: z.string().nullable().optional(),
   hintC: z.string().nullable().optional(),
@@ -1238,6 +1306,18 @@ const bulkImportRowSchema = z.object({
   isPremium: z.boolean().nullable().optional(),
   diagramUrl: z.string().nullable().optional(),
   subtopic: z.string().nullable().optional(),
+  desmosImageUrl: z.string().max(2048).nullable().optional(),
+  desmos_image_url: z.string().max(2048).nullable().optional(),
+  desmosGuideText: z.string().max(8000).nullable().optional(),
+  desmosGuideMediaUrl: z.string().max(2048).nullable().optional(),
+  desmosGuideMediaType: z
+    .preprocess((val) => {
+      const s = String(val ?? '').trim().toLowerCase();
+      if (!s) return undefined;
+      if (s === 'image' || s === 'photo') return 'image';
+      if (s === 'video') return 'video';
+      return val;
+    }, z.enum(['image', 'video']).nullable().optional()),
 });
 
 type BulkImportRowInput = z.infer<typeof bulkImportRowSchema>;
@@ -1310,6 +1390,16 @@ async function analyzeBulkImportRows(
       r.isPublished = false;
     }
     const rowType = r.questionType ?? 'multiple_choice';
+    const hasExplicitHintField =
+      r.hint !== undefined ||
+      r.sprHint !== undefined ||
+      (isSprQuestionType(rowType) && (r.hintA !== undefined || r.wrongExplanationA !== undefined));
+    if (hasExplicitHintField) {
+      const candidateHint = isSprQuestionType(rowType)
+        ? r.hint?.trim() || r.sprHint?.trim() || r.hintA?.trim() || r.wrongExplanationA?.trim() || ''
+        : r.hint?.trim() || r.sprHint?.trim() || '';
+      r.hint = candidateHint || null;
+    }
     if (isSprQuestionType(rowType)) {
       const answers = (r.acceptedAnswers || r.correctChoice || '')
         .split(/[|;]/)
@@ -1388,6 +1478,33 @@ async function analyzeBulkImportRows(
           message: 'diagramUrl must be a valid http(s) URL or relative path starting with /.',
         });
         continue;
+      }
+    }
+
+    const incomingDesmosUrl =
+      r.desmosImageUrl !== undefined
+        ? r.desmosImageUrl
+        : r.desmos_image_url !== undefined
+        ? r.desmos_image_url
+        : r.desmosGuideMediaUrl;
+    if (incomingDesmosUrl !== undefined) {
+      if (incomingDesmosUrl && incomingDesmosUrl.trim()) {
+        if (!isSafeDesmosMediaUrl(incomingDesmosUrl)) {
+          errors.push({
+            row: i + 1,
+            code: r.code,
+            message: 'desmosImageUrl must be a valid http(s) URL or relative path starting with /.',
+          });
+          continue;
+        }
+        const trimmedDesmos = incomingDesmosUrl.trim();
+        r.desmosImageUrl = trimmedDesmos;
+        r.desmosGuideMediaUrl = trimmedDesmos;
+        r.desmosGuideMediaType =
+          r.desmosGuideMediaType ?? resolveDesmosMediaKind(trimmedDesmos);
+      } else {
+        r.desmosImageUrl = null;
+        r.desmosGuideMediaUrl = null;
       }
     }
 
@@ -1509,6 +1626,9 @@ async function analyzeBulkImportRows(
 
     pushIfChanged('correctChoice', 'Correct Choice', existing.correctChoice, r.correctChoice);
     pushIfChanged('explanation', 'Explanation', existing.explanation, r.explanation);
+    if (r.hint !== undefined) {
+      pushIfChanged('hint', 'Hint', existing.hint, r.hint);
+    }
 
     if (existing.isPublished !== r.isPublished) {
       diffs.push({
@@ -1544,6 +1664,17 @@ async function analyzeBulkImportRows(
     }
     if (r.subtopic !== undefined) {
       pushIfChanged('subtopic', 'Subtopic', existing.subtopic, r.subtopic);
+    }
+    if (r.desmosGuideText !== undefined) {
+      pushIfChanged('desmosGuideText', 'Desmos Guide Text', existing.desmosGuideText, r.desmosGuideText);
+    }
+    if (r.desmosImageUrl !== undefined || r.desmosGuideMediaUrl !== undefined) {
+      pushIfChanged(
+        'desmosImageUrl',
+        'Desmos Guide Media',
+        existing.desmosImageUrl || existing.desmosGuideMediaUrl,
+        r.desmosImageUrl ?? r.desmosGuideMediaUrl
+      );
     }
 
     return diffs;
@@ -1695,6 +1826,20 @@ router.post('/questions/import', async (req: AuthRequest, res) => {
         if (r.subtopic !== undefined) {
           updateValues.subtopic = r.subtopic ? r.subtopic.trim() || null : null;
         }
+        if (r.hint !== undefined) {
+          updateValues.hint = r.hint ? r.hint.trim() || null : null;
+        }
+        if (r.desmosGuideText !== undefined) {
+          updateValues.desmosGuideText = r.desmosGuideText ? r.desmosGuideText.trim() || null : null;
+        }
+        if (r.desmosImageUrl !== undefined || r.desmosGuideMediaUrl !== undefined) {
+          const mediaUrl = (r.desmosImageUrl ?? r.desmosGuideMediaUrl)?.trim() || null;
+          updateValues.desmosImageUrl = mediaUrl;
+          updateValues.desmosGuideMediaUrl = mediaUrl;
+          updateValues.desmosGuideMediaType = mediaUrl
+            ? r.desmosGuideMediaType ?? resolveDesmosMediaKind(mediaUrl)
+            : null;
+        }
 
         toUpdate.push({ item, existing, changedFields, updateValues });
         updatedQuestions.push({
@@ -1781,6 +1926,25 @@ router.post('/questions/import', async (req: AuthRequest, res) => {
                       : {}),
                     ...(r.subtopic !== undefined
                       ? { subtopic: r.subtopic ? r.subtopic.trim() || null : null }
+                      : {}),
+                    ...(r.hint !== undefined
+                      ? { hint: r.hint ? r.hint.trim() || null : null }
+                      : {}),
+                    ...(r.desmosGuideText !== undefined
+                      ? { desmosGuideText: r.desmosGuideText ? r.desmosGuideText.trim() || null : null }
+                      : {}),
+                    ...(r.desmosImageUrl !== undefined || r.desmosGuideMediaUrl !== undefined
+                      ? (() => {
+                          const mediaUrl =
+                            (r.desmosImageUrl ?? r.desmosGuideMediaUrl)?.trim() || null;
+                          return {
+                            desmosImageUrl: mediaUrl,
+                            desmosGuideMediaUrl: mediaUrl,
+                            desmosGuideMediaType: mediaUrl
+                              ? r.desmosGuideMediaType ?? resolveDesmosMediaKind(mediaUrl)
+                              : null,
+                          };
+                        })()
                       : {}),
                   };
                 })
@@ -1941,7 +2105,7 @@ router.get('/exams/:id/questions', async (req: AuthRequest, res) => {
             .select({
               moduleId: examQuestions.moduleId,
               questionOrder: examQuestions.questionOrder,
-              question: questions,
+              question: QUESTION_LIST_COLUMNS,
               subjectName: subjects.name,
               domainName: domains.name,
               topicName: topics.name,
@@ -2352,6 +2516,16 @@ router.post('/exams/import', async (req: AuthRequest, res) => {
               diagramUrl: r.diagramUrl?.trim() || null,
               correctChoice: r.correctChoice!,
               explanation: r.explanation,
+              hint: r.hint?.trim() || null,
+              desmosGuideText: r.desmosGuideText?.trim() || null,
+              desmosImageUrl:
+                (r.desmosImageUrl ?? r.desmosGuideMediaUrl)?.trim() || null,
+              desmosGuideMediaUrl:
+                (r.desmosImageUrl ?? r.desmosGuideMediaUrl)?.trim() || null,
+              desmosGuideMediaType: (r.desmosImageUrl ?? r.desmosGuideMediaUrl)?.trim()
+                ? r.desmosGuideMediaType ??
+                  resolveDesmosMediaKind(r.desmosImageUrl ?? r.desmosGuideMediaUrl)
+                : null,
               sourceInfo:
                 typeof raw?.sourceInfo === 'string' && raw.sourceInfo.trim()
                   ? raw.sourceInfo.trim().slice(0, 200)

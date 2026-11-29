@@ -19,12 +19,19 @@ import {
   Lightbulb,
   Pencil,
   RotateCcw,
+  Sparkles,
   X,
   XCircle,
 } from 'lucide-react';
+import { hasDesmosGuide } from '../lib/desmosGuide.ts';
 import { isUpgradeRequiredError, useAuth } from '../context/AuthContext.tsx';
 import { MathText } from './MathText.tsx';
 import { StepByStepExplanation } from './StepByStepExplanation.tsx';
+import {
+  DesmosGuideModal,
+  invalidateDesmosGuideCache,
+  primeDesmosGuideCache,
+} from './DesmosGuideModal.tsx';
 import { AdminQuestionEditModal, type EditableAdminQuestion } from './AdminQuestionEditModal.tsx';
 import { GraphingCalculatorPanel } from './GraphingCalculatorPanel.tsx';
 import { DailyGoalBar } from './DailyGoalBar.tsx';
@@ -58,6 +65,11 @@ export interface EngineQuestion {
   passageText: string | null;
   promptText: string;
   diagramUrl: string | null;
+  hasDesmosGuide?: boolean;
+  desmosImageUrl?: string | null;
+  desmosGuideText?: string | null;
+  desmosGuideMediaUrl?: string | null;
+  desmosGuideMediaType?: 'image' | 'video' | null;
   questionType?: string;
   isBookmarked: boolean;
   previousStatus?: 'correct' | 'solved_hint' | 'missed' | null;
@@ -138,6 +150,7 @@ export function QuestionEngineModal({
   const [reportDetails, setReportDetails] = useState('');
   const [reportSaved, setReportSaved] = useState(false);
   const [desmosOpen, setDesmosOpen] = useState(false);
+  const [desmosGuideOpen, setDesmosGuideOpen] = useState(false);
   const [highlightMode, setHighlightMode] = useState(false);
   const [activeHighlightColor, setActiveHighlightColor] = useState<HighlightColor>('yellow');
   const [notesOpen, setNotesOpen] = useState(false);
@@ -162,6 +175,11 @@ export function QuestionEngineModal({
               passageText: updated.passageText,
               promptText: updated.promptText,
               diagramUrl: updated.diagramUrl,
+              hasDesmosGuide: hasDesmosGuide(updated),
+              desmosImageUrl: updated.desmosImageUrl ?? updated.desmosGuideMediaUrl ?? null,
+              desmosGuideText: updated.desmosGuideText ?? null,
+              desmosGuideMediaUrl: updated.desmosGuideMediaUrl ?? updated.desmosImageUrl ?? null,
+              desmosGuideMediaType: updated.desmosGuideMediaType ?? null,
               choices: updated.choices.map((c) => ({
                 label: c.label,
                 choiceText: c.choiceText,
@@ -171,6 +189,18 @@ export function QuestionEngineModal({
           : q
       )
     );
+    invalidateDesmosGuideCache(updated.id);
+    if (hasDesmosGuide(updated)) {
+      const resolvedUrl = updated.desmosImageUrl ?? updated.desmosGuideMediaUrl ?? null;
+      primeDesmosGuideCache(updated.id, {
+        questionId: updated.id,
+        code: updated.code,
+        desmosImageUrl: resolvedUrl,
+        desmosGuideMediaUrl: resolvedUrl,
+        desmosGuideMediaType: updated.desmosGuideMediaType ?? null,
+        desmosGuideText: updated.desmosGuideText ?? null,
+      });
+    }
     setProgressByQ((prev) => {
       const existing = prev[updated.id];
       if (!existing) return prev;
@@ -313,6 +343,7 @@ export function QuestionEngineModal({
     setErrorMsg(null);
     setReportOpen(false);
     setReportSaved(false);
+    setDesmosGuideOpen(false);
   }, [currentIdx]);
 
   const handleCheckChoice = useCallback(
@@ -375,7 +406,9 @@ export function QuestionEngineModal({
                 ...existing.wrongHints,
                 [targetChoice]:
                   res.hint ||
-                  `Choice ${targetChoice} is not quite right. Re-read what the question asks and try another option.`,
+                  (isSprQuestionType(currentQ.questionType)
+                    ? 'Check your work and the required form (integer, simplified fraction, or decimal), then try again.'
+                    : `Choice ${targetChoice} is not quite right. Re-read what the question asks and try another option.`),
               },
             },
           };
@@ -498,7 +531,7 @@ export function QuestionEngineModal({
 
   // Keyboard shortcuts (A/B/C/D, Enter, B, H, N, C)
   useEffect(() => {
-    if (summaryMode || reportOpen || editingQuestionId !== null) return;
+    if (summaryMode || reportOpen || editingQuestionId !== null || desmosGuideOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLInputElement ||
@@ -549,6 +582,7 @@ export function QuestionEngineModal({
     isQuestionFinished,
     navOpen,
     reportOpen,
+    desmosGuideOpen,
     selectedChoice,
     summaryMode,
     toggleBookmark,
@@ -830,6 +864,16 @@ export function QuestionEngineModal({
           >
             <Flag className="h-4 w-4" />
           </button>
+          {hasDesmosGuide(currentQ) && (
+            <button
+              type="button"
+              onClick={() => setDesmosGuideOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-600 hover:bg-purple-700 text-white border border-purple-500 shadow-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Show how to solve with Desmos</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -969,9 +1013,24 @@ export function QuestionEngineModal({
                   {Object.entries(currentProgress.wrongHints).map(([resp, hint]) => (
                     <div
                       key={resp}
-                      className="rounded-lg border border-rose-200 dark:border-rose-900/70 bg-rose-50/60 dark:bg-rose-950/20 px-3 py-2 text-xs text-rose-800 dark:text-rose-200"
+                      className="rounded-lg border border-rose-200 dark:border-rose-900/70 bg-rose-50/60 dark:bg-rose-950/20 px-3.5 py-2.5 space-y-1 text-xs"
                     >
-                      <span className="font-mono font-bold">{resp}</span> — {hint}
+                      <div className="flex items-center gap-1.5 text-rose-800 dark:text-rose-200">
+                        <X className="h-3.5 w-3.5 shrink-0" />
+                        <span className="font-mono font-bold">{resp}</span>
+                        <span>is not correct</span>
+                      </div>
+                      {hint && (
+                        <div className="flex items-start gap-2 text-slate-700 dark:text-slate-300 leading-relaxed pl-0.5">
+                          <Lightbulb className="h-3.5 w-3.5 text-amber-500 shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <span className="font-semibold text-slate-800 dark:text-slate-200 mr-1">
+                              Hint:
+                            </span>
+                            <MathText text={hint} />
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1079,7 +1138,11 @@ export function QuestionEngineModal({
               {/* Subtle status / reveal prompt after wrong check (never spoils answer) */}
               {!isQuestionFinished && wrongTryCount > 0 && (
                 <div className="mt-3.5 flex items-center justify-between gap-3 px-1 text-xs text-slate-500 dark:text-slate-400">
-                  <span>Not quite — try another choice.</span>
+                  <span>
+                    {isSprQuestionType(currentQ.questionType)
+                      ? 'Not quite — try another answer.'
+                      : 'Not quite — try another choice.'}
+                  </span>
                   <button
                     type="button"
                     disabled={revealing}
@@ -1098,15 +1161,23 @@ export function QuestionEngineModal({
                     {currentProgress.solved ? (
                       <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                         <CheckCircle2 className="h-4 w-4" />
-                        {wrongTryCount === 0
-                          ? `Correct (${currentProgress.correctChoice})`
-                          : `Correct (${currentProgress.correctChoice}) — solved after ${wrongTryCount} ${
-                              wrongTryCount === 1 ? 'hint' : 'hints'
-                            }`}
+                        {(() => {
+                          const displayAnswer = isSprQuestionType(currentQ.questionType)
+                            ? formatAcceptedAnswers(currentProgress.correctChoice)
+                            : currentProgress.correctChoice;
+                          return wrongTryCount === 0
+                            ? `Correct (${displayAnswer})`
+                            : `Correct (${displayAnswer}) — solved after ${wrongTryCount} ${
+                                wrongTryCount === 1 ? 'hint' : 'hints'
+                              }`;
+                        })()}
                       </span>
                     ) : (
                       <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                        Answer: {currentProgress.correctChoice}
+                        Answer:{' '}
+                        {isSprQuestionType(currentQ.questionType)
+                          ? formatAcceptedAnswers(currentProgress.correctChoice)
+                          : currentProgress.correctChoice}
                       </span>
                     )}
                   </div>
@@ -1219,6 +1290,17 @@ export function QuestionEngineModal({
             setNavOpen(false);
           }}
           onClose={() => setNavOpen(false)}
+        />
+      )}
+
+      {hasDesmosGuide(currentQ) && (
+        <DesmosGuideModal
+          isOpen={desmosGuideOpen}
+          questionId={currentQ.id}
+          questionCode={currentQ.code}
+          onClose={() => setDesmosGuideOpen(false)}
+          canOpenCalculator={currentQ.subjectName === 'Math' && !desmosOpen}
+          onOpenCalculator={() => setDesmosOpen(true)}
         />
       )}
 

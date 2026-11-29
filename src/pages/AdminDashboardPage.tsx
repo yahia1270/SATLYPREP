@@ -44,6 +44,7 @@ import {
   type CurriculumData,
   type EditableAdminQuestion,
 } from '../components/AdminQuestionEditModal.tsx';
+import { invalidateDesmosGuideCache } from '../components/DesmosGuideModal.tsx';
 import {
   formatDiscountScopeLabel,
   formatDiscountSummary,
@@ -108,6 +109,12 @@ interface AdminQuestion {
   correctChoice: string;
   questionType?: string;
   explanation: string;
+  hint?: string | null;
+  hasDesmosGuide?: boolean;
+  desmosImageUrl?: string | null;
+  desmosGuideText?: string | null;
+  desmosGuideMediaUrl?: string | null;
+  desmosGuideMediaType?: 'image' | 'video' | null;
   isPublished: boolean;
   approvalStatus?: QuestionApprovalStatus;
   isPremium: boolean;
@@ -870,6 +877,7 @@ export function AdminDashboardPage({
   };
 
   const handleQuestionModalSaved = async (saved: EditableAdminQuestion) => {
+    invalidateDesmosGuideCache(saved.id);
     const wasUpdate = Boolean(questionModalState?.questionId);
     const activeTabApproval: QuestionApprovalStatus =
       tab === 'waiting-approval' ? QUESTION_APPROVAL_WAITING : QUESTION_APPROVAL_APPROVED;
@@ -949,8 +957,8 @@ export function AdminDashboardPage({
   const EXAM_TEMPLATE_COLUMNS = [
     'index', 'code', 'module', 'subjectSlug', 'domainSlug', 'topicSlug', 'difficulty', 'questionType',
     'passageText', 'promptText', 'choiceA', 'choiceB', 'choiceC', 'choiceD', 'correctChoice',
-    'acceptedAnswers', 'explanation', 'hintA', 'hintB', 'hintC', 'hintD', 'isPublished', 'approvalStatus', 'isPremium',
-    'subtopic', 'diagramUrl', 'sourceInfo',
+    'acceptedAnswers', 'explanation', 'hint', 'hintA', 'hintB', 'hintC', 'hintD', 'isPublished', 'approvalStatus', 'isPremium',
+    'subtopic', 'diagramUrl', 'desmosImageUrl', 'desmosGuideText', 'sourceInfo',
   ];
   const EXAM_TEMPLATE_SAMPLE_ROWS: Array<Record<string, unknown>> = [
     {
@@ -958,7 +966,7 @@ export function AdminDashboardPage({
       topicSlug: 'words-in-context', difficulty: 'easy', questionType: 'multiple-choice',
       passageText: 'Short passage text.', promptText: 'Which choice completes the text with the most logical and precise word or phrase?',
       choiceA: 'obstacle', choiceB: 'indicator', choiceC: 'imitation', choiceD: 'origin', correctChoice: 'B',
-      acceptedAnswers: '', explanation: 'Why B is correct.', hintA: 'Hint shown if A is picked.', hintB: '', hintC: '', hintD: '',
+      acceptedAnswers: '', explanation: 'Why B is correct.', hint: '', hintA: 'Hint shown if A is picked.', hintB: '', hintC: '', hintD: '',
       isPublished: false, approvalStatus: 'approved', isPremium: false, subtopic: 'RW Module 1', diagramUrl: '', sourceInfo: 'SatlyPrep Original',
     },
     {
@@ -966,6 +974,7 @@ export function AdminDashboardPage({
       topicSlug: 'linear-functions', difficulty: 'hard', questionType: 'student-produced-response',
       passageText: '', promptText: 'If 2x = 1, what is the value of x?', choiceA: '', choiceB: '', choiceC: '', choiceD: '',
       correctChoice: '', acceptedAnswers: '1/2|0.5', explanation: 'Divide both sides by 2, so x = 1/2.',
+      hint: 'Divide both sides of the equation by the coefficient of x.',
       hintA: '', hintB: '', hintC: '', hintD: '', isPublished: false, approvalStatus: 'approved', isPremium: false,
       subtopic: 'Math Module 2 (Harder)', diagramUrl: '', sourceInfo: 'SatlyPrep Original',
     },
@@ -1434,6 +1443,24 @@ export function AdminDashboardPage({
     if (!String(row.acceptedAnswers ?? '').trim()) {
       delete out.acceptedAnswers;
     }
+    const sprHintRaw = row.hint ?? row.sprHint ?? row.spr_hint;
+    if (sprHintRaw !== undefined) {
+      out.hint = String(sprHintRaw).trim();
+    }
+    delete out.sprHint;
+    delete out.spr_hint;
+    if (row.desmos_image_url !== undefined && row.desmosImageUrl === undefined) {
+      out.desmosImageUrl = String(row.desmos_image_url ?? '').trim();
+    }
+    delete out.desmos_image_url;
+    const guideTypeRaw = String(row.desmosGuideMediaType ?? '').trim().toLowerCase();
+    if (!guideTypeRaw) {
+      delete out.desmosGuideMediaType;
+    } else if (guideTypeRaw === 'photo' || guideTypeRaw === 'image') {
+      out.desmosGuideMediaType = 'image';
+    } else if (guideTypeRaw === 'video') {
+      out.desmosGuideMediaType = 'video';
+    }
     return out;
   };
 
@@ -1488,10 +1515,10 @@ export function AdminDashboardPage({
     const sampleSlug = curriculum?.topics[0]?.slug || 'words-in-context';
     const sampleDom = curriculum?.domains[0]?.slug || 'craft-and-structure';
     const csv = [
-      'code,subjectSlug,domainSlug,topicSlug,difficulty,passageText,promptText,choiceA,choiceB,choiceC,choiceD,correctChoice,explanation,hintA,hintB,hintC,hintD,isPublished,approvalStatus,questionType,acceptedAnswers,diagramUrl',
-      `RW-SAMPLE-01,reading-writing,${sampleDom},${sampleSlug},medium,"Short reading passage text.","Which choice completes the text?","option A","option B","option C","option D",A,"Explanation for why A is correct.",,"Hint if student selects B","Hint if student selects C","Hint if student selects D",true,approved,multiple_choice,,`,
-      `RW-WAIT-SAMPLE-01,reading-writing,${sampleDom},${sampleSlug},medium,"Draft reading passage text.","Which choice best fits the draft question?","option A","option B","option C","option D",B,"Explanation for why B is correct.","Hint if student selects A",,"Hint if student selects C","Hint if student selects D",false,waiting_for_approval,multiple_choice,,`,
-      `M-SPR-SAMPLE-01,math,<math-domain-slug>,<math-topic-slug>,medium,,"If 2x = 1, what is the value of x?",,,,,,"Divide both sides of 2x = 1 by 2 to get x = 1/2.",,,,,true,approved,student_produced_response,"1/2|0.5",`,
+      'code,subjectSlug,domainSlug,topicSlug,difficulty,passageText,promptText,choiceA,choiceB,choiceC,choiceD,correctChoice,explanation,hintA,hintB,hintC,hintD,isPublished,approvalStatus,questionType,acceptedAnswers,hint,diagramUrl,desmosImageUrl,desmosGuideText',
+      `RW-SAMPLE-01,reading-writing,${sampleDom},${sampleSlug},medium,"Short reading passage text.","Which choice completes the text?","option A","option B","option C","option D",A,"Explanation for why A is correct.",,"Hint if student selects B","Hint if student selects C","Hint if student selects D",true,approved,multiple_choice,,,,,`,
+      `RW-WAIT-SAMPLE-01,reading-writing,${sampleDom},${sampleSlug},medium,"Draft reading passage text.","Which choice best fits the draft question?","option A","option B","option C","option D",B,"Explanation for why B is correct.","Hint if student selects A",,"Hint if student selects C","Hint if student selects D",false,waiting_for_approval,multiple_choice,,,,,`,
+      `M-SPR-SAMPLE-01,math,<math-domain-slug>,<math-topic-slug>,medium,,"If 2x = 1, what is the value of x?",,,,,,"Divide both sides of 2x = 1 by 2 to get x = 1/2.",,,,,true,approved,student_produced_response,"1/2|0.5","Divide both sides by the coefficient of x.",,,`,
     ].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -4353,10 +4380,17 @@ export function AdminDashboardPage({
                         <MathText text={String(r.explanation || '')} />
                       </div>
                     )}
-                    {(['A', 'B', 'C', 'D'] as const).some((lbl) =>
-                      Boolean(r[`hint${lbl}`] || r[`wrongExplanation${lbl}`])
-                    ) && (
+                    {(Boolean(r.hint) ||
+                      (['A', 'B', 'C', 'D'] as const).some((lbl) =>
+                        Boolean(r[`hint${lbl}`] || r[`wrongExplanation${lbl}`])
+                      )) && (
                       <div className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/30 rounded-lg px-2.5 py-1.5 space-y-0.5">
+                        {Boolean(r.hint) && (
+                          <div>
+                            <span className="font-semibold">Hint: </span>
+                            <MathText text={String(r.hint || '')} />
+                          </div>
+                        )}
                         {(['A', 'B', 'C', 'D'] as const).map((lbl) => {
                           const h = String(r[`hint${lbl}`] || r[`wrongExplanation${lbl}`] || '').trim();
                           if (!h) return null;

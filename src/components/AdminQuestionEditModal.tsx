@@ -11,7 +11,18 @@ import {
   splitAcceptedAnswers,
   validateAcceptedAnswers,
 } from '../lib/studentProducedResponse.ts';
-import { AlertCircle, Lightbulb, Loader2, Pencil, X } from 'lucide-react';
+import {
+  getVideoEmbedUrl,
+  hasDesmosGuide,
+  isSafeDesmosMediaUrl,
+  resolveDesmosMediaKind,
+} from '../lib/desmosGuide.ts';
+import {
+  compressDesmosImage,
+  type CompressedDesmosImage,
+} from '../lib/compressDesmosImage.ts';
+import { uploadDesmosMediaToCloudStorage } from '../lib/desmosStorageUpload.ts';
+import { AlertCircle, Download, Lightbulb, Loader2, Pencil, Sparkles, Upload, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { MathText } from './MathText.tsx';
 
@@ -47,6 +58,12 @@ export interface EditableAdminQuestion {
   /** "A"–"D" for multiple choice; "|"-separated accepted answers for grid-in questions. */
   correctChoice: string;
   explanation: string;
+  hint?: string | null;
+  hasDesmosGuide?: boolean;
+  desmosImageUrl?: string | null;
+  desmosGuideText?: string | null;
+  desmosGuideMediaUrl?: string | null;
+  desmosGuideMediaType?: 'image' | 'video' | null;
   isPublished: boolean;
   approvalStatus?: QuestionApprovalStatus;
   isPremium: boolean;
@@ -138,6 +155,25 @@ export function AdminQuestionEditModal({
   const [passageText, setPassageText] = useState<string>(initialQuestion?.passageText || '');
   const [promptText, setPromptText] = useState<string>(initialQuestion?.promptText || '');
   const [explanation, setExplanation] = useState<string>(initialQuestion?.explanation || '');
+  const [hint, setHint] = useState<string>(initialQuestion?.hint || '');
+  const [desmosGuideText, setDesmosGuideText] = useState<string>(
+    initialQuestion?.desmosGuideText || ''
+  );
+  const [desmosGuideMediaUrl, setDesmosGuideMediaUrl] = useState<string>(
+    initialQuestion?.desmosImageUrl || initialQuestion?.desmosGuideMediaUrl || ''
+  );
+  const [desmosGuideMediaType, setDesmosGuideMediaType] = useState<'' | 'image' | 'video'>(
+    initialQuestion?.desmosGuideMediaType === 'image' ||
+      initialQuestion?.desmosGuideMediaType === 'video'
+      ? initialQuestion.desmosGuideMediaType
+      : ''
+  );
+  const [desmosMediaUploading, setDesmosMediaUploading] = useState(false);
+  const [desmosMediaPreviewFailed, setDesmosMediaPreviewFailed] = useState(false);
+  const [compressedDesmosStats, setCompressedDesmosStats] = useState<CompressedDesmosImage | null>(
+    null
+  );
+  const desmosMediaFileRef = useRef<HTMLInputElement | null>(null);
   const [choices, setChoices] = useState<ChoiceDraft[]>(() =>
     LABELS.map((lbl) => {
       const found = initialQuestion?.choices?.find((c) => c.label === lbl);
@@ -202,6 +238,16 @@ export function AdminQuestionEditModal({
           setPassageText(q.passageText || '');
           setPromptText(q.promptText);
           setExplanation(q.explanation);
+          setHint(q.hint || '');
+          setDesmosGuideText(q.desmosGuideText || '');
+          setDesmosGuideMediaUrl(q.desmosImageUrl || q.desmosGuideMediaUrl || '');
+          setDesmosGuideMediaType(
+            q.desmosGuideMediaType === 'image' || q.desmosGuideMediaType === 'video'
+              ? q.desmosGuideMediaType
+              : ''
+          );
+          setDesmosMediaPreviewFailed(false);
+          setCompressedDesmosStats(null);
           setChoices(
             LABELS.map((lbl) => {
               const found = q.choices.find((c) => c.label === lbl);
@@ -275,6 +321,16 @@ export function AdminQuestionEditModal({
     return trimmed;
   }, [diagramUrl]);
 
+  const safePreviewDesmosMedia = useMemo(() => {
+    const trimmed = desmosGuideMediaUrl.trim();
+    if (!trimmed || !isSafeDesmosMediaUrl(trimmed)) return null;
+    return {
+      url: trimmed,
+      embedUrl: getVideoEmbedUrl(trimmed),
+      kind: resolveDesmosMediaKind(trimmed, desmosGuideMediaType || null),
+    };
+  }, [desmosGuideMediaType, desmosGuideMediaUrl]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving) return;
@@ -302,6 +358,11 @@ export function AdminQuestionEditModal({
     }
     if (trimmedDiagram && !isSafeClientUrl(trimmedDiagram)) {
       setError('Diagram URL must be an http(s) URL or a relative path starting with /.');
+      return;
+    }
+    const trimmedDesmosMediaUrl = desmosGuideMediaUrl.trim();
+    if (trimmedDesmosMediaUrl && !isSafeDesmosMediaUrl(trimmedDesmosMediaUrl)) {
+      setError('Desmos guide media URL must be an http(s) URL or a relative path starting with /.');
       return;
     }
     const acceptedAnswers = acceptedAnswersText
@@ -335,6 +396,13 @@ export function AdminQuestionEditModal({
         correctChoice: isSpr ? joinAcceptedAnswers(acceptedAnswers) : correctChoice,
         ...(isSpr ? { acceptedAnswers } : {}),
         explanation: trimmedExplanation,
+        hint: hint.trim() || null,
+        desmosImageUrl: trimmedDesmosMediaUrl || null,
+        desmosGuideText: desmosGuideText.trim() || null,
+        desmosGuideMediaUrl: trimmedDesmosMediaUrl || null,
+        desmosGuideMediaType: trimmedDesmosMediaUrl
+          ? desmosGuideMediaType || resolveDesmosMediaKind(trimmedDesmosMediaUrl)
+          : null,
         approvalStatus,
         isPublished: approvalStatus === QUESTION_APPROVAL_WAITING ? false : isPublished,
         isPremium,
@@ -358,7 +426,10 @@ export function AdminQuestionEditModal({
             body: JSON.stringify(payload),
           });
 
-      onSaved(res.question);
+      onSaved({
+        ...res.question,
+        hasDesmosGuide: hasDesmosGuide(res.question),
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save question.');
     } finally {
@@ -769,7 +840,8 @@ export function AdminQuestionEditModal({
                           )}
                         </div>
                         <input
-                          required
+                          required={!isSpr}
+                          disabled={isSpr}
                           value={c.choiceText}
                           onChange={(e) =>
                             setChoices((prev) =>
@@ -826,6 +898,39 @@ export function AdminQuestionEditModal({
                 </div>
               </div>
 
+              {isSpr && (
+                <div className="rounded-xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 p-3.5 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="admin-spr-hint"
+                      className="flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-200"
+                    >
+                      <Lightbulb className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                      <span>Student-Produced Response Hint (Optional · Supports LaTeX)</span>
+                    </label>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Shown when a student submits an incorrect grid-in answer (leave blank for automatic non-spoiler hints)
+                    </span>
+                  </div>
+                  <textarea
+                    id="admin-spr-hint"
+                    rows={2}
+                    value={hint}
+                    onChange={(e) => setHint(e.target.value)}
+                    placeholder="Guide the first step or warn about a common trap without giving away the answer..."
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                  />
+                  {hint.trim() && (
+                    <div className="p-2.5 rounded-lg bg-white/90 dark:bg-slate-950 border border-amber-200/70 dark:border-amber-900/50 text-slate-700 dark:text-slate-300">
+                      <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 mr-1.5">
+                        Hint Preview:
+                      </span>
+                      <MathText text={hint} />
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="text-xs">
                 <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
                   Explanation (Supports $...$, $$...$$, \(...\), \[...\], and \frac...)
@@ -847,6 +952,223 @@ export function AdminQuestionEditModal({
                     <span className="text-slate-400 dark:text-slate-500 italic">
                       Live LaTeX explanation preview will appear here as you type...
                     </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-purple-200/80 dark:border-purple-900/60 bg-purple-50/40 dark:bg-purple-950/20 p-3.5 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-semibold text-purple-800 dark:text-purple-200">
+                    <Sparkles className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+                    <span>How to Solve with Desmos (Optional · Photo, Video, or Text)</span>
+                  </div>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Images auto-compress to 800–1200 px WebP (50–150 KB) and upload to Cloud Storage CDN
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="admin-desmos-media-url"
+                    className="block font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    Desmos Image / Video URL (Cloud Storage, CDN, YouTube/Vimeo, or Direct Upload)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      id="admin-desmos-media-url"
+                      type="text"
+                      value={desmosGuideMediaUrl}
+                      onChange={(e) => {
+                        setDesmosGuideMediaUrl(e.target.value);
+                        setDesmosMediaPreviewFailed(false);
+                      }}
+                      placeholder="https://... (WebP/PNG/MP4/YouTube/Cloud Storage URL)"
+                      className="flex-1 min-w-[14rem] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    />
+                    <select
+                      aria-label="Desmos guide media type"
+                      value={desmosGuideMediaType}
+                      onChange={(e) =>
+                        setDesmosGuideMediaType(e.target.value as '' | 'image' | 'video')
+                      }
+                      className="px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-medium"
+                    >
+                      <option value="">Auto type</option>
+                      <option value="image">Photo</option>
+                      <option value="video">Video</option>
+                    </select>
+                    <input
+                      ref={desmosMediaFileRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"
+                      className="sr-only"
+                      aria-label="Upload Desmos photo or video"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        const isVideoFile = file.type.startsWith('video/');
+                        if (isVideoFile && file.size > 20 * 1024 * 1024) {
+                          setError('Desmos guide videos must be 20 MB or smaller.');
+                          return;
+                        }
+                        if (!isVideoFile && file.size > 15 * 1024 * 1024) {
+                          setError('Source images must be 15 MB or smaller before compression.');
+                          return;
+                        }
+                        setDesmosMediaUploading(true);
+                        setError(null);
+                        try {
+                          if (isVideoFile) {
+                            setCompressedDesmosStats(null);
+                            const uploaded = await uploadDesmosMediaToCloudStorage({
+                              blob: file,
+                              contentType: file.type || 'video/mp4',
+                              questionCode: code.trim() || 'question',
+                            });
+                            setDesmosGuideMediaUrl(uploaded.url);
+                            setDesmosGuideMediaType('video');
+                            setDesmosMediaPreviewFailed(false);
+                          } else {
+                            const compressed = await compressDesmosImage(file);
+                            setCompressedDesmosStats(compressed);
+                            const uploaded = await uploadDesmosMediaToCloudStorage({
+                              blob: compressed.blob,
+                              contentType: compressed.mimeType,
+                              questionCode: code.trim() || 'question',
+                            });
+                            setDesmosGuideMediaUrl(uploaded.url);
+                            setDesmosGuideMediaType('image');
+                            setDesmosMediaPreviewFailed(false);
+                          }
+                        } catch (err) {
+                          setError(
+                            err instanceof Error
+                              ? err.message
+                              : 'Desmos media upload failed.'
+                          );
+                        } finally {
+                          setDesmosMediaUploading(false);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={desmosMediaUploading}
+                      onClick={() => desmosMediaFileRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-purple-300 dark:border-purple-700 bg-purple-600 hover:bg-purple-700 text-white font-semibold disabled:opacity-50 whitespace-nowrap shrink-0"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>
+                        {desmosMediaUploading ? 'Compressing & Uploading…' : 'Upload to Cloud Storage'}
+                      </span>
+                    </button>
+                    {compressedDesmosStats && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const blobUrl = URL.createObjectURL(compressedDesmosStats.blob);
+                          const a = document.createElement('a');
+                          a.href = blobUrl;
+                          a.download = compressedDesmosStats.suggestedFilename;
+                          a.click();
+                          URL.revokeObjectURL(blobUrl);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-100/70 dark:hover:bg-purple-900/40 font-semibold whitespace-nowrap shrink-0"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>Download {compressedDesmosStats.mimeType.split('/')[1]?.toUpperCase()}</span>
+                      </button>
+                    )}
+                    {desmosGuideMediaUrl.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDesmosGuideMediaUrl('');
+                          setDesmosGuideMediaType('');
+                          setCompressedDesmosStats(null);
+                          setDesmosMediaPreviewFailed(false);
+                        }}
+                        className="px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+
+                  {compressedDesmosStats && (
+                    <p className="text-[11px] text-purple-700 dark:text-purple-300 font-mono">
+                      Compressed to {compressedDesmosStats.width}×{compressedDesmosStats.height}{' '}
+                      {compressedDesmosStats.mimeType.replace('image/', '').toUpperCase()} ·{' '}
+                      {Math.max(1, Math.round(compressedDesmosStats.compressedBytes / 1024))} KB
+                      {compressedDesmosStats.originalBytes > compressedDesmosStats.compressedBytes
+                        ? ` (down from ${Math.max(1, Math.round(compressedDesmosStats.originalBytes / 1024))} KB)`
+                        : ''}
+                    </p>
+                  )}
+
+                  {desmosGuideMediaUrl.trim() && !safePreviewDesmosMedia && (
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                      Must be an http(s) URL or a relative path starting with /.
+                    </p>
+                  )}
+
+                  {safePreviewDesmosMedia && !desmosMediaPreviewFailed && (
+                    <div className="mt-2 rounded-xl border border-purple-200/80 dark:border-purple-900/60 p-2.5 bg-white dark:bg-slate-950">
+                      {safePreviewDesmosMedia.embedUrl ? (
+                        <iframe
+                          src={safePreviewDesmosMedia.embedUrl}
+                          title="Desmos guide video preview"
+                          loading="lazy"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                          className="w-full aspect-video max-h-56 rounded-lg"
+                        />
+                      ) : safePreviewDesmosMedia.kind === 'video' ? (
+                        <video
+                          src={safePreviewDesmosMedia.url}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          onError={() => setDesmosMediaPreviewFailed(true)}
+                          className="w-full max-h-56 mx-auto rounded-lg bg-black"
+                        />
+                      ) : (
+                        <img
+                          src={safePreviewDesmosMedia.url}
+                          loading="lazy"
+                          alt="Desmos guide preview"
+                          onError={() => setDesmosMediaPreviewFailed(true)}
+                          className="max-h-52 mx-auto object-contain rounded-lg"
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="admin-desmos-guide-text"
+                    className="block font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    Desmos Steps / Equations (Optional Text · Supports LaTeX)
+                  </label>
+                  <textarea
+                    id="admin-desmos-guide-text"
+                    rows={3}
+                    value={desmosGuideText}
+                    onChange={(e) => setDesmosGuideText(e.target.value)}
+                    placeholder="e.g. Type $y = 2x + 1$ and $y = x^2 - 2$ into Desmos, then click the intersection points..."
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                  />
+                  {desmosGuideText.trim() && (
+                    <div className="p-2.5 rounded-lg bg-white/90 dark:bg-slate-950 border border-purple-200/70 dark:border-purple-900/50 text-slate-700 dark:text-slate-300 whitespace-pre-line">
+                      <span className="text-[11px] font-semibold text-purple-700 dark:text-purple-300 mr-1.5">
+                        Preview:
+                      </span>
+                      <MathText text={desmosGuideText} />
+                    </div>
                   )}
                 </div>
               </div>

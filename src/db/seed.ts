@@ -11,6 +11,7 @@ import {
   topics,
 } from './schema.ts';
 import { DIGITAL_SAT_CURRICULUM } from './curriculum.ts';
+import { ensureSchemaColumns } from './ensureSchema.ts';
 import { backfillEmptyExamsIfReady } from '../server/helpers/examBuilder.ts';
 
 const INITIAL_ADMIN_GATE_CODE_HASH =
@@ -91,6 +92,7 @@ async function ensureDiscountsAndNewsSeeded(): Promise<void> {
 }
 
 async function runSeed(): Promise<void> {
+  await ensureSchemaColumns();
   await ensureAdminGateSeeded();
   await ensureDiscountsAndNewsSeeded();
 

@@ -33,6 +33,7 @@ import {
 import { MAX_PLAUSIBLE_SOLVE_MS, resolveServerTimedMs } from '../helpers/answerTiming.ts';
 import { filterCompleteExamIds } from '../helpers/examBuilder.ts';
 
+import { QUESTION_LIST_COLUMNS } from '../helpers/questionColumns.ts';
 import {
   isPlausibleSubmittedResponse,
   isQuestionResponseCorrect,
@@ -63,7 +64,7 @@ async function getModulePayload(attemptId: number, moduleRow: typeof examModules
   const eqRows = await db
     .select({
       questionOrder: examQuestions.questionOrder,
-      question: questions,
+      question: QUESTION_LIST_COLUMNS,
       subjectName: subjects.name,
       domainName: domains.name,
       topicName: topics.name,
@@ -1244,7 +1245,7 @@ router.get('/attempts/:attemptId/results', requireAuth, examActionLimiter, async
             .select({
               moduleId: examQuestions.moduleId,
               questionOrder: examQuestions.questionOrder,
-              question: questions,
+              question: QUESTION_LIST_COLUMNS,
               subjectSlug: subjects.slug,
               subjectName: subjects.name,
               domainName: domains.name,
@@ -1292,6 +1293,7 @@ router.get('/attempts/:attemptId/results', requireAuth, examActionLimiter, async
         promptText: r.question.promptText,
         diagramUrl: r.question.diagramUrl,
         questionType: r.question.questionType,
+        hasDesmosGuide: Boolean(r.question.hasDesmosGuide),
         correctChoice: r.question.correctChoice,
         ...formatExplanationPayload(r.question.explanation, isAdmin || hasPremium),
         selectedChoice: ans?.selectedChoice ?? null,

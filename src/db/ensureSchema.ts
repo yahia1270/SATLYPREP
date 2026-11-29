@@ -1,0 +1,34 @@
+import { sql } from 'drizzle-orm';
+import { db } from './index.ts';
+
+let schemaPromise: Promise<void> | null = null;
+
+/**
+ * Ensures additive columns exist on live databases (such as Neon) before app queries select them.
+ */
+export async function ensureSchemaColumns(): Promise<void> {
+  if (!schemaPromise) {
+    schemaPromise = (async () => {
+      await db.execute(sql`ALTER TABLE "questions" ADD COLUMN IF NOT EXISTS "hint" text;`);
+      await db.execute(sql`ALTER TABLE "questions" ADD COLUMN IF NOT EXISTS "desmos_image_url" text;`);
+      await db.execute(sql`ALTER TABLE "questions" ADD COLUMN IF NOT EXISTS "desmos_guide_text" text;`);
+      await db.execute(sql`ALTER TABLE "questions" ADD COLUMN IF NOT EXISTS "desmos_guide_media_url" text;`);
+      await db.execute(sql`ALTER TABLE "questions" ADD COLUMN IF NOT EXISTS "desmos_guide_media_type" text;`);
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "desmos_guide_media" (
+          "id" serial PRIMARY KEY NOT NULL,
+          "mime_type" text NOT NULL,
+          "media_kind" text NOT NULL,
+          "data_base64" text NOT NULL,
+          "alt_text" text DEFAULT '' NOT NULL,
+          "uploaded_by_user_id" integer REFERENCES "users"("id") ON DELETE SET NULL,
+          "created_at" timestamp DEFAULT now() NOT NULL
+        );
+      `);
+    })().catch((err) => {
+      schemaPromise = null;
+      throw err;
+    });
+  }
+  return schemaPromise;
+}

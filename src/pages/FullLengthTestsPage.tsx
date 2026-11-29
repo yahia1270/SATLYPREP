@@ -29,6 +29,11 @@ import {
   type EditableAdminQuestion,
 } from '../components/AdminQuestionEditModal.tsx';
 import {
+  invalidateDesmosGuideCache,
+  primeDesmosGuideCache,
+} from '../components/DesmosGuideModal.tsx';
+import { hasDesmosGuide } from '../lib/desmosGuide.ts';
+import {
   ExamStartWizardModal,
   type ExamStartConfig,
   type SelectableExamModule,
@@ -76,6 +81,7 @@ interface ExamQuestionItem {
   passageText: string | null;
   promptText: string;
   diagramUrl: string | null;
+  hasDesmosGuide?: boolean;
   questionType?: string;
   selectedChoice: 'A' | 'B' | 'C' | 'D' | null;
   isMarkedForReview: boolean;
@@ -192,6 +198,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                     passageText: updated.passageText,
                     promptText: updated.promptText,
                     diagramUrl: updated.diagramUrl,
+                    hasDesmosGuide: hasDesmosGuide(updated),
                     choices: updated.choices.map((c) => ({
                       label: c.label,
                       choiceText: c.choiceText,
@@ -202,6 +209,18 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
           }
         : null
     );
+    invalidateDesmosGuideCache(updated.id);
+    if (hasDesmosGuide(updated)) {
+      const resolvedUrl = updated.desmosImageUrl ?? updated.desmosGuideMediaUrl ?? null;
+      primeDesmosGuideCache(updated.id, {
+        questionId: updated.id,
+        code: updated.code,
+        desmosImageUrl: resolvedUrl,
+        desmosGuideMediaUrl: resolvedUrl,
+        desmosGuideMediaType: updated.desmosGuideMediaType ?? null,
+        desmosGuideText: updated.desmosGuideText ?? null,
+      });
+    }
     setResults((prev) =>
       prev
         ? {
@@ -217,6 +236,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                     difficulty: updated.difficulty,
                     passageText: updated.passageText,
                     promptText: updated.promptText,
+                    hasDesmosGuide: hasDesmosGuide(updated),
                     correctChoice: updated.correctChoice,
                     explanation: updated.explanation,
                     explanationSteps: undefined,

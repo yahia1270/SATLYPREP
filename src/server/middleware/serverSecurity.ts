@@ -99,15 +99,17 @@ export function securityHeadersMiddleware(req: Request, res: Response, next: Nex
     'Content-Security-Policy',
     [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://www.gstatic.com https://*.firebaseapp.com https://www.google.com https://challenges.cloudflare.com",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "img-src 'self' data: blob: https://*.googleusercontent.com https://lh3.googleusercontent.com https://*.gstatic.com https://www.google.com",
-      "font-src 'self' data: https://fonts.gstatic.com",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://apis.google.com https://www.gstatic.com https://*.firebaseapp.com https://www.google.com https://challenges.cloudflare.com https://www.desmos.com",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://www.desmos.com",
+      "img-src 'self' data: blob: https: https://*.googleusercontent.com https://lh3.googleusercontent.com https://*.gstatic.com https://www.google.com https://www.desmos.com",
+      "media-src 'self' blob: https:",
+      "font-src 'self' data: https://fonts.gstatic.com https://www.desmos.com",
+      "worker-src 'self' blob:",
       "connect-src 'self' https: wss:",
       "object-src 'none'",
       "base-uri 'self'",
       `form-action 'self' ${paymobJoin}`,
-      `frame-src 'self' ${paymobJoin} https://*.firebaseapp.com https://accounts.google.com https://challenges.cloudflare.com https://www.google.com https://apis.google.com`,
+      `frame-src 'self' ${paymobJoin} https://*.firebaseapp.com https://accounts.google.com https://challenges.cloudflare.com https://www.google.com https://apis.google.com https://www.desmos.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.loom.com`,
     ].join('; ')
   );
 

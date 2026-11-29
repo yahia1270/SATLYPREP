@@ -1,0 +1,21 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Publicly cacheable Desmos solution guides (read-only for students, CDN-cached).
+    // Uploads are restricted to authenticated users with image/video MIME and size caps.
+    match /desmos-guides/{fileName} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && (
+          (request.resource.contentType.matches('image/(webp|png|jpeg|gif)')
+            && request.resource.size <= 2 * 1024 * 1024)
+          || (request.resource.contentType.matches('video/(mp4|webm)')
+            && request.resource.size <= 20 * 1024 * 1024)
+        );
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

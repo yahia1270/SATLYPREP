@@ -34,6 +34,7 @@ export interface ExamResultItem {
   passageText: string | null;
   promptText: string;
   diagramUrl?: string | null;
+  hasDesmosGuide?: boolean;
   questionType?: string;
   correctChoice: string;
   explanation: string;
@@ -735,6 +736,8 @@ function QuestionReviewModal({
               <div className="rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 p-4">
                 <StepByStepExplanation
                   questionId={item.questionId}
+                  questionCode={item.code}
+                  hasDesmosGuide={item.hasDesmosGuide}
                   explanation={item.explanation}
                   explanationSteps={item.explanationSteps}
                   totalExplanationSteps={item.totalExplanationSteps}
