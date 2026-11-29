@@ -28,7 +28,7 @@ import {
   XCircle,
   Zap,
 } from 'lucide-react';
-import { isUpgradeRequiredError, useAuth } from '../context/AuthContext.tsx';
+import { isUpgradeRequiredError, peekStaleGet, useAuth } from '../context/AuthContext.tsx';
 import { MathText } from '../components/MathText.tsx';
 import { StepByStepExplanation } from '../components/StepByStepExplanation.tsx';
 import {
@@ -397,6 +397,8 @@ export function RushPage({
     ) : null;
 
   const loadOverview = useCallback(async () => {
+    const cached = peekStaleGet<RushOverview>('/api/rush/overview');
+    if (cached) setOverview(cached);
     try {
       const res = await apiFetch<RushOverview>('/api/rush/overview');
       setOverview(res);

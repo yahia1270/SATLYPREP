@@ -11,7 +11,7 @@ import {
   YAxis,
 } from 'recharts';
 import { BarChart3, Clock, Flame, LogIn, RotateCcw, Target, TrendingUp } from 'lucide-react';
-import { useAuth } from '../context/AuthContext.tsx';
+import { peekStaleGet, useAuth } from '../context/AuthContext.tsx';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 
 interface AnalyticsPayload {
@@ -89,9 +89,12 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
       return;
     }
     let active = true;
-    setLoading(true);
     setError(null);
     const query = tab === 'overall' ? '' : `?subject=${tab}`;
+    // Show the last known numbers instantly, then refresh in the background.
+    const cached = peekStaleGet<AnalyticsPayload>(`/api/account/analytics${query}`);
+    if (cached) setData(cached);
+    setLoading(!cached);
     apiFetch<AnalyticsPayload>(`/api/account/analytics${query}`)
       .then((res) => {
         if (active) setData(res);

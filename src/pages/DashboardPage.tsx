@@ -22,7 +22,7 @@ import {
   TrendingUp,
   Zap,
 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext.tsx';
+import { peekStaleGet, useAuth } from '../context/AuthContext.tsx';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 import { DailyQuestionsSection } from '../components/DailyQuestions.tsx';
 import { PENDING_PROMO_STORAGE_KEY } from '../components/NewsPopupModal.tsx';
@@ -96,9 +96,11 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
     activePromo,
   } = useAuth();
   const isTabHidden = (tabId: string) => hiddenTabs.includes(tabId as (typeof hiddenTabs)[number]);
-  const [dashboardData, setDashboardData] = useState<DashboardAnalytics | null>(null);
+  const [dashboardData, setDashboardData] = useState<DashboardAnalytics | null>(() =>
+    peekStaleGet<DashboardAnalytics>('/api/account/analytics')
+  );
   const [publicOverview, setPublicOverview] = useState<PublicOverview | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(dashboardData === null);
   const [newsItems, setNewsItems] = useState<NewsAnnouncementDTO[]>([]);
   const [copiedNewsId, setCopiedNewsId] = useState<number | null>(null);
   const publishedExamCount = usePublishedExamCount();
@@ -125,7 +127,15 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    // Show the last known numbers immediately (if any) and refresh them in the background.
+    const cached = profile
+      ? peekStaleGet<DashboardAnalytics>('/api/account/analytics')
+      : peekStaleGet<PublicOverview>('/api/question-bank/overview');
+    if (cached) {
+      if (profile) setDashboardData(cached as DashboardAnalytics);
+      else setPublicOverview(cached as PublicOverview);
+    }
+    setLoading(!cached);
     if (profile) {
       apiFetch<DashboardAnalytics>('/api/account/analytics')
         .then((res) => {

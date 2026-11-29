@@ -9,7 +9,7 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
-import { isUpgradeRequiredError, useAuth } from '../context/AuthContext.tsx';
+import { isUpgradeRequiredError, peekStaleGet, useAuth } from '../context/AuthContext.tsx';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 import { EngineQuestion, QuestionEngineModal } from '../components/QuestionEngineModal.tsx';
 import { GraphingCalculatorPanel } from '../components/GraphingCalculatorPanel.tsx';
@@ -101,7 +101,6 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
   const [starting, setStarting] = useState(false);
 
   const loadBank = useCallback(async () => {
-    setLoading(true);
     try {
       const params = new URLSearchParams({
         difficulty,
@@ -112,9 +111,16 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
       if (domainIdFilter !== 'all') params.set('domainId', String(domainIdFilter));
       if (topicIdFilter !== 'all') params.set('topicId', String(topicIdFilter));
 
-      const res = await apiFetch<SubjectBankPayload>(
-        `/api/question-bank/subject/${subjectSlug}?${params.toString()}`
-      );
+      const url = `/api/question-bank/subject/${subjectSlug}?${params.toString()}`;
+      // Same filters seen before: paint the last result instantly, refresh in the background.
+      const cached = peekStaleGet<SubjectBankPayload>(url);
+      if (cached) {
+        setBank(cached);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+      const res = await apiFetch<SubjectBankPayload>(url);
       setBank(res);
       setError(null);
     } catch (err) {
