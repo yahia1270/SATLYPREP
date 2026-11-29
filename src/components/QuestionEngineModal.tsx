@@ -1104,12 +1104,12 @@ export function QuestionEngineModal({
                       key={choice.label}
                       className={`rounded-xl border transition-colors ${rowClass}`}
                     >
-                      <div className="flex items-start gap-3 p-3.5">
+                      <div className="flex items-stretch">
                         <button
                           type="button"
                           disabled={!isClickable}
                           onClick={() => isClickable && setSelectedChoice(choice.label)}
-                          className={`flex-1 min-w-0 flex items-start gap-3 text-left ${
+                          className={`flex-1 min-w-0 flex items-start gap-3 text-left p-3.5 rounded-xl ${
                             isClickable ? 'cursor-pointer' : 'cursor-default'
                           }`}
                         >
@@ -1151,7 +1151,7 @@ export function QuestionEngineModal({
                             type="button"
                             disabled={checking}
                             onClick={() => handleCheckChoice(choice.label)}
-                            className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                            className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 self-start m-3.5 ml-0"
                           >
                             {checking ? 'Checking...' : 'Check'}
                           </button>
