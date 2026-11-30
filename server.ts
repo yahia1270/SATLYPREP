@@ -20,6 +20,7 @@ import { studentGradesRouter } from './src/server/routes/studentGrades.ts';
 import { resolveTrustProxyConfig } from './src/server/middleware/rateLimit.ts';
 import { validatePaymobEnv } from './src/server/services/paymob.ts';
 import { initTwoFactorKey } from './src/server/helpers/totp.ts';
+import { describeAdminGateConfig, ensureAdminGateConfigured } from './src/server/helpers/adminGateConfig.ts';
 import { getDatabaseConnectionInfo, pool } from './src/db/index.ts';
 import { ensurePerformanceIndexes } from './src/db/ensureIndexes.ts';
 import { ensureSchemaColumns } from './src/db/ensureSchema.ts';
@@ -43,6 +44,15 @@ async function startServer() {
       `[DB] Active database: ${dbInfo.provider.toUpperCase()} (host=${dbInfo.host}, db=${dbInfo.database}, pooled=${dbInfo.pooled})`
     );
     await ensureSchemaColumns();
+    // Admin access code: never a built-in default. If missing (or still the old public default),
+    // admin unlocks are refused while the rest of the site keeps working.
+    try {
+      for (const line of describeAdminGateConfig(await ensureAdminGateConfigured())) {
+        console[line.level](line.message);
+      }
+    } catch (err) {
+      console.error('[SECURITY] Could not verify administrator access code configuration:', err);
+    }
   } else {
     console.error(
       '[DB] ERROR: DATABASE_URL is not set. Add your Neon PostgreSQL connection string as DATABASE_URL in AI Studio Secrets so all live and dev writes go to Neon.'
