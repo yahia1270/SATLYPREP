@@ -126,15 +126,17 @@ test('student: a fresh password sign-in cannot borrow another device\'s verified
   await makeSession(victim.id, { emailLoginVerified: true, firebaseAuthTime: T1 });
   const attackerToken = token(victim.uid, victim.email, T1 + 500); // stolen password, new sign-in
   const r = await call('/api/student-area', { bearer: attackerToken });
-  assert.equal(r.status, 403, `expected 403, got ${r.status} ${JSON.stringify(r.json)}`);
-  assert.equal(r.json.code, 'EMAIL_LOGIN_VERIFY_REQUIRED');
+  // Refused before reaching the email-code check: this sign-in never opened its own session
+  // (which needs a server login ticket; see P1-2).
+  assert.equal(r.status, 401, `expected 401, got ${r.status} ${JSON.stringify(r.json)}`);
+  assert.equal(r.json.code, 'SIGN_IN_VERIFICATION_REQUIRED');
 });
 
 test('student: Bearer with no session at all requires the email code (was: treated as verified)', { skip }, async () => {
   const u = await makeUser('stu-nosession');
   const r = await call('/api/student-area', { bearer: token(u.uid, u.email, 1_900_000_100) });
-  assert.equal(r.status, 403);
-  assert.equal(r.json.code, 'EMAIL_LOGIN_VERIFY_REQUIRED');
+  assert.equal(r.status, 401);
+  assert.equal(r.json.code, 'SIGN_IN_VERIFICATION_REQUIRED');
 });
 
 test('student: the same sign-in whose cookie is unavailable keeps working (legit Bearer)', { skip }, async () => {
@@ -154,9 +156,12 @@ test('student: Google sign-in without a session still works (no email code requi
 
 test('student: full cookie-less flow — /session, email code, then Bearer access', { skip }, async () => {
   const u = await makeUser('stu-flow');
-  const tok = token(u.uid, u.email, 1_900_000_400);
+  // The real sign-in form first passes the server checks and receives a login ticket.
+  const check = await call('/api/auth/login-attempt', { method: 'POST', body: { email: u.email, action: 'check' } });
+  assert.equal(check.status, 200, JSON.stringify(check.json));
+  const tok = token(u.uid, u.email, Math.floor(Date.now() / 1000));
   sentEmails.length = 0;
-  const minted = await call('/api/auth/session', { bearer: tok, method: 'POST', body: {} });
+  const minted = await call('/api/auth/session', { bearer: tok, method: 'POST', body: { authTicket: check.json.loginTicket } });
   assert.equal(minted.status, 200, JSON.stringify(minted.json));
   assert.equal((minted.json.security as Record<string, unknown>).requiresEmailLoginVerify, true);
 

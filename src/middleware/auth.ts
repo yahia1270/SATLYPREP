@@ -310,6 +310,24 @@ async function resolveAuth(
   try {
     const decoded = await adminAuth.verifyIdToken(bearerToken);
     req.firebaseUser = decoded;
+    const isPasswordSignIn = decoded.firebase?.sign_in_provider === 'password';
+    if (isPasswordSignIn) {
+      // Email/password accounts are created and signed in only through POST /api/auth/session
+      // with a server-issued ticket; a token from calling Firebase directly gets nothing here.
+      const [appUser] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.uid, decoded.uid))
+        .limit(1);
+      if (!appUser) {
+        return {
+          ok: false,
+          status: 401,
+          error: 'Please sign in again from the SatlyPrep sign-in form.',
+          code: 'SIGN_IN_VERIFICATION_REQUIRED',
+        };
+      }
+    }
     await getOrCreateUser({
       uid: decoded.uid,
       email: decoded.email || `${decoded.uid}@users.satly.app`,
@@ -373,6 +391,17 @@ async function resolveAuth(
       isAdmin: dbUser.role === 'admin',
       bindingOk: (s) => isAdminSessionBindingValid(s, req),
     });
+
+    if (isPasswordSignIn && !matchingSession) {
+      // This password sign-in never opened a session through POST /api/auth/session (which
+      // requires the login ticket), so it did not pass the server-side sign-in checks.
+      return {
+        ok: false,
+        status: 401,
+        error: 'Please sign in again from the SatlyPrep sign-in form.',
+        code: 'SIGN_IN_VERIFICATION_REQUIRED',
+      };
+    }
 
     let adminGateVerified = dbUser.role !== 'admin';
     // 2FA state comes only from this sign-in's own session; without one it is unverified.

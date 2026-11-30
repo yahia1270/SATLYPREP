@@ -370,6 +370,7 @@ test('Auth registration and login endpoints enforce Turnstile config privacy, di
           },
           body: JSON.stringify({
             email: `legit.student.${Date.now()}@gmail.com`,
+            password: 'Correct-Horse-Battery-9', // register-attempt now enforces the password policy server-side
             deviceFingerprintHash: 'same-device-hash-xyz',
           }),
         });
@@ -394,6 +395,7 @@ test('Auth registration and login endpoints enforce Turnstile config privacy, di
           },
           body: JSON.stringify({
             email: 'bot@mailinator.com',
+            password: 'Correct-Horse-Battery-9', // register-attempt now enforces the password policy server-side
             deviceFingerprintHash: 'fp-shared-classroom-pc',
           }),
         });
@@ -416,6 +418,7 @@ test('Auth registration and login endpoints enforce Turnstile config privacy, di
             },
             body: JSON.stringify({
               email: rlEmail,
+              password: 'Correct-Horse-Battery-9', // register-attempt now enforces the password policy server-side
               deviceFingerprintHash: 'fp-shared-classroom-pc',
             }),
           });
@@ -429,6 +432,7 @@ test('Auth registration and login endpoints enforce Turnstile config privacy, di
           },
           body: JSON.stringify({
             email: rlEmail,
+            password: 'Correct-Horse-Battery-9', // register-attempt now enforces the password policy server-side
             deviceFingerprintHash: 'fp-shared-classroom-pc',
           }),
         });
