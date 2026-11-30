@@ -18,7 +18,10 @@ service firebase.storage {
 
     // Publicly cacheable Desmos solution guides (read-only for everyone, CDN-cached).
     match /desmos-guides/{fileName} {
-      allow read: if true;
+      // Single files by their (random, unguessable) name only. No listing: that would let anyone
+      // enumerate every guide, including those for Premium questions.
+      allow get: if true;
+      allow list: if false;
       // Create only (no overwrite/delete from browsers), safe names, image/video types, size caps.
       allow create: if isAdminUploader()
         && resource == null

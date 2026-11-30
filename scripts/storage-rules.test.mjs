@@ -15,7 +15,7 @@ import {
   assertSucceeds,
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { deleteObject, getBytes, ref, uploadBytes } from 'firebase/storage';
+import { deleteObject, getBytes, listAll, ref, uploadBytes } from 'firebase/storage';
 
 const ADMIN_EMAIL = 'ahmedphamouda@gmail.com'; // listed in storage.rules
 let env;
@@ -81,4 +81,12 @@ test('admins cannot overwrite or delete existing guides, or upload wrong types/s
   await assertFails(uploadBytes(ref(s, 'desmos-guides/../evil.webp'), img(), meta('image/webp')));
   await assertFails(uploadBytes(ref(s, 'desmos-guides/Bad Name!.webp'), img(), meta('image/webp')));
   await assertFails(uploadBytes(ref(s, 'other/file.webp'), img(), meta('image/webp')));
+});
+
+test('nobody can list the guides folder (no file-name enumeration); direct reads still work', async () => {
+  const path = goodName();
+  await seed(path);
+  await assertFails(listAll(ref(env.unauthenticatedContext().storage(), 'desmos-guides')));
+  await assertFails(listAll(ref(as('student1', { email: 'student@example.com', email_verified: true }), 'desmos-guides')));
+  await assertSucceeds(getBytes(ref(env.unauthenticatedContext().storage(), path)));
 });

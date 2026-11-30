@@ -1,5 +1,5 @@
-import { Router } from 'express';
-import { and, count, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { Router, type Response } from 'express';
+import { and, count, desc, eq, gte, inArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
@@ -101,10 +101,69 @@ const paginationQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(MAX_REVIEW_PAGE_LIMIT).default(DEFAULT_REVIEW_PAGE_LIMIT),
 });
 
-router.get('/diagrams/:id', async (req, res) => {
+/**
+ * Media authorization: a stored figure / Desmos solution file has no access rules of its own; it
+ * inherits them from the question(s) that reference it by URL. Unreferenced (orphaned) or draft-only
+ * media is admin-only. Unauthorized requests get 404 so ids can't be probed for existence.
+ */
+type MediaRefQuestion = { id: number; isPublished: boolean; approvalStatus: string | null; isPremium: boolean };
+
+async function questionsReferencingMedia(kind: 'diagram' | 'desmos', id: number): Promise<MediaRefQuestion[]> {
+  const prefix = kind === 'diagram' ? '/api/question-bank/diagrams/' : '/api/question-bank/desmos-media/';
+  // The id must end where the URL's id ends (so /diagrams/1 never matches /diagrams/12).
+  const pattern = `${prefix}${id}([^0-9]|$)`;
+  const cols = {
+    id: questions.id,
+    isPublished: questions.isPublished,
+    approvalStatus: questions.approvalStatus,
+    isPremium: questions.isPremium,
+  };
+  if (kind === 'diagram') {
+    return db
+      .select(cols)
+      .from(questions)
+      .where(
+        or(
+          sql`${questions.diagramUrl} ~ ${pattern}`,
+          sql`${questions.promptText} ~ ${pattern}`,
+          sql`${questions.passageText} ~ ${pattern}`,
+          sql`exists (select 1 from ${answerChoices} where ${answerChoices.questionId} = ${questions.id} and ${answerChoices.choiceText} ~ ${pattern})`
+        )
+      );
+  }
+  return db
+    .select(cols)
+    .from(questions)
+    .where(
+      or(
+        sql`${questions.desmosGuideMediaUrl} ~ ${pattern}`,
+        sql`${questions.desmosImageUrl} ~ ${pattern}`,
+        sql`${questions.desmosGuideText} ~ ${pattern}`
+      )
+    );
+}
+
+const mediaNotFound = (res: Response) => res.status(404).json({ error: 'Not found.' });
+
+router.get('/diagrams/:id', optionalAuth, async (req: AuthRequest, res) => {
   try {
     const id = parsePositiveIntId(req.params.id);
     if (!id) return res.status(400).json({ error: 'Invalid diagram ID.' });
+
+    // Figures are part of the question itself: visible to whoever may see the question. Free
+    // published questions are shown to guests (daily question), so their figures stay public.
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
+    let publiclyVisible = false;
+    if (!isAdmin) {
+      const refs = await questionsReferencingMedia('diagram', id);
+      publiclyVisible = refs.some((q) => canAccessQuestion(q, { isAdmin: false, hasPremium: false }));
+      let allowed = publiclyVisible;
+      if (!allowed && req.dbUser && refs.length > 0) {
+        const hasPremium = await hasPremiumEntitlement(req.dbUser.id, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
+        allowed = refs.some((q) => canAccessQuestion(q, { isAdmin: false, hasPremium }));
+      }
+      if (!allowed) return mediaNotFound(res);
+    }
     const [row] = await db
       .select({ mimeType: questionDiagrams.mimeType, imageDataBase64: questionDiagrams.imageDataBase64 })
       .from(questionDiagrams)
@@ -117,7 +176,9 @@ router.get('/diagrams/:id', async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Disposition', 'inline');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-    res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+    // Restricted figures must never be stored by shared caches/CDNs.
+    res.setHeader('Cache-Control', publiclyVisible ? 'public, max-age=86400' : 'private, max-age=3600');
+    if (!publiclyVisible) res.setHeader('Vary', 'Cookie');
     return res.send(Buffer.from(row.imageDataBase64, 'base64'));
   } catch (error) {
     console.error('Error serving question diagram:', error);
@@ -125,10 +186,25 @@ router.get('/diagrams/:id', async (req, res) => {
   }
 });
 
-router.get('/desmos-media/:id', async (req, res) => {
+router.get('/desmos-media/:id', requireAuth, async (req: AuthRequest, res) => {
   try {
     const id = parsePositiveIntId(req.params.id);
     if (!id) return res.status(400).json({ error: 'Invalid media ID.' });
+
+    // Desmos media are worked solutions: same rules as GET /questions/:id/desmos-guide
+    // (signed in, question accessible incl. Premium, and not part of an exam in progress).
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
+    if (!isAdmin) {
+      const userId = req.dbUser!.id;
+      const refs = await questionsReferencingMedia('desmos', id);
+      if (refs.length === 0) return mediaNotFound(res);
+      const [hasPremium, locked] = await Promise.all([
+        hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified),
+        getExamLockedQuestionIds(userId),
+      ]);
+      const allowed = refs.some((q) => canAccessQuestion(q, { isAdmin: false, hasPremium }) && !locked.has(q.id));
+      if (!allowed) return mediaNotFound(res);
+    }
     const [row] = await db
       .select({
         mimeType: desmosGuideMedia.mimeType,
@@ -150,7 +226,8 @@ router.get('/desmos-media/:id', async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Disposition', 'inline');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-    res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Vary', 'Cookie');
     res.setHeader('Accept-Ranges', 'bytes');
 
     const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : '';
