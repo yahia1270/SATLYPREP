@@ -1,6 +1,13 @@
+import type { Response } from 'express';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
-import { practiceSessions, questionAttempts } from '../../db/schema.ts';
+import {
+  examAttempts,
+  examModules,
+  examQuestions,
+  practiceSessions,
+  questionAttempts,
+} from '../../db/schema.ts';
 import { isUserPremium } from './analytics.ts';
 
 export type AccessLevel = 'None' | 'Own' | 'Own (Restricted)' | 'Public / Plan' | 'Plan' | 'Unlocked' | 'All' | 'Explicit Flow';
@@ -794,5 +801,33 @@ export async function getPermittedAnswerQuestionIds(
     }
   }
 
+  // Never treat answers to a live exam's questions as viewable, whatever happened before.
+  const locked = await getExamLockedQuestionIds(userId);
+  for (const id of locked) permitted.delete(id);
+
   return permitted;
+}
+
+/**
+ * Questions of every full-length exam the user currently has IN PROGRESS. Exams are built from
+ * question-bank questions, so while an attempt is running no practice / FLASH / review endpoint
+ * may reveal, grade or explain these questions. Derived only from the database (the exam attempt
+ * status), so nothing the client sends can switch "exam mode" off.
+ */
+export async function getExamLockedQuestionIds(userId: number): Promise<Set<number>> {
+  const rows = await db
+    .selectDistinct({ questionId: examQuestions.questionId })
+    .from(examAttempts)
+    .innerJoin(examModules, eq(examModules.examId, examAttempts.examId))
+    .innerJoin(examQuestions, eq(examQuestions.moduleId, examModules.id))
+    .where(and(eq(examAttempts.userId, userId), eq(examAttempts.status, 'in_progress')));
+  return new Set(rows.map((r) => r.questionId));
+}
+
+export function sendExamQuestionLocked(res: Response) {
+  return res.status(403).json({
+    error:
+      'This question is part of a full-length practice test you have in progress. Finish the test to see its answers and explanations.',
+    code: 'EXAM_QUESTION_LOCKED',
+  });
 }

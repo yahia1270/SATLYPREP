@@ -24,7 +24,7 @@ import {
   users,
 } from '../../db/schema.ts';
 import { createDesmosGuideHandler } from './desmosGuideRead.ts';
-import { getExamLockedQuestionIds, isQuestionInActiveExam } from '../helpers/examLock.ts';
+import { getExamLockedAmong, isQuestionInActiveExam } from '../helpers/examLock.ts';
 import { createQuestionMediaHandler } from './questionMedia.ts';
 import { findQuestionsReferencingMedia, loadMediaFile } from '../helpers/mediaReferences.ts';
 import { getMediaStorage } from '../services/mediaStorage.ts';
@@ -41,11 +41,13 @@ import {
 import { evaluateReferralQualificationForUser } from '../helpers/referralRewards.ts';
 import {
   canAccessQuestion,
+  getExamLockedQuestionIds,
   getPermittedAnswerQuestionIds,
   hasPremiumEntitlement,
   isAdminUser,
   isSessionQuestionIdValid,
   parsePositiveIntId,
+  sendExamQuestionLocked,
 } from '../helpers/dbPermissions.ts';
 import {
   createAuditedRateLimiter,
@@ -115,7 +117,7 @@ const questionMediaDeps = {
     const r = req as AuthRequest;
     return isAdminUser(r.dbUser, r.twoFactorVerified, r.adminGateVerified);
   },
-  lockedQuestionIds: getExamLockedQuestionIds,
+  lockedQuestionIds: getExamLockedAmong,
 };
 
 // Media access is decided by the questions that reference the file (see questionMedia.ts).
@@ -678,9 +680,15 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
           : and(eq(questions.isPublished, true), eq(questions.approvalStatus, 'approved'))
       );
 
+    // Questions of a full-length test the student has in progress are never practiced meanwhile.
+    const examLocked = isAdmin ? new Set<number>() : await getExamLockedQuestionIds(userId);
+    if (input.questionIds?.some((id) => examLocked.has(id))) {
+      return sendExamQuestionLocked(res);
+    }
     const allPublished = rawQuestions.filter(
       (q) =>
         canAccessQuestion(q, { isAdmin, hasPremium }) &&
+        !examLocked.has(q.id) &&
         (!isAdmin ||
           !input.approvalStatus ||
           (input.approvalStatus === 'waiting_for_approval'
@@ -1079,11 +1087,9 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
       });
     }
 
-    if (!isAdmin && (await isQuestionInActiveExam(userId, question.id))) {
-      return res.status(403).json({
-        error: 'Answers and explanations for questions in your current exam are available after you finish it.',
-        code: 'EXAM_IN_PROGRESS',
-      });
+    // A session opened before the exam started must not grade (and so reveal) exam questions.
+    if (!isAdmin && (await getExamLockedQuestionIds(userId)).has(question.id)) {
+      return sendExamQuestionLocked(res);
     }
 
     const isCorrect = isQuestionResponseCorrect(question, parsed.data.selectedChoice);
@@ -1248,11 +1254,8 @@ router.post('/practice/:sessionId/reveal', requireAuth, answerActionLimiter, asy
       });
     }
 
-    if (!isAdmin && (await isQuestionInActiveExam(userId, question.id))) {
-      return res.status(403).json({
-        error: 'Answers and explanations for questions in your current exam are available after you finish it.',
-        code: 'EXAM_IN_PROGRESS',
-      });
+    if (!isAdmin && (await getExamLockedQuestionIds(userId)).has(question.id)) {
+      return sendExamQuestionLocked(res);
     }
 
     // Track explicit reveal so Saved Questions unlocks the answer key only when permitted
@@ -1326,11 +1329,8 @@ router.get('/questions/:questionId/explanation', requireAuth, answerActionLimite
       return res.status(403).json({ error: 'This question is not available.' });
     }
 
-    if (!isAdmin && (await isQuestionInActiveExam(userId, questionId))) {
-      return res.status(403).json({
-        error: 'Answers and explanations for questions in your current exam are available after you finish it.',
-        code: 'EXAM_IN_PROGRESS',
-      });
+    if (!isAdmin && (await getExamLockedQuestionIds(userId)).has(questionId)) {
+      return sendExamQuestionLocked(res);
     }
 
     if (!isAdmin) {
@@ -1514,12 +1514,6 @@ router.get('/bookmarks', requireAuth, reviewReadLimiter, async (req: AuthRequest
       isAdmin ? Promise.resolve(new Set(qIds)) : getPermittedAnswerQuestionIds(userId, qIds),
     ]);
 
-    // Answers for questions inside the student's in-progress exam stay hidden until it is finished.
-    if (!isAdmin && permittedAnswerIds.size > 0) {
-      const examLocked = await getExamLockedQuestionIds(userId, [...permittedAnswerIds]);
-      for (const lockedId of examLocked) permittedAnswerIds.delete(lockedId);
-    }
-
     trackQuestionExtractionVolume(req, {
       endpoint: 'GET /api/question-bank/bookmarks',
       questionCount: pagedRows.length,
@@ -1698,13 +1692,8 @@ router.get('/mistakes', requireAuth, reviewReadLimiter, async (req: AuthRequest,
       .innerJoin(topics, eq(questions.topicId, topics.id))
       .where(inArray(questions.id, mistakeQIds));
 
-    // Mistakes include correct answers and explanations: hide those inside an in-progress exam.
-    const examLockedMistakes = isAdmin
-      ? new Set<number>()
-      : await getExamLockedQuestionIds(userId, qRows.map((r) => r.question.id));
     const accessibleRows = qRows
       .filter((r) => canAccessQuestion(r.question, { isAdmin, hasPremium }))
-      .filter((r) => !examLockedMistakes.has(r.question.id))
       .sort(
         (a, b) =>
           statsByQ.get(b.question.id)!.lastAttemptAt.getTime() -
@@ -1729,6 +1718,7 @@ router.get('/mistakes', requireAuth, reviewReadLimiter, async (req: AuthRequest,
       endpoint: 'GET /api/question-bank/mistakes',
       questionCount: pagedRows.length,
     });
+    const examLocked = isAdmin ? new Set<number>() : await getExamLockedQuestionIds(userId);
 
     res.json({
       mistakes: pagedRows.map((r) => {
@@ -1745,15 +1735,20 @@ router.get('/mistakes', requireAuth, reviewReadLimiter, async (req: AuthRequest,
           promptText: r.question.promptText,
           questionType: r.question.questionType,
           hasDesmosGuide: Boolean(r.question.hasDesmosGuide),
-          correctChoice: r.question.correctChoice,
-          ...formatExplanationPayload(r.question.explanation, isAdmin || hasPremium),
+          // Answer keys of questions in a full-length test in progress stay hidden until it ends.
+          answerLocked: examLocked.has(r.question.id),
+          correctChoice: examLocked.has(r.question.id) ? null : r.question.correctChoice,
+          ...(examLocked.has(r.question.id)
+            ? { explanation: null, explanationSteps: [], totalExplanationSteps: 0, explanationStepsLocked: false }
+            : formatExplanationPayload(r.question.explanation, isAdmin || hasPremium)),
           wrongCount: st.wrongCount,
           totalAttempts: st.totalCount,
           resolvedOnRetry: st.latestIsCorrect,
           lastAttemptAt: st.lastAttemptAt,
           choices: choicesRows
             .filter((c) => c.questionId === r.question.id)
-            .sort((a, b) => a.label.localeCompare(b.label)),
+            .sort((a, b) => a.label.localeCompare(b.label))
+            .map((c) => (examLocked.has(r.question.id) ? { ...c, wrongExplanation: null } : c)),
         };
       }),
       pagination: {

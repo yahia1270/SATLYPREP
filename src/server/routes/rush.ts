@@ -15,16 +15,17 @@ import {
 } from '../../db/schema.ts';
 import { ensureSeeded } from '../../db/seed.ts';
 import { formatExplanationPayload } from '../../lib/explanationSteps.ts';
-import { getExamLockedQuestionIds, isQuestionInActiveExam } from '../helpers/examLock.ts';
 import { AuthRequest, optionalAuth, requireAuth } from '../../middleware/auth.ts';
 import { getUserDailyUsage } from '../helpers/analytics.ts';
 import { evaluateReferralQualificationForUser } from '../helpers/referralRewards.ts';
 import {
   canAccessQuestion,
+  getExamLockedQuestionIds,
   hasPremiumEntitlement,
   isAdminUser,
   isSessionQuestionIdValid,
   parsePositiveIntId,
+  sendExamQuestionLocked,
 } from '../helpers/dbPermissions.ts';
 import {
   createAuditedRateLimiter,
@@ -378,8 +379,13 @@ router.post('/start', requireAuth, rushSessionStartLimiter, async (req: AuthRequ
           : and(eq(questions.isPublished, true), eq(questions.approvalStatus, 'approved'))
       );
 
-    let candidates = rawCandidates.filter((q) =>
-      canAccessQuestion(q, { isAdmin, hasPremium })
+    // Questions of a full-length test the student has in progress are never drilled meanwhile.
+    const examLocked = isAdmin ? new Set<number>() : await getExamLockedQuestionIds(userId);
+    if (input.questionIds?.some((id) => examLocked.has(id))) {
+      return sendExamQuestionLocked(res);
+    }
+    let candidates = rawCandidates.filter(
+      (q) => canAccessQuestion(q, { isAdmin, hasPremium }) && !examLocked.has(q.id)
     );
 
     if (input.questionIds && input.questionIds.length > 0) {
@@ -682,6 +688,12 @@ router.post('/:sessionId/answer', requireAuth, rushActionLimiter, async (req: Au
     const cfg = (session.configJson || {}) as RushConfigStored;
     const withholdFeedbackUntilEnd = cfg.feedbackMode === 'end';
 
+    // A FLASH session started before the exam must not grade (and so reveal) exam questions.
+    if (!isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified) &&
+        (await getExamLockedQuestionIds(userId)).has(parsed.data.questionId)) {
+      return sendExamQuestionLocked(res);
+    }
+
     if (existingAns) {
       return res.json(
         withholdFeedbackUntilEnd
@@ -706,13 +718,6 @@ router.post('/:sessionId/answer', requireAuth, rushActionLimiter, async (req: Au
         error: 'This question is not accessible on your current plan.',
       });
     }
-    if (!isAdmin && (await isQuestionInActiveExam(userId, question.id))) {
-      return res.status(403).json({
-        error: 'Answers for questions in your current exam are available after you finish it.',
-        code: 'EXAM_IN_PROGRESS',
-      });
-    }
-
     // Server-side timing: all FLASH questions are served at session start, so the time still
     // unaccounted for since then is an upper bound for this answer.
     const [{ value: creditedMs }] = await db
@@ -898,12 +903,6 @@ router.get('/:sessionId', requireAuth, rushActionLimiter, async (req: AuthReques
 
     const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const qIds = (session.questionIdsJson as number[]) || [];
-    if (!isAdmin && (await getExamLockedQuestionIds(userId, qIds)).size > 0) {
-      return res.status(403).json({
-        error: 'This FLASH review includes questions from your current exam. It is available after you finish the exam.',
-        code: 'EXAM_IN_PROGRESS',
-      });
-    }
     const qRows =
       qIds.length > 0
         ? await db
@@ -933,6 +932,7 @@ router.get('/:sessionId', requireAuth, rushActionLimiter, async (req: AuthReques
 
     const ansByQ = new Map(answers.map((a) => [a.questionId, a]));
     const qById = new Map(qRows.map((r) => [r.question.id, r]));
+    const examLocked = isAdmin ? new Set<number>() : await getExamLockedQuestionIds(userId);
 
     const review = qIds
       .map((id, idx) => {
@@ -955,8 +955,12 @@ router.get('/:sessionId', requireAuth, rushActionLimiter, async (req: AuthReques
           passageText: meta.question.passageText,
           promptText: meta.question.promptText,
           hasDesmosGuide: Boolean(meta.question.hasDesmosGuide),
-          correctChoice: meta.question.correctChoice,
-          ...formatExplanationPayload(meta.question.explanation, isAdmin || hasPremium),
+          // Hidden while the question belongs to a full-length test in progress.
+          answerLocked: examLocked.has(id),
+          correctChoice: examLocked.has(id) ? null : meta.question.correctChoice,
+          ...(examLocked.has(id)
+            ? { explanation: null, explanationSteps: [], totalExplanationSteps: 0, explanationStepsLocked: false }
+            : formatExplanationPayload(meta.question.explanation, isAdmin || hasPremium)),
           selectedChoice: ans?.selectedChoice ?? null,
           isCorrect,
           isExpired: exceededTime,
@@ -966,7 +970,8 @@ router.get('/:sessionId', requireAuth, rushActionLimiter, async (req: AuthReques
           timeSource: qLimit.source,
           choices: choicesRows
             .filter((c) => c.questionId === id)
-            .sort((a, b) => a.label.localeCompare(b.label)),
+            .sort((a, b) => a.label.localeCompare(b.label))
+            .map((c) => (examLocked.has(id) ? { ...c, wrongExplanation: null } : c)),
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);

@@ -149,7 +149,7 @@ test('guides for questions in an exam the student is taking are withheld', async
   examLocks.add('13:1');
   const r = await get(1, student(13));
   assert.equal(r.status, 403);
-  assert.equal(r.json.code, 'EXAM_IN_PROGRESS');
+  assert.equal(r.json.code, 'EXAM_QUESTION_LOCKED');
   assert.equal(JSON.stringify(r.json).includes('X-Goog'), false);
   // Another student, or the same student once the exam is over, is unaffected.
   assert.equal((await get(1, student(14))).status, 200);

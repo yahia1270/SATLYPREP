@@ -80,7 +80,7 @@ export function createDesmosGuideHandler(deps: GuideDeps): RequestHandler {
         if (await deps.isExamLocked(userId, question.id)) {
           return res.status(403).json({
             error: 'Solutions for questions in your current exam are available after you finish it.',
-            code: 'EXAM_IN_PROGRESS',
+            code: 'EXAM_QUESTION_LOCKED',
           });
         }
       }
