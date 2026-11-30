@@ -57,7 +57,8 @@ import { evaluateDiscountCodeForPlan } from '../helpers/discounts.ts';
 import { isAdminUser } from '../helpers/dbPermissions.ts';
 import { getHiddenTabs } from '../helpers/uiSettings.ts';
 import { isUserTargetedByNews, isUserTargetedBySurvey } from '../../lib/targeting.ts';
-import { createAuditedRateLimiter } from '../helpers/securityAudit.ts';
+import { createAuditedRateLimiter, monitorEmitter } from '../helpers/securityAudit.ts';
+import { checkTrialVolume } from '../helpers/securityMonitor.ts';
 import { createRateLimiter } from '../middleware/rateLimit.ts';
 import {
   isPaymobConfigured,
@@ -680,6 +681,7 @@ router.post('/trial/start', requireAuth, trialActivationLimiter, async (req: Aut
         code: activation.code,
       });
     }
+    void checkTrialVolume(monitorEmitter({ req })).catch(() => {});
 
     if (activation.riskLevel !== 'low') {
       void logSecurityEvent({
