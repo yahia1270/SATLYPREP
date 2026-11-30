@@ -592,7 +592,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const mintServerSessionRaw = useCallback(
     async (
       user: User,
-      opts: { forceNew?: boolean; forceRefreshToken?: boolean; signupRiskScore?: number } = {}
+      opts: { forceNew?: boolean; forceRefreshToken?: boolean; authTicket?: string } = {}
     ) => {
       const token = await user.getIdToken(Boolean(opts.forceRefreshToken));
       const headers: Record<string, string> = {
@@ -610,9 +610,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         headers,
         body: JSON.stringify({
           forceNew: Boolean(opts.forceNew),
-          ...(typeof opts.signupRiskScore === 'number'
-            ? { signupRiskScore: opts.signupRiskScore }
-            : {}),
+          // Server-issued proof that this sign-in/registration passed the server-side checks.
+          ...(opts.authTicket ? { authTicket: opts.authTicket } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -638,12 +637,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const mintServerSession = useCallback(
     (
       user: User,
-      opts: { forceNew?: boolean; forceRefreshToken?: boolean; signupRiskScore?: number } = {}
+      opts: { forceNew?: boolean; forceRefreshToken?: boolean; authTicket?: string } = {}
     ) => {
       // A Google sign-in fires both onAuthStateChanged (→ refreshAccount) and the explicit
       // sign-in handler. Share one in-flight request per user so one sign-in = one session.
       const inflight = mintInFlightRef.current;
-      if (inflight && inflight.uid === user.uid && !opts.forceRefreshToken) {
+      if (inflight && inflight.uid === user.uid && !opts.forceRefreshToken && !opts.authTicket) {
         return inflight.promise;
       }
       const promise = mintServerSessionRaw(user, opts).finally(() => {
@@ -815,7 +814,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const code = (err as { code?: string })?.code;
       const message = err instanceof Error ? err.message : 'Account sync failed';
       setAuthError(message);
-      if (code === 'ACCOUNT_BANNED' || code === 'SESSION_REVOKED') {
+      if (
+        code === 'ACCOUNT_BANNED' ||
+        code === 'SESSION_REVOKED' ||
+        code === 'SIGN_IN_VERIFICATION_REQUIRED' ||
+        code === 'REGISTRATION_VERIFICATION_REQUIRED'
+      ) {
         try {
           await fbSignOut(auth);
         } catch {
@@ -824,7 +828,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setFirebaseUser(null);
         clearSignedInState();
         setSessionTimeoutWarningSeconds(null);
-        if (code === 'SESSION_REVOKED') {
+        if (code === 'SESSION_REVOKED' || code === 'SIGN_IN_VERIFICATION_REQUIRED') {
           setSessionTimedOutNotice(
             message || 'Your session has been signed out or expired. Please sign in again.'
           );
@@ -926,6 +930,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const checkErr = await checkRes.json().catch(() => ({}));
       throw new Error(checkErr.error || 'Too many login attempts. Please wait and try again.');
     }
+    const checkData = (await checkRes.json().catch(() => ({}))) as { loginTicket?: string };
+    const loginTicket = typeof checkData.loginTicket === 'string' ? checkData.loginTicket : undefined;
 
     suppressAutoMintRef.current = true;
     try {
@@ -997,6 +1003,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await mintServerSession(cred.user, {
           forceNew: true,
           forceRefreshToken: Boolean(cred.user.emailVerified),
+          authTicket: loginTicket,
         });
       } catch (mintErr) {
         // e.g. banned account or server error: don't leave a half signed-in Firebase user behind
@@ -1057,6 +1064,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       body: JSON.stringify({
         email: cleanEmail,
+        // Checked against the password policy on the server too (not only in the browser).
+        password: params.password,
+        displayName: cleanName || undefined,
         turnstileToken: params.turnstileToken || undefined,
         deviceFingerprintHash: deviceFingerprintHash || undefined,
       }),
@@ -1064,7 +1074,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const registerData = (await registerRes.json().catch(() => ({}))) as {
       allowed?: boolean;
       error?: string;
-      riskScore?: number;
+      registrationTicket?: string;
     };
     if (!registerRes.ok || registerData.allowed === false) {
       throw new Error(
@@ -1072,10 +1082,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       );
     }
 
-    const signupRiskScore =
-      typeof registerData.riskScore === 'number' && Number.isFinite(registerData.riskScore)
-        ? registerData.riskScore
-        : 0;
+    const registrationTicket =
+      typeof registerData.registrationTicket === 'string' ? registerData.registrationTicket : undefined;
 
     suppressAutoMintRef.current = true;
     try {
@@ -1089,7 +1097,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await mintServerSession(cred.user, {
           forceNew: true,
           forceRefreshToken: true,
-          signupRiskScore,
+          authTicket: registrationTicket,
         });
       } catch (mintErr) {
         await abortPartialSignIn();
