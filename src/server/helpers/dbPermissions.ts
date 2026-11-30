@@ -709,7 +709,8 @@ export function isAdminUser(
   adminGateVerified?: boolean
 ): boolean {
   if (user?.role !== 'admin') return false;
-  if (user.twoFactorEnabled && !twoFactorVerified) return false;
+  // Admin powers (drafts, answer keys, other users' data) require enrolled AND verified 2FA.
+  if (!user.twoFactorEnabled || !twoFactorVerified) return false;
   if (!adminGateVerified) return false;
   return true;
 }

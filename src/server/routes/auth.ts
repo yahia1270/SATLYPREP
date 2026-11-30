@@ -76,6 +76,7 @@ import {
   verifyTotpCode,
 } from '../helpers/totp.ts';
 import { generateSixDigitOtp, hashOtpCode, verifyOtpCodeHash } from '../helpers/otp.ts';
+import { isLegacyDefaultGateHash, validateAdminAccessCode } from '../helpers/adminGateConfig.ts';
 import { isEmailConfigured, sendTransactionalEmail } from '../services/email.ts';
 
 const router = Router();
@@ -765,6 +766,7 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
     const adminGateVerified =
       dbUser.role === 'admin' ? isAdminGateFresh(session) : true;
     const requiresAdminGate = dbUser.role === 'admin' && !adminGateVerified;
+    const requiresTwoFactorEnrollment = dbUser.role === 'admin' && !dbUser.twoFactorEnabled;
 
     res.json({
       user: sanitizeAccountUser(dbUser),
@@ -780,6 +782,7 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
         requiresTwoFactor,
         adminGateVerified,
         requiresAdminGate,
+        requiresTwoFactorEnrollment,
       },
     });
   } catch (error) {
@@ -1034,6 +1037,14 @@ router.post('/2fa/setup', requireAuth, async (req: AuthRequest, res) => {
         code: 'TWO_FACTOR_REQUIRED',
       });
     }
+    // Enrolling an authenticator needs the access code first, so a stolen password alone
+    // cannot attach an attacker's authenticator to an admin account.
+    if (!req.adminGateVerified) {
+      return res.status(403).json({
+        error: 'Enter the administrator access code before setting up two-factor authentication.',
+        code: 'ADMIN_GATE_REQUIRED',
+      });
+    }
     if (user.twoFactorEnabled) {
       return res.status(409).json({
         error: 'Two-factor authentication is already enabled on this account. Disable existing 2FA before setting up a new authenticator.',
@@ -1087,6 +1098,12 @@ router.post(
         return res.status(403).json({
           error: 'A verified administrator session is required to enable two-factor authentication.',
           code: 'TWO_FACTOR_REQUIRED',
+        });
+      }
+      if (!req.adminGateVerified) {
+        return res.status(403).json({
+          error: 'Enter the administrator access code before enabling two-factor authentication.',
+          code: 'ADMIN_GATE_REQUIRED',
         });
       }
       if (user.twoFactorEnabled) {
@@ -1413,8 +1430,13 @@ router.post(
       }
 
       const [gateRow] = await db.select().from(adminGateSettings).limit(1);
-      if (!gateRow) {
-        return res.status(500).json({ error: 'Administrator access configuration unavailable.' });
+      // Fail closed: no code configured, or still the old public default code.
+      if (!gateRow || isLegacyDefaultGateHash(gateRow.codeHash)) {
+        return res.status(503).json({
+          error:
+            'The administrator access code has not been securely configured. Ask the site operator to set ADMIN_ACCESS_CODE and restart the server.',
+          code: 'ADMIN_GATE_NOT_CONFIGURED',
+        });
       }
 
       const matched = await bcrypt.compare(parsed.data.code, gateRow.codeHash);
@@ -1555,14 +1577,14 @@ router.post(
       await ensureSeeded();
       const user = req.dbUser!;
       const schema = z.object({
-        currentCode: z.string().trim().min(4).max(32),
+        currentCode: z.string().trim().min(4).max(64),
         newCode: z
           .string()
           .trim()
-          .regex(
-            /^(?:\d{6}|[\x21-\x7E]{8,12})$/,
-            'New administrator access code must be 8–12 characters (letters, numbers or symbols, no spaces). Legacy 6-digit codes are still accepted.'
-          ),
+          .refine((v) => validateAdminAccessCode(v).ok, {
+            message:
+              'New administrator access code must be 8–64 characters (letters, numbers or symbols, no spaces) and not digits only.',
+          }),
       });
 
       const parsed = schema.safeParse(req.body);
@@ -1575,8 +1597,11 @@ router.post(
       const { currentCode, newCode } = parsed.data;
 
       const [gateRow] = await db.select().from(adminGateSettings).limit(1);
-      if (!gateRow) {
-        return res.status(500).json({ error: 'Administrator access configuration unavailable.' });
+      if (!gateRow || isLegacyDefaultGateHash(gateRow.codeHash)) {
+        return res.status(503).json({
+          error: 'The administrator access code has not been securely configured.',
+          code: 'ADMIN_GATE_NOT_CONFIGURED',
+        });
       }
 
       const currentMatches = await bcrypt.compare(currentCode, gateRow.codeHash);
@@ -1589,7 +1614,7 @@ router.post(
       }
 
       const now = new Date();
-      const newHash = await bcrypt.hash(newCode, 10);
+      const newHash = await bcrypt.hash(newCode, 12);
 
       await db.transaction(async (tx) => {
         await tx
