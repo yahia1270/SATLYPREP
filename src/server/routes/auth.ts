@@ -14,6 +14,7 @@ import {
 import { ensureSeeded } from '../../db/seed.ts';
 import {
   BannedAccountError,
+  EmailAlreadyRegisteredError,
   findBanRecord,
   getOrCreateUser,
   getUserWithSubscription,
@@ -774,6 +775,9 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
         code: 'ACCOUNT_BANNED',
         reason: error.reason,
       });
+    }
+    if (error instanceof EmailAlreadyRegisteredError) {
+      return res.status(409).json({ error: error.message, code: error.code });
     }
     console.error('Error in POST /api/auth/session:', error);
     res.status(401).json({ error: 'Invalid or expired authentication token.' });

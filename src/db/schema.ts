@@ -9,7 +9,7 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import { relations } from 'drizzle-orm';
+import { relations, sql } from 'drizzle-orm';
 
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
@@ -59,6 +59,9 @@ export const users = pgTable('users', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
   index('users_canonical_email_idx').on(table.canonicalEmail),
+  // One account per email, case-insensitive. Created at startup by ensureUserEmailUniqueIndex()
+  // only when existing data has no duplicates (src/db/emailUniqueness.ts).
+  uniqueIndex('users_email_lower_unique_idx').on(sql`lower(${table.email})`),
 ]);
 
 export const userSessions = pgTable(

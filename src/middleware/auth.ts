@@ -6,6 +6,7 @@ import { and, desc, eq, gt, isNull } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   BannedAccountError,
+  EmailAlreadyRegisteredError,
   getOrCreateUser,
   getUserByIdWithSubscription,
   getUserWithSubscription,
@@ -392,6 +393,9 @@ async function resolveAuth(
         code: 'ACCOUNT_BANNED',
         reason: error.reason,
       };
+    }
+    if (error instanceof EmailAlreadyRegisteredError) {
+      return { ok: false, status: 409, error: error.message, code: error.code };
     }
     console.error('Error verifying Firebase ID token:', error);
     return {
