@@ -891,10 +891,22 @@ export const discountRedemptions = pgTable('discount_redemptions', {
   discountAmountEgp: integer('discount_amount_egp').notNull(),
   finalPriceEgp: integer('final_price_egp').notNull(),
   merchantOrderId: text('merchant_order_id'),
-  status: text('status').notNull().default('redeemed'), // 'pending' | 'redeemed' | 'canceled'
+  status: text('status').notNull().default('redeemed'), // 'pending' | 'failed' | 'redeemed' | 'canceled' | 'expired' | 'refunded'
+  // Usage slots: an active redemption (pending/failed/redeemed) occupies slot N of the code's
+  // per-student limit and of its global limit. Unique indexes below make it impossible for the
+  // database to hold more active redemptions than the limits allow, whatever the application does.
+  userSlot: integer('user_slot'),
+  globalSlot: integer('global_slot'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   redeemedAt: timestamp('redeemed_at'),
-});
+}, (table) => [
+  uniqueIndex('discount_redemptions_user_slot_idx')
+    .on(table.discountCodeId, table.userId, table.userSlot)
+    .where(sql`status in ('pending', 'failed', 'redeemed') and user_slot is not null`),
+  uniqueIndex('discount_redemptions_global_slot_idx')
+    .on(table.discountCodeId, table.globalSlot)
+    .where(sql`status in ('pending', 'failed', 'redeemed') and global_slot is not null`),
+]);
 
 export const checkoutOrders = pgTable('checkout_orders', {
   id: serial('id').primaryKey(),

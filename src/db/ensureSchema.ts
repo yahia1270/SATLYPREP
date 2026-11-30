@@ -25,6 +25,18 @@ export async function ensureSchemaColumns(): Promise<void> {
       await db.execute(
         sql`ALTER TABLE "referrals" ADD COLUMN IF NOT EXISTS "referrer_reward_held" boolean DEFAULT false NOT NULL;`
       );
+      await db.execute(sql`ALTER TABLE "discount_redemptions" ADD COLUMN IF NOT EXISTS "user_slot" integer;`);
+      await db.execute(sql`ALTER TABLE "discount_redemptions" ADD COLUMN IF NOT EXISTS "global_slot" integer;`);
+      await db.execute(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS "discount_redemptions_user_slot_idx"
+        ON "discount_redemptions" ("discount_code_id", "user_id", "user_slot")
+        WHERE status in ('pending', 'failed', 'redeemed') and user_slot is not null;
+      `);
+      await db.execute(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS "discount_redemptions_global_slot_idx"
+        ON "discount_redemptions" ("discount_code_id", "global_slot")
+        WHERE status in ('pending', 'failed', 'redeemed') and global_slot is not null;
+      `);
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS "auth_tickets" (
           "id" serial PRIMARY KEY NOT NULL,

@@ -16,7 +16,7 @@ import {
   type BillingType,
 } from '../../lib/subscriptionPlans.ts';
 import { getEffectiveSubscription } from './analytics.ts';
-import { evaluateDiscountCodeForPlan } from './discounts.ts';
+import { evaluateDiscountCodeForPlan, reserveDiscountRedemption } from './discounts.ts';
 import { logSecurityEvent } from './securityAudit.ts';
 import {
   cancelPaymobRemoteSubscription,
@@ -151,44 +151,31 @@ export async function createPaymentCheckoutForUser(
     let createdPaymentId: number | null = null;
     try {
       await db.transaction(async (tx) => {
-        const [incremented] = await tx
+        const promoRef = `promo-${appliedDiscount!.code}-${user.id}-${Date.now()}`;
+        // Atomic, row-locked reservation enforcing per-student and global limits (V-13).
+        const reservation = await reserveDiscountRedemption(tx, {
+          discountCodeId: appliedDiscount!.id,
+          userId: user.id,
+          status: 'redeemed',
+          values: {
+            codeUsed: appliedDiscount!.code,
+            planKey: resolvedPlan.key,
+            originalPriceEgp: resolvedPlan.priceEgp,
+            discountAmountEgp,
+            finalPriceEgp: 0,
+            merchantOrderId: promoRef,
+          },
+          now,
+        });
+        if (!reservation.ok) {
+          throw new Error(
+            reservation.code === 'DISCOUNT_USER_LIMIT_REACHED' ? 'DISCOUNT_USER_LIMIT_REACHED' : 'DISCOUNT_LIMIT_REACHED'
+          );
+        }
+        await tx
           .update(discountCodes)
-          .set({
-            usedCount: sql`${discountCodes.usedCount} + 1`,
-            updatedAt: now,
-          })
-          .where(
-            and(
-              eq(discountCodes.id, appliedDiscount!.id),
-              eq(discountCodes.isActive, true),
-              or(isNull(discountCodes.maxUses), lt(discountCodes.usedCount, discountCodes.maxUses))
-            )
-          )
-          .returning({ id: discountCodes.id });
-
-        if (!incremented) {
-          throw new Error('DISCOUNT_LIMIT_REACHED');
-        }
-
-        if (
-          appliedDiscount!.maxUsesPerUser !== null &&
-          appliedDiscount!.maxUsesPerUser !== undefined &&
-          appliedDiscount!.maxUsesPerUser > 0
-        ) {
-          const [{ value: userUsed }] = await tx
-            .select({ value: count() })
-            .from(discountRedemptions)
-            .where(
-              and(
-                eq(discountRedemptions.discountCodeId, appliedDiscount!.id),
-                eq(discountRedemptions.userId, user.id),
-                eq(discountRedemptions.status, 'redeemed')
-              )
-            );
-          if (Number(userUsed) >= appliedDiscount!.maxUsesPerUser) {
-            throw new Error('DISCOUNT_USER_LIMIT_REACHED');
-          }
-        }
+          .set({ usedCount: sql`${discountCodes.usedCount} + 1`, updatedAt: now })
+          .where(eq(discountCodes.id, appliedDiscount!.id));
 
         const [updatedSub] = await tx
           .insert(subscriptions)
@@ -226,7 +213,6 @@ export async function createPaymentCheckoutForUser(
           })
           .returning();
 
-        const promoRef = `promo-${appliedDiscount!.code}-${user.id}-${Date.now()}`;
         const [promoPayment] = await tx
           .insert(payments)
           .values({
@@ -246,18 +232,6 @@ export async function createPaymentCheckoutForUser(
           .returning();
         createdPaymentId = promoPayment?.id ?? null;
 
-        await tx.insert(discountRedemptions).values({
-          discountCodeId: appliedDiscount!.id,
-          userId: user.id,
-          codeUsed: appliedDiscount!.code,
-          planKey: resolvedPlan.key,
-          originalPriceEgp: resolvedPlan.priceEgp,
-          discountAmountEgp,
-          finalPriceEgp: 0,
-          merchantOrderId: promoRef,
-          status: 'redeemed',
-          redeemedAt: now,
-        });
 
         if (updatedSub) {
           await recordSubscriptionHistoryEntry(tx, {
@@ -399,6 +373,32 @@ export async function createPaymentCheckoutForUser(
     };
   }
 
+  // Reserve the discount BEFORE anything is created at Paymob: if the code's limits are reached
+  // (including by checkouts still in progress) no payment is started (V-13).
+  let reservedRedemptionId: number | null = null;
+  if (appliedDiscount) {
+    const reservation = await db.transaction((tx) =>
+      reserveDiscountRedemption(tx, {
+        discountCodeId: appliedDiscount!.id,
+        userId: user.id,
+        status: 'pending',
+        values: {
+          codeUsed: appliedDiscount!.code,
+          planKey: resolvedPlan.key,
+          originalPriceEgp: resolvedPlan.priceEgp,
+          discountAmountEgp,
+          finalPriceEgp,
+          merchantOrderId: specialReference,
+        },
+        now,
+      })
+    );
+    if (!reservation.ok) {
+      return { ok: false, status: reservation.status, error: reservation.error, code: reservation.code };
+    }
+    reservedRedemptionId = reservation.redemption.id;
+  }
+
   // Create server-authored pending payment row first so redirection_url carries the exact numeric payment ID (without query params Paymob might append '?' to)
   const [pendingPayment] = await db
     .insert(payments)
@@ -477,20 +477,6 @@ export async function createPaymentCheckoutForUser(
       status: 'pending',
     });
 
-    if (appliedDiscount) {
-      await db.insert(discountRedemptions).values({
-        discountCodeId: appliedDiscount.id,
-        userId: user.id,
-        codeUsed: appliedDiscount.code,
-        planKey: resolvedPlan.key,
-        originalPriceEgp: resolvedPlan.priceEgp,
-        discountAmountEgp,
-        finalPriceEgp,
-        merchantOrderId: specialReference,
-        status: 'pending',
-        redeemedAt: null,
-      });
-    }
 
     if (paymobPlanId) {
       // Save pending Paymob Plan ID reference on subscription metadata only if user does not have a conflicting active recurring plan
@@ -540,6 +526,13 @@ export async function createPaymentCheckoutForUser(
         updatedAt: new Date(),
       })
       .where(eq(payments.id, pendingPayment.id));
+    if (reservedRedemptionId) {
+      // Nothing can be paid: release the discount reservation.
+      await db
+        .update(discountRedemptions)
+        .set({ status: 'canceled' })
+        .where(eq(discountRedemptions.id, reservedRedemptionId));
+    }
 
     if (err instanceof PaymobApiError) {
       return {
