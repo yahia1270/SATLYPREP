@@ -79,6 +79,7 @@ import {
 import { generateSixDigitOtp, hashOtpCode, verifyOtpCodeHash } from '../helpers/otp.ts';
 import { isLegacyDefaultGateHash, validateAdminAccessCode } from '../helpers/adminGateConfig.ts';
 import { consumeAuthTicket, issueAuthTicket } from '../helpers/authTickets.ts';
+import { ensureDeviceId, hashDeviceId } from '../helpers/deviceId.ts';
 import { isEmailConfigured, sendTransactionalEmail } from '../services/email.ts';
 
 const router = Router();
@@ -738,6 +739,7 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
     const userAgent = String(req.headers['user-agent'] || '');
     const requiresEmailOtpOnFreshPasswordSignIn = requiresEmailLoginOtp(decoded, dbUser);
     const signInAuthTime = typeof decoded.auth_time === 'number' ? decoded.auth_time : null;
+    const deviceIdHash = hashDeviceId(ensureDeviceId(req, res));
     // A NEW password sign-in may only open a session with a ticket from POST /login-attempt (or the
     // registration ticket already consumed above for a brand-new account).
     const hasFreshSignInTicket = async () =>
@@ -766,6 +768,7 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
         emailLoginVerified,
         adminGateVerified: false,
         firebaseAuthTime: signInAuthTime,
+        deviceIdHash,
       });
       session = rotated.session;
       setSessionCookie(res, req, rotated.rawToken);
@@ -835,6 +838,7 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
             emailLoginVerified,
             adminGateVerified: false,
             firebaseAuthTime: signInAuthTime,
+            deviceIdHash,
           }),
         };
         recentSessionMints.set(dedupeKey, mint);
