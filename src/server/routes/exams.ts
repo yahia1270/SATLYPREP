@@ -443,6 +443,21 @@ router.post('/:examId/start', requireAuth, examStartLimiter, async (req: AuthReq
       : [];
 
     if (!attempt) {
+      if (forceNew) {
+        // Starting over supersedes any unfinished attempt of this test. It can no longer be
+        // answered (only 'in_progress' attempts accept answers) and stops locking practice of its
+        // questions; the new attempt locks them instead.
+        await db
+          .update(examAttempts)
+          .set({ status: 'abandoned' })
+          .where(
+            and(
+              eq(examAttempts.userId, userId),
+              eq(examAttempts.examId, exam.id),
+              eq(examAttempts.status, 'in_progress')
+            )
+          );
+      }
       let orderedSelectedIds: number[] = [];
       let initialSection: string = 'reading-writing';
       let initialModuleNumber = 1;

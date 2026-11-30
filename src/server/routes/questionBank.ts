@@ -36,11 +36,13 @@ import {
 import { evaluateReferralQualificationForUser } from '../helpers/referralRewards.ts';
 import {
   canAccessQuestion,
+  getExamLockedQuestionIds,
   getPermittedAnswerQuestionIds,
   hasPremiumEntitlement,
   isAdminUser,
   isSessionQuestionIdValid,
   parsePositiveIntId,
+  sendExamQuestionLocked,
 } from '../helpers/dbPermissions.ts';
 import {
   createAuditedRateLimiter,
@@ -731,8 +733,13 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
           : and(eq(questions.isPublished, true), eq(questions.approvalStatus, 'approved'))
       );
 
-    const allPublished = rawQuestions.filter((q) =>
-      canAccessQuestion(q, { isAdmin, hasPremium })
+    // Questions of a full-length test the student has in progress are never practiced meanwhile.
+    const examLocked = isAdmin ? new Set<number>() : await getExamLockedQuestionIds(userId);
+    if (input.questionIds?.some((id) => examLocked.has(id))) {
+      return sendExamQuestionLocked(res);
+    }
+    const allPublished = rawQuestions.filter(
+      (q) => canAccessQuestion(q, { isAdmin, hasPremium }) && !examLocked.has(q.id)
     );
 
     const userAttempts = await db
@@ -1126,6 +1133,11 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
       });
     }
 
+    // A session opened before the exam started must not grade (and so reveal) exam questions.
+    if (!isAdmin && (await getExamLockedQuestionIds(userId)).has(question.id)) {
+      return sendExamQuestionLocked(res);
+    }
+
     const isCorrect = isQuestionResponseCorrect(question, parsed.data.selectedChoice);
 
     // Duplicate attempt credit inside the same session is prevented via existingInSession.
@@ -1288,6 +1300,10 @@ router.post('/practice/:sessionId/reveal', requireAuth, answerActionLimiter, asy
       });
     }
 
+    if (!isAdmin && (await getExamLockedQuestionIds(userId)).has(question.id)) {
+      return sendExamQuestionLocked(res);
+    }
+
     // Track explicit reveal so Saved Questions unlocks the answer key only when permitted
     const cfg = (session.configJson || {}) as Record<string, unknown>;
     const prevRevealed = Array.isArray(cfg.revealedIds)
@@ -1359,6 +1375,10 @@ router.get('/questions/:questionId/explanation', requireAuth, answerActionLimite
       return res.status(403).json({ error: 'This question is not available.' });
     }
 
+    if (!isAdmin && (await getExamLockedQuestionIds(userId)).has(questionId)) {
+      return sendExamQuestionLocked(res);
+    }
+
     if (!isAdmin) {
       const permittedSet = await getPermittedAnswerQuestionIds(userId, [questionId]);
       let canInspect = permittedSet.has(questionId);
@@ -1420,6 +1440,10 @@ router.get('/questions/:questionId/desmos-guide', requireAuth, answerActionLimit
     const questionId = parsePositiveIntId(req.params.questionId);
     if (!questionId) {
       return res.status(400).json({ error: 'Invalid question ID.' });
+    }
+
+    if (!isAdmin && (await getExamLockedQuestionIds(userId)).has(questionId)) {
+      return sendExamQuestionLocked(res);
     }
 
     const [question] = await db
@@ -1763,6 +1787,7 @@ router.get('/mistakes', requireAuth, reviewReadLimiter, async (req: AuthRequest,
       endpoint: 'GET /api/question-bank/mistakes',
       questionCount: pagedRows.length,
     });
+    const examLocked = isAdmin ? new Set<number>() : await getExamLockedQuestionIds(userId);
 
     res.json({
       mistakes: pagedRows.map((r) => {
@@ -1779,15 +1804,20 @@ router.get('/mistakes', requireAuth, reviewReadLimiter, async (req: AuthRequest,
           promptText: r.question.promptText,
           questionType: r.question.questionType,
           hasDesmosGuide: Boolean(r.question.hasDesmosGuide),
-          correctChoice: r.question.correctChoice,
-          ...formatExplanationPayload(r.question.explanation, isAdmin || hasPremium),
+          // Answer keys of questions in a full-length test in progress stay hidden until it ends.
+          answerLocked: examLocked.has(r.question.id),
+          correctChoice: examLocked.has(r.question.id) ? null : r.question.correctChoice,
+          ...(examLocked.has(r.question.id)
+            ? { explanation: null, explanationSteps: [], totalExplanationSteps: 0, explanationStepsLocked: false }
+            : formatExplanationPayload(r.question.explanation, isAdmin || hasPremium)),
           wrongCount: st.wrongCount,
           totalAttempts: st.totalCount,
           resolvedOnRetry: st.latestIsCorrect,
           lastAttemptAt: st.lastAttemptAt,
           choices: choicesRows
             .filter((c) => c.questionId === r.question.id)
-            .sort((a, b) => a.label.localeCompare(b.label)),
+            .sort((a, b) => a.label.localeCompare(b.label))
+            .map((c) => (examLocked.has(r.question.id) ? { ...c, wrongExplanation: null } : c)),
         };
       }),
       pagination: {
