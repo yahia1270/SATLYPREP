@@ -57,6 +57,23 @@ export function enforceHttpsInProduction(req: Request, res: Response, next: Next
   });
 }
 
+/**
+ * Origins allowed to frame the app (clickjacking protection). Always 'self'; extra embedders
+ * (e.g. an AI Studio preview) only via FRAME_ANCESTORS, and only as https origins or https
+ * wildcard hosts. Anything else ('*', http:, javascript:, paths) is ignored.
+ */
+export function resolveFrameAncestors(raw: string | undefined = process.env.FRAME_ANCESTORS): string[] {
+  const extra: string[] = [];
+  for (const part of String(raw || '').split(/[\s,]+/)) {
+    const v = part.trim();
+    if (!v) continue;
+    if (/^https:\/\/(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/i.test(v) && !extra.includes(v.toLowerCase())) {
+      extra.push(v.toLowerCase());
+    }
+  }
+  return ["'self'", ...extra];
+}
+
 export function securityHeadersMiddleware(req: Request, res: Response, next: NextFunction) {
   let paymobOrigin = 'https://accept.paymob.com';
   const configuredPaymobBase = process.env.PAYMOB_BASE_URL?.trim();
@@ -87,6 +104,17 @@ export function securityHeadersMiddleware(req: Request, res: Response, next: Nex
   );
   res.setHeader('X-DNS-Prefetch-Control', 'off');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  // Isolates the window from cross-origin openers while keeping popups the app opens (Google
+  // sign-in) able to report back.
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+
+  // Clickjacking: only this site (plus explicitly configured https embedders) may frame it.
+  const frameAncestors = resolveFrameAncestors();
+  if (frameAncestors.length === 1) {
+    // Legacy browsers; X-Frame-Options cannot list other origins, so it is omitted when the CSP
+    // directive allows extra embedders (all current browsers enforce frame-ancestors).
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  }
 
   // Keep HSTS strictly on HTTPS responses so local HTTP dev is unaffected
   if (isHttpsRequest(req)) {
@@ -108,6 +136,7 @@ export function securityHeadersMiddleware(req: Request, res: Response, next: Nex
       "connect-src 'self' https: wss:",
       "object-src 'none'",
       "base-uri 'self'",
+      `frame-ancestors ${frameAncestors.join(' ')}`,
       `form-action 'self' ${paymobJoin}`,
       `frame-src 'self' ${paymobJoin} https://*.firebaseapp.com https://accounts.google.com https://challenges.cloudflare.com https://www.google.com https://apis.google.com https://www.desmos.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.loom.com`,
     ].join('; ')
