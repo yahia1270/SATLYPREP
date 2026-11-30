@@ -13,7 +13,8 @@ import {
   users,
 } from '../../db/schema.ts';
 import { resolveSubscriptionPlan, type ResolvedSubscriptionPlan } from '../../lib/subscriptionPlans.ts';
-import { logSecurityEvent } from '../helpers/securityAudit.ts';
+import { logSecurityEvent, monitorEmitter } from '../helpers/securityAudit.ts';
+import { checkRepeatedPaymentFailures } from '../helpers/securityMonitor.ts';
 
 export const REQUIRED_PAYMOB_ENV_VARS = [
   'PAYMOB_API_KEY',
@@ -1193,6 +1194,10 @@ export async function processPaymobWebhook(params: {
       return { httpStatus: 200, body: { received: true, duplicate: true, activated: false } };
     }
 
+    void checkRepeatedPaymentFailures(
+      result.userId,
+      monitorEmitter({ req: params.req, userId: result.userId })
+    ).catch(() => {});
     void logSecurityEvent({
       eventType: 'PAYMENT_FAILED',
       severity: 'info',
