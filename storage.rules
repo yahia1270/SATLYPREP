@@ -1,17 +1,35 @@
 rules_version = '2';
+
+// Deploy with: firebase deploy --only storage   (see docs/security/FIREBASE_SECURITY_CONFIG.md)
+// Tested with the Storage emulator: scripts/storage-rules.test.mjs
 service firebase.storage {
   match /b/{bucket}/o {
-    // Publicly cacheable Desmos solution guides (read-only for students, CDN-cached).
-    // Uploads are restricted to authenticated users with image/video MIME and size caps.
+    // Only verified administrators may upload. Storage rules cannot read the app's database, so
+    // admins are recognised by an `admin: true` custom claim (preferred, set with the Admin SDK)
+    // or by this allow-list of verified admin emails. Keep it in sync with the app's admins.
+    function isAdminUploader() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.get('admin', false) == true
+          || request.auth.token.email in ['ahmedphamouda@gmail.com']
+        );
+    }
+
+    // Publicly cacheable Desmos solution guides (read-only for everyone, CDN-cached).
     match /desmos-guides/{fileName} {
       allow read: if true;
-      allow write: if request.auth != null
+      // Create only (no overwrite/delete from browsers), safe names, image/video types, size caps.
+      allow create: if isAdminUploader()
+        && resource == null
+        && fileName.matches('^[a-z0-9_-]{1,120}\\.(webp|png|jpg|gif|mp4|webm)$')
         && (
           (request.resource.contentType.matches('image/(webp|png|jpeg|gif)')
             && request.resource.size <= 2 * 1024 * 1024)
           || (request.resource.contentType.matches('video/(mp4|webm)')
             && request.resource.size <= 20 * 1024 * 1024)
         );
+      allow update, delete: if false;
     }
 
     match /{allPaths=**} {
