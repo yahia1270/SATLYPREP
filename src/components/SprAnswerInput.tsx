@@ -1,5 +1,9 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { validateSprResponse } from '../lib/studentProducedResponse.ts';
+
+const TOOLTIP_GAP = 8;
+const VIEWPORT_MARGIN = 12;
 
 const SPR_RULES =
   'Answers can be up to 5 characters, or 6 with a minus sign. If a fraction is too long, divide it and enter the decimal, rounded or cut off. You can leave out the leading zero (.5). No mixed numbers, commas or units.';
@@ -30,15 +34,53 @@ export function SprAnswerInput({
   const [rulesPinned, setRulesPinned] = useState(false);
   const [rulesHover, setRulesHover] = useState(false);
   const infoRef = useRef<HTMLDivElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const [tooltipPos, setTooltipPos] = useState<{ top: number; left: number } | null>(null);
   const validation = value ? validateSprResponse(value) : { ok: false };
   const showError = touched && value.length > 0 && !validation.ok;
   const rulesOpen = rulesPinned || rulesHover;
+
+  // The tooltip is portaled to <body> with fixed positioning so scrolling containers can't clip
+  // it. It opens above the button, or below when there isn't room above.
+  useLayoutEffect(() => {
+    if (!rulesOpen) {
+      setTooltipPos(null);
+      return;
+    }
+    const place = () => {
+      const anchor = infoRef.current?.getBoundingClientRect();
+      const tip = tooltipRef.current;
+      if (!anchor || !tip) return;
+      const { width, height } = tip.getBoundingClientRect();
+      const roomAbove = anchor.top - TOOLTIP_GAP - VIEWPORT_MARGIN;
+      const top =
+        roomAbove >= height || anchor.bottom + TOOLTIP_GAP + height > window.innerHeight - VIEWPORT_MARGIN
+          ? Math.max(VIEWPORT_MARGIN, anchor.top - TOOLTIP_GAP - height)
+          : anchor.bottom + TOOLTIP_GAP;
+      const centered = anchor.left + anchor.width / 2 - width / 2;
+      const left = Math.min(
+        Math.max(VIEWPORT_MARGIN, centered),
+        window.innerWidth - VIEWPORT_MARGIN - width
+      );
+      setTooltipPos({ top, left });
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [rulesOpen]);
 
   // Close the pinned tooltip on outside click or Escape.
   useEffect(() => {
     if (!rulesPinned) return;
     const onPointer = (e: PointerEvent) => {
-      if (!infoRef.current?.contains(e.target as Node)) setRulesPinned(false);
+      const target = e.target as Node;
+      if (!infoRef.current?.contains(target) && !tooltipRef.current?.contains(target)) {
+        setRulesPinned(false);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setRulesPinned(false);
@@ -111,15 +153,21 @@ export function SprAnswerInput({
               i
             </span>
           </button>
-          <div
-            id={`${id}-rules`}
-            role="tooltip"
-            className={`absolute z-30 bottom-full mb-2 right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl px-5 py-4 text-[15px] leading-relaxed text-slate-600 dark:text-slate-300 transition-opacity ${
-              rulesOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'
-            }`}
-          >
-            {SPR_RULES}
-          </div>
+          {typeof document !== 'undefined' &&
+            createPortal(
+              <div
+                ref={tooltipRef}
+                id={`${id}-rules`}
+                role="tooltip"
+                style={tooltipPos ? { top: tooltipPos.top, left: tooltipPos.left } : { top: 0, left: 0 }}
+                className={`fixed z-[60] w-[min(24rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl px-5 py-4 text-[15px] leading-relaxed text-slate-600 dark:text-slate-300 transition-opacity ${
+                  rulesOpen && tooltipPos ? 'opacity-100' : 'opacity-0 pointer-events-none invisible'
+                }`}
+              >
+                {SPR_RULES}
+              </div>,
+              document.body
+            )}
         </div>
 
         {showSubmit && onSubmit && (
