@@ -35,6 +35,7 @@ import {
 } from './DesmosGuideModal.tsx';
 import { AdminQuestionEditModal, type EditableAdminQuestion } from './AdminQuestionEditModal.tsx';
 import { GraphingCalculatorPanel } from './GraphingCalculatorPanel.tsx';
+import { MathReferenceSheet, ReferenceSheetButton } from './MathReferenceSheet.tsx';
 import { DailyGoalBar } from './DailyGoalBar.tsx';
 import { QuestionToolsBar } from './QuestionToolsBar.tsx';
 import { QuestionNotesPanel } from './QuestionNotesPanel.tsx';
@@ -168,6 +169,7 @@ export function QuestionEngineModal({
   const [reportDetails, setReportDetails] = useState('');
   const [reportSaved, setReportSaved] = useState(false);
   const [desmosOpen, setDesmosOpen] = useState(false);
+  const [referenceOpen, setReferenceOpen] = useState(false);
   const [desmosGuideOpen, setDesmosGuideOpen] = useState(false);
   const [highlightMode, setHighlightMode] = useState(false);
   const [activeHighlightColor, setActiveHighlightColor] = useState<HighlightColor>('yellow');
@@ -606,6 +608,8 @@ export function QuestionEngineModal({
         setNavOpen(false);
       } else if (key === 'C' && currentQ?.subjectName === 'Math') {
         setDesmosOpen((o) => !o);
+      } else if (key === 'R' && currentQ?.subjectName === 'Math') {
+        setReferenceOpen((o) => !o);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -864,6 +868,10 @@ export function QuestionEngineModal({
               <span className="hidden sm:inline">Calculator</span>
             </button>
           )}
+          {currentQ.subjectName === 'Math' && (
+            <ReferenceSheetButton shortcut="R" active={referenceOpen} onClick={() => setReferenceOpen((o) => !o)} />
+          )}
+          <MathReferenceSheet isOpen={referenceOpen} onClose={() => setReferenceOpen(false)} />
           <button
             onClick={toggleBookmark}
             title="Bookmark question (B)"

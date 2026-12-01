@@ -14,6 +14,7 @@ import type { NavRoute } from '../components/SidebarLayout.tsx';
 import { EngineQuestion, QuestionEngineModal } from '../components/QuestionEngineModal.tsx';
 import { restoreActiveSession } from '../lib/engineSession.ts';
 import { GraphingCalculatorPanel } from '../components/GraphingCalculatorPanel.tsx';
+import { MathReferenceSheet, ReferenceSheetButton } from '../components/MathReferenceSheet.tsx';
 import { DailyGoalBar } from '../components/DailyGoalBar.tsx';
 
 interface TopicItem {
@@ -63,6 +64,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [desmosOpen, setDesmosOpen] = useState(false);
+  const [referenceOpen, setReferenceOpen] = useState(false);
 
   // Filters
   const [difficulty, setDifficulty] = useState<'all' | 'easy' | 'medium' | 'hard' | 'boss'>('all');
@@ -313,6 +315,10 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
               <span>Graphing Calculator</span>
             </button>
           )}
+          {subjectSlug === 'math' && (
+            <ReferenceSheetButton size="md" active={referenceOpen} onClick={() => setReferenceOpen((o) => !o)} />
+          )}
+          <MathReferenceSheet isOpen={referenceOpen} onClose={() => setReferenceOpen(false)} />
           <div className="relative">
             <button
               onClick={() => setMoreMenuOpen((o) => !o)}

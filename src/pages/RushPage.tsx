@@ -37,6 +37,7 @@ import {
 } from '../components/DesmosGuideModal.tsx';
 import { hasDesmosGuide } from '../lib/desmosGuide.ts';
 import { GraphingCalculatorPanel } from '../components/GraphingCalculatorPanel.tsx';
+import { MathReferenceSheet, ReferenceSheetButton } from '../components/MathReferenceSheet.tsx';
 import { QuestionToolsBar } from '../components/QuestionToolsBar.tsx';
 import { QuestionNotesPanel } from '../components/QuestionNotesPanel.tsx';
 import {
@@ -261,6 +262,7 @@ export function RushPage({
   const [hideReviewAnswer, setHideReviewAnswer] = useState(false);
   const [starting, setStarting] = useState(false);
   const [desmosOpen, setDesmosOpen] = useState(false);
+  const [referenceOpen, setReferenceOpen] = useState(false);
   const [highlightMode, setHighlightMode] = useState(false);
   const [activeHighlightColor, setActiveHighlightColor] = useState<HighlightColor>('yellow');
   const [notesOpen, setNotesOpen] = useState(false);
@@ -813,6 +815,10 @@ export function RushPage({
                 <span className="hidden sm:inline">Calculator</span>
               </button>
             )}
+            {q.subjectName === 'Math' && (
+              <ReferenceSheetButton active={referenceOpen} onClick={() => setReferenceOpen((o) => !o)} />
+            )}
+            <MathReferenceSheet isOpen={referenceOpen} onClose={() => setReferenceOpen(false)} />
 
             {!focusMode ? (
               <>

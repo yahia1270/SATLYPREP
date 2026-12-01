@@ -22,6 +22,7 @@ import { isUpgradeRequiredError, peekStaleGet, useAuth } from '../context/AuthCo
 import { MathText } from '../components/MathText.tsx';
 import { StepByStepExplanation } from '../components/StepByStepExplanation.tsx';
 import { GraphingCalculatorPanel } from '../components/GraphingCalculatorPanel.tsx';
+import { MathReferenceSheet, ReferenceSheetButton } from '../components/MathReferenceSheet.tsx';
 import { QuestionToolsBar } from '../components/QuestionToolsBar.tsx';
 import { QuestionNotesPanel } from '../components/QuestionNotesPanel.tsx';
 import {
@@ -132,6 +133,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
   const [transitionBanner, setTransitionBanner] = useState<string | null>(null);
   const [submittingModule, setSubmittingModule] = useState(false);
   const [desmosOpen, setDesmosOpen] = useState(false);
+  const [referenceOpen, setReferenceOpen] = useState(false);
   const [highlightMode, setHighlightMode] = useState(false);
   const [activeHighlightColor, setActiveHighlightColor] = useState<HighlightColor>('yellow');
   const [notesOpen, setNotesOpen] = useState(false);
@@ -648,6 +650,10 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                 <span>Calculator</span>
               </button>
             )}
+            {activeTest.module.section === 'math' && (
+              <ReferenceSheetButton active={referenceOpen} onClick={() => setReferenceOpen((o) => !o)} />
+            )}
+            <MathReferenceSheet isOpen={referenceOpen} onClose={() => setReferenceOpen(false)} />
             {isUntimed ? (
               <div className="flex items-center gap-1.5 font-mono text-sm font-semibold tabular-nums px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                 <TimerOff className="h-4 w-4 text-slate-500 dark:text-slate-400" />
