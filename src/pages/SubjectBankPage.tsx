@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { isUpgradeRequiredError, peekStaleGet, useAuth } from '../context/AuthContext.tsx';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
-import { EngineQuestion, QuestionEngineModal } from '../components/QuestionEngineModal.tsx';
+import { EngineQuestion, QuestionEngineModal, startRetrySession } from '../components/QuestionEngineModal.tsx';
 import { restoreActiveSession } from '../lib/engineSession.ts';
 import { GraphingCalculatorPanel } from '../components/GraphingCalculatorPanel.tsx';
 import { MathReferenceSheet, ReferenceSheetButton } from '../components/MathReferenceSheet.tsx';
@@ -949,20 +949,16 @@ export function SubjectBankPage({ subjectSlug, onNavigate }: SubjectBankPageProp
       {/* Active Question Engine Modal */}
       {activeSession && (
         <QuestionEngineModal
+          key={activeSession.sessionId}
           persistScope={`bank-${subjectSlug}`}
           sessionId={activeSession.sessionId}
           title={activeSession.title}
           questions={activeSession.questions}
           onClose={() => setActiveSession(null)}
           onSessionUpdated={loadBank}
-          onRetryIncorrect={(qIds) => {
-            const capped = qIds.slice(0, 50);
-            launchPractice({
-              mode: 'custom',
-              title: `${subjectTitle} — Mistake Retry`,
-              questionIds: capped,
-              quantity: capped.length,
-            });
+          onRetryIncorrect={async (qIds) => {
+            const next = await startRetrySession(apiFetch, qIds);
+            setActiveSession({ ...next, title: `${subjectTitle} — Mistake Retry` });
           }}
         />
       )}

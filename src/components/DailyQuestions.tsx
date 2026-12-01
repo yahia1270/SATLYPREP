@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { MathText } from './MathText.tsx';
-import { EngineQuestion, QuestionEngineModal } from './QuestionEngineModal.tsx';
+import { EngineQuestion, QuestionEngineModal, startRetrySession } from './QuestionEngineModal.tsx';
 import { restoreActiveSession } from '../lib/engineSession.ts';
 
 export interface DailyQuestionCardData {
@@ -161,6 +161,7 @@ export function DailyChallengePopup() {
   const [error, setError] = useState<string | null>(null);
   const [activeSession, setActiveSession] = useState<{
     sessionId: number;
+    title?: string;
     questions: EngineQuestion[];
   } | null>(() => restoreActiveSession('daily-popup'));
 
@@ -352,12 +353,16 @@ export function DailyChallengePopup() {
 
       {activeSession && (
         <QuestionEngineModal
+          key={activeSession.sessionId}
           persistScope="daily-popup"
           sessionId={activeSession.sessionId}
-          title="Daily Questions · RW & Math"
+          title={activeSession.title || 'Daily Questions · RW & Math'}
           questions={activeSession.questions}
           onClose={handleEngineClose}
-          onRetryIncorrect={() => {}}
+          onRetryIncorrect={async (ids) => {
+            const next = await startRetrySession(apiFetch, ids);
+            setActiveSession({ ...next, title: 'Daily Questions · Retry Missed' });
+          }}
           onSessionUpdated={() => {
             window.dispatchEvent(new CustomEvent('satly:daily-updated'));
             loadDaily();
@@ -376,6 +381,7 @@ export function DailyQuestionsSection() {
   const [error, setError] = useState<string | null>(null);
   const [activeSession, setActiveSession] = useState<{
     sessionId: number;
+    title?: string;
     questions: EngineQuestion[];
   } | null>(() => restoreActiveSession('daily-page'));
 
@@ -521,15 +527,19 @@ export function DailyQuestionsSection() {
 
       {activeSession && (
         <QuestionEngineModal
+          key={activeSession.sessionId}
           persistScope="daily-page"
           sessionId={activeSession.sessionId}
-          title="Daily Questions · RW & Math"
+          title={activeSession.title || 'Daily Questions · RW & Math'}
           questions={activeSession.questions}
           onClose={() => {
             setActiveSession(null);
             loadDaily();
           }}
-          onRetryIncorrect={() => {}}
+          onRetryIncorrect={async (ids) => {
+            const next = await startRetrySession(apiFetch, ids);
+            setActiveSession({ ...next, title: 'Daily Questions · Retry Missed' });
+          }}
           onSessionUpdated={() => {
             loadDaily();
           }}

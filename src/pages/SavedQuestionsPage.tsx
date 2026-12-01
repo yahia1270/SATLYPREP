@@ -14,7 +14,7 @@ import {
 import { isUpgradeRequiredError, peekStaleGet, useAuth } from '../context/AuthContext.tsx';
 import { MathText } from '../components/MathText.tsx';
 import { StepByStepExplanation } from '../components/StepByStepExplanation.tsx';
-import { EngineQuestion, QuestionEngineModal } from '../components/QuestionEngineModal.tsx';
+import { EngineQuestion, QuestionEngineModal, startRetrySession } from '../components/QuestionEngineModal.tsx';
 import { restoreActiveSession } from '../lib/engineSession.ts';
 import { QuestionNotesPanel } from '../components/QuestionNotesPanel.tsx';
 import {
@@ -831,15 +831,17 @@ export function SavedQuestionsPage() {
 
       {activeSession && (
         <QuestionEngineModal
+          key={activeSession.sessionId}
           persistScope={'saved'}
           sessionId={activeSession.sessionId}
           title={activeSession.title}
           questions={activeSession.questions}
           onClose={() => setActiveSession(null)}
           onSessionUpdated={loadAll}
-          onRetryIncorrect={(ids) => {
-            setActiveSession(null);
-            startPracticeFromIds('mistakes', ids, 'Retry Missed Questions');
+          onRetryIncorrect={async (ids) => {
+            const next = await startRetrySession(apiFetch, ids);
+            setActiveSession({ ...next, title: 'Retry Missed Questions' });
+            loadAll();
           }}
         />
       )}

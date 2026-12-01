@@ -118,12 +118,41 @@ interface RevealResponse {
   choices: EngineChoice[];
 }
 
+/**
+ * Starts a practice session containing exactly the given questions (e.g. the
+ * ones just missed). Uses "custom" mode with every filter neutral, so the
+ * page's current filters or "last attempt" state can't drop the ids.
+ */
+export async function startRetrySession(
+  apiFetch: <T = unknown>(url: string, options?: RequestInit) => Promise<T>,
+  questionIds: number[],
+): Promise<{ sessionId: number; questions: EngineQuestion[] }> {
+  const ids = questionIds.slice(0, 50);
+  const res = await apiFetch<{ session: { id: number }; questions: EngineQuestion[] }>(
+    '/api/question-bank/practice/start',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        mode: 'custom',
+        questionIds: ids,
+        quantity: ids.length,
+        difficulty: 'all',
+        completion: 'all',
+        questionType: 'all',
+        order: 'sequential',
+      }),
+    },
+  );
+  return { sessionId: res.session.id, questions: res.questions };
+}
+
 interface QuestionEngineModalProps {
   sessionId: number;
   title: string;
   questions: EngineQuestion[];
   onClose: () => void;
-  onRetryIncorrect: (questionIds: number[]) => void;
+  /** Starts a new session with the given question ids. Throw (or reject) to show an error. */
+  onRetryIncorrect: (questionIds: number[]) => void | Promise<void>;
   onSessionUpdated: () => void;
   /** When set, the session + current position survive a page refresh. */
   persistScope?: string;
@@ -170,6 +199,8 @@ export function QuestionEngineModal({
   const [reportSaved, setReportSaved] = useState(false);
   const [desmosOpen, setDesmosOpen] = useState(false);
   const [referenceOpen, setReferenceOpen] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
   const [desmosGuideOpen, setDesmosGuideOpen] = useState(false);
   const [highlightMode, setHighlightMode] = useState(false);
   const [activeHighlightColor, setActiveHighlightColor] = useState<HighlightColor>('yellow');
@@ -743,14 +774,35 @@ export function QuestionEngineModal({
               })}
             </div>
 
+            {retryError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/40 px-4 py-2.5 text-sm text-rose-700 dark:text-rose-300"
+              >
+                {retryError}
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-end gap-3">
               {incorrectIds.length > 0 && (
                 <button
-                  onClick={() => onRetryIncorrect(incorrectIds)}
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  disabled={retrying}
+                  onClick={async () => {
+                    setRetrying(true);
+                    setRetryError(null);
+                    try {
+                      await onRetryIncorrect(incorrectIds);
+                    } catch (err) {
+                      setRetryError(
+                        err instanceof Error ? err.message : 'Could not start a retry session.'
+                      );
+                    } finally {
+                      setRetrying(false);
+                    }
+                  }}
+                  className="flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 disabled:cursor-wait"
                 >
-                  <RotateCcw className="h-4 w-4" />
-                  <span>Retry Missed ({incorrectIds.length})</span>
+                  <RotateCcw className={`h-4 w-4 ${retrying ? 'animate-spin' : ''}`} />
+                  <span>{retrying ? 'Starting…' : `Retry Missed (${incorrectIds.length})`}</span>
                 </button>
               )}
               <button
