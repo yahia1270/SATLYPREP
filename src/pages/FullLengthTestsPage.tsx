@@ -16,6 +16,12 @@ import {
   Lock,
   Pencil,
   TimerOff,
+  Pause,
+  Maximize,
+  Bookmark,
+  ChevronDown,
+  ChevronUp,
+  MapPin,
   XCircle,
 } from 'lucide-react';
 import { isUpgradeRequiredError, peekStaleGet, useAuth } from '../context/AuthContext.tsx';
@@ -40,6 +46,12 @@ import {
   type SelectableExamModule,
 } from '../components/ExamStartWizardModal.tsx';
 import { useQuestionAnnotations } from '../hooks/useQuestionAnnotations.ts';
+import {
+  exitExamFullscreen,
+  fullscreenSupported,
+  requestExamFullscreen,
+  useExamFullscreenPause,
+} from '../hooks/useExamFullscreen.ts';
 import type { HighlightColor } from '../types/annotations.ts';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 
@@ -137,6 +149,13 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
   const [highlightMode, setHighlightMode] = useState(false);
   const [activeHighlightColor, setActiveHighlightColor] = useState<HighlightColor>('yellow');
   const [notesOpen, setNotesOpen] = useState(false);
+  // Bluebook-style exam chrome
+  const [timerHidden, setTimerHidden] = useState(false);
+  const [directionsOpen, setDirectionsOpen] = useState(false);
+  const [navigatorOpen, setNavigatorOpen] = useState(false);
+  const [reviewPageOpen, setReviewPageOpen] = useState(false);
+  const [eliminatorOn, setEliminatorOn] = useState(false);
+  const [eliminatedByQ, setEliminatedByQ] = useState<Record<number, string[]>>({});
 
   const {
     annotationsByQ,
@@ -355,9 +374,52 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
     }
   }, [activeTest, apiFetch, loadExams, submittingModule]);
 
-  // Timer tick: counts down in timed mode (auto-submits at 0), counts up in untimed mode (pauses while admin edits)
+  // Bluebook-style full screen: leaving it, switching tabs or minimizing pauses the module clock
+  // (on the server too) and hides the questions until the student returns.
+  const examLive = view === 'testing' && Boolean(activeTest) && !examBreak;
+  const { paused: examPaused } = useExamFullscreenPause({
+    active: examLive,
+    onPause: () => {
+      if (!activeTest) return;
+      void apiFetch(`/api/exams/attempts/${activeTest.attempt.id}/pause`, { method: 'POST' }).catch(
+        () => {}
+      );
+    },
+    onResume: () => {
+      if (!activeTest) return;
+      questionShownAtRef.current = Date.now();
+      apiFetch<{ remainingSec: number | null; elapsedSec: number }>(
+        `/api/exams/attempts/${activeTest.attempt.id}/resume`,
+        { method: 'POST' }
+      )
+        .then((res) => {
+          if (!examLiveRef.current) return;
+          if (activeTest.attempt.timerMode === 'untimed' || res.remainingSec === null) {
+            setUntimedElapsedSec(res.elapsedSec);
+          } else {
+            setSecondsLeft(res.remainingSec);
+          }
+        })
+        .catch(() => {});
+    },
+  });
+  const examLiveRef = useRef(examLive);
+  examLiveRef.current = examLive;
+
   useEffect(() => {
-    if (view !== 'testing' || !activeTest || editingQuestionId !== null || examBreak) return;
+    if (view !== 'testing') exitExamFullscreen();
+  }, [view]);
+
+  // A new module starts on its first question, not on the review page.
+  useEffect(() => {
+    setReviewPageOpen(false);
+    setNavigatorOpen(false);
+    setDirectionsOpen(false);
+  }, [activeTest?.module.id]);
+
+  // Timer tick: counts down in timed mode (auto-submits at 0), counts up in untimed mode (pauses while admin edits or the exam is paused)
+  useEffect(() => {
+    if (view !== 'testing' || !activeTest || editingQuestionId !== null || examBreak || examPaused) return;
     const isUntimed = activeTest.attempt.timerMode === 'untimed' || secondsLeft === null;
     const interval = setInterval(() => {
       if (isUntimed) {
@@ -374,7 +436,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
       }
     }, 1000);
     return () => clearInterval(interval);
-  }, [activeTest, editingQuestionId, examBreak, secondsLeft, submitCurrentModule, view]);
+  }, [activeTest, editingQuestionId, examBreak, examPaused, secondsLeft, submitCurrentModule, view]);
 
   const startOrResumeExam = async (
     exam: ExamSummary,
@@ -385,6 +447,8 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
       await signInWithGoogle();
       return;
     }
+    // Enter full screen now, while the click still counts as a user gesture.
+    void requestExamFullscreen();
     setStartingExam(true);
     setError(null);
     try {
@@ -420,6 +484,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
       setView('testing');
     } catch (err) {
       setWizardExam(null);
+      exitExamFullscreen();
       if (!isUpgradeRequiredError(err)) {
         setError(err instanceof Error ? err.message : 'Unable to start practice test');
       }
@@ -551,6 +616,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
 
   const endBreak = useCallback(async () => {
     if (!examBreak || resumingFromBreak || !activeTest) return;
+    void requestExamFullscreen();
     setResumingFromBreak(true);
     setBreakError(null);
     try {
@@ -611,314 +677,529 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
 
   if (view === 'testing' && activeTest) {
     const q = activeTest.questions[currentIdx];
+    const isMath = activeTest.module.section === 'math';
     const answeredCount = activeTest.questions.filter((item) => item.selectedChoice !== null).length;
     const currentAnnotation = q
       ? annotationsByQ[q.id] || { highlights: [], noteText: '' }
       : { highlights: [], noteText: '' };
     const isUntimed = activeTest.attempt.timerMode === 'untimed' || secondsLeft === null;
+    // Like Bluebook: the timer can be hidden, but it comes back for the last 5 minutes.
+    const finalMinutes = !isUntimed && (secondsLeft ?? 0) <= 300;
+    const showTimer = !timerHidden || finalMinutes;
+    const isLastQuestion = currentIdx + 1 >= activeTest.questions.length;
+    const eliminated = q ? eliminatedByQ[q.id] ?? [] : [];
+    const calcDocked = isMath && desmosOpen;
+    const studentName = profile?.displayName?.trim() || 'Student';
+    const pillButton =
+      'px-5 py-2 rounded-full bg-[#2f4fbf] hover:bg-[#2643a8] text-white text-sm font-semibold';
+    const dashedRule =
+      'shrink-0 h-[3px] bg-[repeating-linear-gradient(90deg,#2f4fbf_0_12px,transparent_12px_16px,#f5b700_16px_28px,transparent_28px_32px,#0f9d8a_32px_44px,transparent_44px_48px)]';
 
-    return (
-      <div className="space-y-4">
-        {/* Top Simulator Bar */}
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">
-              {activeTest.exam.title}
-              {activeTest.modulePosition && activeTest.totalModulesInRun
-                ? ` · Module ${activeTest.modulePosition} of ${activeTest.totalModulesInRun}`
-                : ''}
-            </div>
-            <div className="text-sm font-display font-bold text-slate-900 dark:text-white">
-              {activeTest.module.title}
-            </div>
-          </div>
+    const toggleEliminated = (questionId: number, label: string) =>
+      setEliminatedByQ((prev) => {
+        const cur = prev[questionId] ?? [];
+        return {
+          ...prev,
+          [questionId]: cur.includes(label) ? cur.filter((l) => l !== label) : [...cur, label],
+        };
+      });
 
-          <div className="flex items-center gap-3">
-            <div className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums hidden sm:block">
-              {answeredCount}/{activeTest.questions.length} answered
-            </div>
-            {activeTest.module.section === 'math' && (
+    const goToQuestion = (idx: number) => {
+      setCurrentIdx(idx);
+      setReviewPageOpen(false);
+      setNavigatorOpen(false);
+    };
+
+    const questionGrid = (
+      <div className="flex flex-wrap gap-x-3 gap-y-5 pt-2">
+        {activeTest.questions.map((item, idx) => {
+          const isCurr = idx === currentIdx && !reviewPageOpen;
+          const isAns = item.selectedChoice !== null;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => goToQuestion(idx)}
+              aria-label={`Question ${item.order}${isAns ? ', answered' : ', unanswered'}${
+                item.isMarkedForReview ? ', marked for review' : ''
+              }${isCurr ? ', current' : ''}`}
+              className={`relative h-9 w-9 flex items-center justify-center text-sm font-bold tabular-nums transition-colors ${
+                isAns
+                  ? 'bg-[#2f4fbf] text-white border border-[#2f4fbf]'
+                  : 'border border-dashed border-slate-500 text-[#2f4fbf] dark:text-blue-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              {isCurr && (
+                <MapPin className="absolute -top-4 left-1/2 -translate-x-1/2 h-3.5 w-3.5 fill-slate-900 text-slate-900 dark:fill-white dark:text-white" />
+              )}
+              {item.order}
+              {item.isMarkedForReview && (
+                <Bookmark className="absolute -top-1.5 -right-1.5 h-3.5 w-3.5 fill-rose-600 text-rose-600" />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    );
+
+    const gridLegend = (
+      <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-slate-600 dark:text-slate-300">
+        <span className="inline-flex items-center gap-1.5">
+          <MapPin className="h-3.5 w-3.5 fill-slate-900 text-slate-900 dark:fill-white dark:text-white" /> Current
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-3.5 w-3.5 border border-dashed border-slate-500" /> Unanswered
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <Bookmark className="h-3.5 w-3.5 fill-rose-600 text-rose-600" /> For Review
+        </span>
+      </div>
+    );
+
+    const notesPanel =
+      notesOpen && !isMath && q ? (
+        <QuestionNotesPanel
+          noteText={currentAnnotation.noteText}
+          onChangeNote={(val) => updateNoteText(q.id, val)}
+          onBlurNote={() => flushSave(q.id)}
+          onClose={() => setNotesOpen(false)}
+          saveState={saveStateByQ[q.id] || 'idle'}
+          signedIn={Boolean(profile)}
+          questionCode={q.code}
+        />
+      ) : null;
+
+    const questionPane = q && (
+      <div className="space-y-5">
+        <div className="flex items-center gap-3 bg-slate-100 dark:bg-slate-800/80 pr-2">
+          <span className="h-9 w-9 shrink-0 flex items-center justify-center bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold tabular-nums">
+            {q.order}
+          </span>
+          <button
+            type="button"
+            onClick={toggleReviewFlag}
+            aria-pressed={q.isMarkedForReview}
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:underline"
+          >
+            <Bookmark
+              className={`h-4 w-4 ${q.isMarkedForReview ? 'fill-rose-600 text-rose-600' : 'text-slate-700 dark:text-slate-300'}`}
+            />
+            Mark for Review
+          </button>
+          <div className="ml-auto flex items-center gap-2">
+            {profile?.role === 'admin' && (
               <button
-                onClick={() => setDesmosOpen((o) => !o)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                  desmosOpen
-                    ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-300'
-                    : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
+                type="button"
+                onClick={() => setEditingQuestionId(q.id)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/50"
               >
-                <Calculator className="h-3.5 w-3.5" />
-                <span>Calculator</span>
+                <Pencil className="h-3.5 w-3.5" /> Edit
               </button>
             )}
-            {activeTest.module.section === 'math' && (
-              <ReferenceSheetButton active={referenceOpen} onClick={() => setReferenceOpen((o) => !o)} />
-            )}
-            <MathReferenceSheet isOpen={referenceOpen} onClose={() => setReferenceOpen(false)} />
-            {isUntimed ? (
-              <div className="flex items-center gap-1.5 font-mono text-sm font-semibold tabular-nums px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                <TimerOff className="h-4 w-4 text-slate-500 dark:text-slate-400" />
-                <span>Untimed · {formatTimer(untimedElapsedSec)}</span>
-              </div>
-            ) : (
-              <div
-                className={`flex items-center gap-1.5 font-mono text-base font-bold tabular-nums px-3 py-1.5 rounded-lg ${
-                  (secondsLeft ?? 0) <= 120
-                    ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400'
-                    : 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white'
+            {!isSprQuestionType(q.questionType) && (
+              <button
+                type="button"
+                onClick={() => setEliminatorOn((v) => !v)}
+                aria-pressed={eliminatorOn}
+                title="Cross out answer choices"
+                className={`px-1.5 py-0.5 rounded border text-[11px] font-bold line-through decoration-2 ${
+                  eliminatorOn
+                    ? 'border-[#2f4fbf] bg-[#2f4fbf] text-white'
+                    : 'border-slate-500 text-slate-700 dark:text-slate-200'
                 }`}
               >
-                <Clock className="h-4 w-4" />
-                <span>{formatTimer(secondsLeft ?? 0)}</span>
-              </div>
+                ABC
+              </button>
             )}
-            <button
-              onClick={() => setConfirmOpen(true)}
-              className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold"
-            >
-              Submit Module
-            </button>
           </div>
         </div>
+        <div className="border-t border-dashed border-slate-300 dark:border-slate-700" />
+
+        {q.diagramUrl && (isMath || !q.passageText) && <QuestionDiagram url={q.diagramUrl} />}
+
+        <div className="text-[16px] leading-relaxed">
+          <MathText
+            text={q.promptText}
+            highlights={isMath ? [] : currentAnnotation.highlights.filter((h) => h.target === 'prompt')}
+            highlightMode={highlightMode}
+            activeColor={activeHighlightColor}
+            onAddHighlight={
+              isMath
+                ? undefined
+                : (start, end, color, txt) => addHighlight(q.id, 'prompt', start, end, color, txt)
+            }
+            onRecolorHighlight={(hId, color) => recolorHighlight(q.id, hId, color)}
+            onRemoveHighlight={(hId) => removeHighlight(q.id, hId)}
+          />
+        </div>
+
+        {isSprQuestionType(q.questionType) && (
+          <div className="max-w-md">
+            <SprAnswerInput
+              key={q.id}
+              value={q.selectedChoice ?? ''}
+              showSubmit={false}
+              onChange={handleSprInput}
+            />
+          </div>
+        )}
+
+        <div className="space-y-3">
+          {(isSprQuestionType(q.questionType) ? [] : q.choices).map((c) => {
+            const selected = q.selectedChoice === c.label;
+            const crossed = eliminated.includes(c.label);
+            return (
+              <div key={c.label} className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (crossed) toggleEliminated(q.id, c.label);
+                    handleSelectAnswer(c.label);
+                  }}
+                  aria-pressed={selected}
+                  className={`relative flex-1 text-left rounded-lg transition-colors ${
+                    selected
+                      ? 'border-[3px] border-[#2f4fbf] p-[10px]'
+                      : 'border border-slate-400 dark:border-slate-600 p-3 hover:border-slate-700 dark:hover:border-slate-400'
+                  } ${crossed ? 'opacity-50' : ''}`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`h-7 w-7 rounded-full text-sm font-bold flex items-center justify-center shrink-0 border-2 ${
+                        selected
+                          ? 'bg-[#2f4fbf] border-[#2f4fbf] text-white'
+                          : 'border-slate-700 dark:border-slate-300 text-slate-800 dark:text-slate-100'
+                      }`}
+                    >
+                      {c.label}
+                    </span>
+                    <div className="text-[15px]">
+                      <MathText text={c.choiceText} />
+                    </div>
+                  </div>
+                  {crossed && (
+                    <span className="pointer-events-none absolute left-1 right-1 top-1/2 h-0.5 bg-slate-800 dark:bg-slate-200" />
+                  )}
+                </button>
+                {eliminatorOn &&
+                  (crossed ? (
+                    <button
+                      type="button"
+                      onClick={() => toggleEliminated(q.id, c.label)}
+                      className="w-10 text-xs font-bold underline text-slate-800 dark:text-slate-100"
+                    >
+                      Undo
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => toggleEliminated(q.id, c.label)}
+                      aria-label={`Cross out choice ${c.label}`}
+                      className="relative w-10 flex justify-center"
+                    >
+                      <span className="h-6 w-6 rounded-full border border-slate-700 dark:border-slate-300 text-[11px] font-bold flex items-center justify-center">
+                        {c.label}
+                      </span>
+                      <span className="absolute top-1/2 left-1.5 right-1.5 h-px bg-slate-800 dark:bg-slate-200" />
+                    </button>
+                  ))}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+
+    const passagePane = q?.passageText ? (
+      <div className="space-y-4">
+        {notesPanel}
+        {q.diagramUrl && !isMath && <QuestionDiagram url={q.diagramUrl} />}
+        <div className="text-[16px] leading-relaxed">
+          <MathText
+            text={q.passageText}
+            highlights={isMath ? [] : currentAnnotation.highlights.filter((h) => h.target === 'passage')}
+            highlightMode={highlightMode}
+            activeColor={activeHighlightColor}
+            onAddHighlight={
+              isMath
+                ? undefined
+                : (start, end, color, txt) => addHighlight(q.id, 'passage', start, end, color, txt)
+            }
+            onRecolorHighlight={(hId, color) => recolorHighlight(q.id, hId, color)}
+            onRemoveHighlight={(hId) => removeHighlight(q.id, hId)}
+          />
+        </div>
+      </div>
+    ) : null;
+
+    return (
+      <div className="fixed inset-0 z-[55] flex flex-col bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+        {/* Top bar */}
+        <header className="relative shrink-0 h-16 px-4 sm:px-8 flex items-center justify-between gap-4 bg-[#e6ecf8] dark:bg-slate-900">
+          <div className="min-w-0">
+            <div className="text-[15px] font-semibold truncate">
+              {activeTest.modulePosition && activeTest.totalModulesInRun
+                ? `Module ${activeTest.modulePosition} of ${activeTest.totalModulesInRun}: `
+                : ''}
+              {activeTest.module.title}
+            </div>
+            <button
+              type="button"
+              onClick={() => setDirectionsOpen((o) => !o)}
+              aria-expanded={directionsOpen}
+              className="inline-flex items-center gap-0.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:underline"
+            >
+              Directions{' '}
+              <ChevronDown className={`h-4 w-4 transition-transform ${directionsOpen ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
+
+          <div className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center">
+            {isUntimed ? (
+              <div className="flex items-center gap-1.5 font-mono text-base font-semibold tabular-nums">
+                <TimerOff className="h-4 w-4" /> {formatTimer(untimedElapsedSec)}
+              </div>
+            ) : showTimer ? (
+              <div
+                role="timer"
+                className={`text-xl font-bold tabular-nums leading-tight ${
+                  finalMinutes ? 'text-rose-600 dark:text-rose-400' : ''
+                }`}
+              >
+                {formatTimer(secondsLeft ?? 0)}
+              </div>
+            ) : (
+              <Clock className="h-6 w-6" aria-label="Timer hidden" />
+            )}
+            {!isUntimed && !finalMinutes && (
+              <button
+                type="button"
+                onClick={() => setTimerHidden((h) => !h)}
+                className="mt-0.5 px-2.5 rounded-full border border-slate-500 text-[11px] font-semibold hover:bg-white/60 dark:hover:bg-slate-800"
+              >
+                {timerHidden ? 'Show' : 'Hide'}
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {isMath ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setDesmosOpen((o) => !o)}
+                  aria-pressed={desmosOpen}
+                  className={`flex flex-col items-center px-2 py-1 rounded text-[11px] font-medium hover:bg-white/60 dark:hover:bg-slate-800 ${
+                    desmosOpen ? 'text-[#2f4fbf] dark:text-blue-300' : ''
+                  }`}
+                >
+                  <Calculator className="h-5 w-5" />
+                  Calculator
+                </button>
+                <ReferenceSheetButton active={referenceOpen} onClick={() => setReferenceOpen((o) => !o)} />
+              </>
+            ) : (
+              q && (
+                <QuestionToolsBar
+                  highlightMode={highlightMode}
+                  onToggleHighlightMode={() => setHighlightMode((h) => !h)}
+                  activeColor={activeHighlightColor}
+                  onSelectColor={setActiveHighlightColor}
+                  highlightCount={currentAnnotation.highlights.length}
+                  onClearHighlights={() => clearHighlights(q.id)}
+                  notesOpen={notesOpen}
+                  onToggleNotes={() => setNotesOpen((n) => !n)}
+                  hasNote={currentAnnotation.noteText.trim().length > 0}
+                  compact
+                />
+              )
+            )}
+          </div>
+          <MathReferenceSheet isOpen={referenceOpen} onClose={() => setReferenceOpen(false)} />
+
+          {directionsOpen && (
+            <>
+              <button
+                type="button"
+                aria-label="Close directions"
+                className="fixed inset-0 z-10 cursor-default"
+                onClick={() => setDirectionsOpen(false)}
+              />
+              <div className="absolute left-4 sm:left-8 top-full mt-2 z-20 w-[min(36rem,calc(100vw-2rem))] rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-2xl p-5 space-y-3 text-sm leading-relaxed">
+                {isMath ? (
+                  <>
+                    <p>
+                      Multiple-choice questions have one correct answer. For questions without answer
+                      choices, type your answer in the box; fractions, decimals and negative numbers are
+                      all accepted.
+                    </p>
+                    <p>Use the calculator and reference sheet in the top bar whenever you need them.</p>
+                  </>
+                ) : (
+                  <p>
+                    Each question comes with a short passage, sometimes with a table or graph. Read the
+                    passage and the question, then choose the one best answer from the four choices.
+                  </p>
+                )}
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setDirectionsOpen(false)}
+                    className="px-4 py-1.5 rounded-full bg-[#fedb00] text-slate-900 text-sm font-semibold"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </header>
+        <div aria-hidden="true" className={dashedRule} />
 
         {transitionBanner && (
-          <div className="rounded-xl border border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/40 px-4 py-2.5 text-xs font-medium text-blue-800 dark:text-blue-200">
+          <div className="shrink-0 bg-blue-50 dark:bg-blue-950/40 px-4 py-2 text-center text-xs font-medium text-blue-800 dark:text-blue-200">
             {transitionBanner}
           </div>
         )}
 
-        {/* Split Testing Area: Docked Left Calculator + Right Question Workspace & Navigator */}
-        <div className="flex flex-col lg:flex-row gap-5 items-start">
-          {activeTest.module.section === 'math' && (
+        {/* Body */}
+        <main className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
+          {isMath && (
             <GraphingCalculatorPanel
               isOpen={desmosOpen}
               onClose={() => setDesmosOpen(false)}
-              className="w-full lg:w-[440px] xl:w-[490px] h-[440px] lg:h-[calc(100vh-11rem)] shrink-0 lg:sticky lg:top-4 rounded-2xl border border-slate-200 dark:border-slate-800"
+              className="w-full lg:w-[440px] xl:w-[490px] h-[440px] lg:h-full shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800"
             />
           )}
 
-          <div
-            className={`flex-1 min-w-0 w-full grid grid-cols-1 ${
-              desmosOpen && activeTest.module.section === 'math'
-                ? 'xl:grid-cols-12'
-                : 'lg:grid-cols-12'
-            } gap-5 items-start`}
-          >
-            <div
-              className={`${
-                desmosOpen && activeTest.module.section === 'math'
-                  ? 'xl:col-span-9'
-                  : 'lg:col-span-9'
-              } rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5`}
+          {reviewPageOpen ? (
+            <div className="flex-1 min-w-0 lg:overflow-y-auto px-4 py-10">
+              <div className="mx-auto max-w-3xl space-y-6 text-center">
+                <h2 className="text-3xl font-display font-bold">Check Your Work</h2>
+                <p className="text-sm text-slate-600 dark:text-slate-300">
+                  Click a question to go back to it. When you&apos;re ready to move on, click{' '}
+                  <strong>Next</strong>.
+                </p>
+                <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg p-6 text-left space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
+                    <div className="font-semibold">{activeTest.module.title} Questions</div>
+                    {gridLegend}
+                  </div>
+                  {questionGrid}
+                  <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    {answeredCount} of {activeTest.questions.length} answered
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : q && passagePane ? (
+            <div className="flex-1 min-w-0 flex flex-col md:flex-row">
+              <section className="md:w-1/2 md:overflow-y-auto px-6 sm:px-10 py-8 md:border-r-4 border-slate-200 dark:border-slate-800">
+                {passagePane}
+              </section>
+              <section className="md:w-1/2 md:overflow-y-auto px-6 sm:px-10 py-8">{questionPane}</section>
+            </div>
+          ) : (
+            <div className="flex-1 min-w-0 lg:overflow-y-auto px-6 sm:px-10 py-8">
+              <div className={`mx-auto ${calcDocked ? 'max-w-2xl' : 'max-w-3xl'} space-y-4`}>
+                {notesPanel}
+                {questionPane}
+              </div>
+            </div>
+          )}
+        </main>
+
+        {/* Bottom bar */}
+        <div aria-hidden="true" className={dashedRule} />
+        <footer className="relative shrink-0 h-16 px-4 sm:px-8 flex items-center justify-between gap-3 bg-[#e6ecf8] dark:bg-slate-900">
+          <div className="text-sm font-semibold truncate max-w-[30%]">{studentName}</div>
+
+          {!reviewPageOpen && q && (
+            <button
+              type="button"
+              onClick={() => setNavigatorOpen((o) => !o)}
+              aria-expanded={navigatorOpen}
+              className="absolute left-1/2 -translate-x-1/2 inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-sm font-semibold tabular-nums whitespace-nowrap"
             >
-            {q && (
+              Question {q.order} of {activeTest.questions.length}
+              <ChevronUp className={`h-4 w-4 transition-transform ${navigatorOpen ? '' : 'rotate-180'}`} />
+            </button>
+          )}
+
+          <div className="flex items-center gap-2">
+            {reviewPageOpen ? (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-xs font-bold px-2.5 py-1 rounded bg-slate-100 dark:bg-slate-800 tabular-nums">
-                      Question {q.order} of {activeTest.questions.length}
-                    </span>
-                    <span className="text-xs text-slate-500 dark:text-slate-400">
-                      {q.domainName}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {activeTest.module.section !== 'math' && (
-                      <QuestionToolsBar
-                        highlightMode={highlightMode}
-                        onToggleHighlightMode={() => setHighlightMode((h) => !h)}
-                        activeColor={activeHighlightColor}
-                        onSelectColor={setActiveHighlightColor}
-                        highlightCount={currentAnnotation.highlights.length}
-                        onClearHighlights={() => clearHighlights(q.id)}
-                        notesOpen={notesOpen}
-                        onToggleNotes={() => setNotesOpen((n) => !n)}
-                        hasNote={currentAnnotation.noteText.trim().length > 0}
-                        compact
-                      />
-                    )}
-                    <button
-                      onClick={toggleReviewFlag}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                        q.isMarkedForReview
-                          ? 'border-amber-400 bg-amber-50 text-amber-700 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-300'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      <Flag className={`h-3.5 w-3.5 ${q.isMarkedForReview ? 'fill-current' : ''}`} />
-                      <span>{q.isMarkedForReview ? 'Marked for Review' : 'Mark for Review'}</span>
-                    </button>
-                    {profile?.role === 'admin' && (
-                      <button
-                        type="button"
-                        onClick={() => setEditingQuestionId(q.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950/70 whitespace-nowrap shrink-0 transition-colors"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                        <span>Edit</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {notesOpen && activeTest.module.section !== 'math' && (
-                  <QuestionNotesPanel
-                    noteText={currentAnnotation.noteText}
-                    onChangeNote={(val) => updateNoteText(q.id, val)}
-                    onBlurNote={() => flushSave(q.id)}
-                    onClose={() => setNotesOpen(false)}
-                    saveState={saveStateByQ[q.id] || 'idle'}
-                    signedIn={Boolean(profile)}
-                    questionCode={q.code}
-                  />
-                )}
-
-                <div className={`grid gap-6 ${q.passageText ? 'md:grid-cols-2' : ''}`}>
-                  {q.passageText && (
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 text-[15px] leading-relaxed">
-                      <MathText
-                        text={q.passageText}
-                        highlights={activeTest.module.section === 'math' ? [] : currentAnnotation.highlights.filter((h) => h.target === 'passage')}
-                        highlightMode={highlightMode}
-                        activeColor={activeHighlightColor}
-                        onAddHighlight={activeTest.module.section === 'math' ? undefined : (start, end, color, txt) =>
-                          addHighlight(q.id, 'passage', start, end, color, txt)
-                        }
-                        onRecolorHighlight={(hId, color) => recolorHighlight(q.id, hId, color)}
-                        onRemoveHighlight={(hId) => removeHighlight(q.id, hId)}
-                      />
-                    </div>
-                  )}
-
-                  <div className="space-y-4">
-                    {q.diagramUrl && <QuestionDiagram url={q.diagramUrl} />}
-                    <div className="text-base font-medium leading-relaxed">
-                      <MathText
-                        text={q.promptText}
-                        highlights={activeTest.module.section === 'math' ? [] : currentAnnotation.highlights.filter((h) => h.target === 'prompt')}
-                        highlightMode={highlightMode}
-                        activeColor={activeHighlightColor}
-                        onAddHighlight={activeTest.module.section === 'math' ? undefined : (start, end, color, txt) =>
-                          addHighlight(q.id, 'prompt', start, end, color, txt)
-                        }
-                        onRecolorHighlight={(hId, color) => recolorHighlight(q.id, hId, color)}
-                        onRemoveHighlight={(hId) => removeHighlight(q.id, hId)}
-                      />
-                    </div>
-
-                    {isSprQuestionType(q.questionType) && (
-                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4">
-                        <SprAnswerInput
-                          key={q.id}
-                          value={q.selectedChoice ?? ''}
-                          showSubmit={false}
-                          onChange={handleSprInput}
-                        />
-                      </div>
-                    )}
-
-                    <div className="space-y-2.5">
-                      {(isSprQuestionType(q.questionType) ? [] : q.choices).map((c) => {
-                        const selected = q.selectedChoice === c.label;
-                        return (
-                          <button
-                            key={c.label}
-                            onClick={() => handleSelectAnswer(c.label)}
-                            className={`w-full text-left rounded-xl border p-3.5 transition-colors ${
-                              selected
-                                ? 'border-blue-600 bg-blue-50/70 dark:border-blue-500 dark:bg-blue-950/40'
-                                : 'border-slate-200 dark:border-slate-800 hover:border-blue-400'
-                            }`}
-                          >
-                            <div className="flex items-start gap-3">
-                              <span
-                                className={`h-6 w-6 rounded-md font-mono text-xs font-bold flex items-center justify-center shrink-0 border ${
-                                  selected
-                                    ? 'bg-blue-600 border-blue-600 text-white'
-                                    : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                                }`}
-                              >
-                                {c.label}
-                              </span>
-                              <div className="text-sm pt-0.5">
-                                <MathText text={c.choiceText} />
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800">
+                <button type="button" onClick={() => setReviewPageOpen(false)} className={pillButton}>
+                  Back
+                </button>
+                <button type="button" onClick={() => setConfirmOpen(true)} className={pillButton}>
+                  Next
+                </button>
+              </>
+            ) : (
+              <>
+                {currentIdx > 0 && (
                   <button
-                    disabled={currentIdx === 0}
+                    type="button"
                     onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold disabled:opacity-40"
+                    className={pillButton}
                   >
-                    <ArrowLeft className="h-3.5 w-3.5" /> Previous
+                    Back
                   </button>
-                  {currentIdx + 1 < activeTest.questions.length ? (
-                    <button
-                      onClick={() => setCurrentIdx((i) => i + 1)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
-                    >
-                      Next <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
-                  ) : (
-                    <button
-                      onClick={() => setConfirmOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold"
-                    >
-                      Review &amp; Submit Module
-                    </button>
-                  )}
-                </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => (isLastQuestion ? setReviewPageOpen(true) : setCurrentIdx((i) => i + 1))}
+                  className={pillButton}
+                >
+                  Next
+                </button>
               </>
             )}
           </div>
 
-          {/* Question Palette Navigator */}
-          <div
-            className={`${
-              desmosOpen && activeTest.module.section === 'math'
-                ? 'xl:col-span-3'
-                : 'lg:col-span-3'
-            } rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4`}
-          >
-            <div className="text-xs font-display font-bold text-slate-900 dark:text-white">
-              Question Navigator
-            </div>
-            <div className="grid grid-cols-5 sm:grid-cols-7 lg:grid-cols-5 gap-1.5">
-              {activeTest.questions.map((item, idx) => {
-                const isCurr = idx === currentIdx;
-                const isAns = item.selectedChoice !== null;
-                return (
+          {navigatorOpen && !reviewPageOpen && (
+            <>
+              <button
+                type="button"
+                aria-label="Close question list"
+                className="fixed inset-0 z-10 cursor-default"
+                onClick={() => setNavigatorOpen(false)}
+              />
+              <div
+                role="dialog"
+                aria-label="Question list"
+                className="absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-20 w-[min(34rem,calc(100vw-2rem))] rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-2xl p-5 space-y-4"
+              >
+                <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+                  <div className="font-semibold text-sm">{activeTest.module.title} Questions</div>
                   <button
-                    key={item.id}
-                    onClick={() => setCurrentIdx(idx)}
-                    className={`relative h-8 rounded-md font-mono text-xs font-semibold border transition-colors tabular-nums ${
-                      isCurr
-                        ? 'border-slate-900 dark:border-white ring-2 ring-blue-500/40'
-                        : isAns
-                        ? 'bg-blue-600 border-blue-600 text-white'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                    }`}
+                    type="button"
+                    onClick={() => setNavigatorOpen(false)}
+                    aria-label="Close"
+                    className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
-                    {item.order}
-                    {item.isMarkedForReview && (
-                      <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-amber-500" />
-                    )}
+                    <XCircle className="h-4 w-4" />
                   </button>
-                );
-              })}
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <div>Blue = Answered · Amber dot = Marked for Review</div>
-            </div>
-          </div>
-        </div>
-        </div>
+                </div>
+                {gridLegend}
+                <div className="border-t border-slate-200 dark:border-slate-800 pt-4">{questionGrid}</div>
+                <div className="flex justify-center pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNavigatorOpen(false);
+                      setReviewPageOpen(true);
+                    }}
+                    className="px-4 py-1.5 rounded-full border-2 border-[#2f4fbf] text-[#2f4fbf] dark:text-blue-300 dark:border-blue-400 text-sm font-semibold hover:bg-blue-50 dark:hover:bg-blue-950/40"
+                  >
+                    Go to Review Page
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </footer>
 
         {/* Submission Confirmation Modal */}
         {confirmOpen && (
@@ -952,6 +1233,37 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
           </div>
         )}
         {editModalNode}
+        {examPaused && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="exam-paused-title"
+            className="fixed inset-0 z-[100] bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6"
+          >
+            <div className="w-full max-w-md text-center space-y-4">
+              <div className="mx-auto h-12 w-12 rounded-full bg-amber-100 dark:bg-amber-950/60 flex items-center justify-center">
+                <Pause className="h-6 w-6 text-amber-600 dark:text-amber-400" />
+              </div>
+              <h2 id="exam-paused-title" className="text-xl font-display font-bold text-slate-900 dark:text-white">
+                Test paused
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                {fullscreenSupported()
+                  ? 'You left full screen or switched away from the test. Your timer is stopped and the questions are hidden until you return to full screen.'
+                  : 'You switched away from the test. Your timer is stopped and the questions are hidden until you come back.'}
+              </p>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => void requestExamFullscreen()}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"
+              >
+                <Maximize className="h-4 w-4" />
+                {fullscreenSupported() ? 'Return to full screen' : 'Resume test'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     );
   }

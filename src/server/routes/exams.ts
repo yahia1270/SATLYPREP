@@ -60,6 +60,26 @@ const examActionLimiter = createAuditedRateLimiter({
   maxAttempts: 60,
 });
 
+type ExamAttemptRow = typeof examAttempts.$inferSelect;
+
+/**
+ * Ends a pause: moves the module clock forward by the time spent paused so that time is not
+ * charged to the student. No-op when the attempt is not paused.
+ */
+async function unpauseAttempt(attempt: ExamAttemptRow): Promise<ExamAttemptRow> {
+  if (!attempt.pausedAt) return attempt;
+  const pausedMs = Math.max(0, Date.now() - new Date(attempt.pausedAt).getTime());
+  const [updated] = await db
+    .update(examAttempts)
+    .set({
+      moduleStartedAt: new Date(new Date(attempt.moduleStartedAt).getTime() + pausedMs),
+      pausedAt: null,
+    })
+    .where(eq(examAttempts.id, attempt.id))
+    .returning();
+  return updated ?? attempt;
+}
+
 async function getModulePayload(attemptId: number, moduleRow: typeof examModules.$inferSelect) {
   const eqRows = await db
     .select({
@@ -482,9 +502,13 @@ router.post('/:examId/start', requireAuth, examStartLimiter, async (req: AuthReq
           rwModule2Variant: rwVar,
           mathModule2Variant: mathVar,
           moduleStartedAt: new Date(),
+          pausedAt: null,
         })
         .returning();
     }
+
+    // Resuming after leaving mid-pause (e.g. closed the tab while out of full screen).
+    attempt = await unpauseAttempt(attempt);
 
     const { currentModule, modulePosition, totalModulesInRun } = resolveActiveModuleForAttempt(
       attempt,
@@ -858,6 +882,7 @@ router.post('/attempts/:attemptId/submit-module', requireAuth, examActionLimiter
           currentModuleNumber: nextMod.moduleNumber,
           totalTimeUsedSec: updatedTotalTime,
           moduleStartedAt: new Date(),
+          pausedAt: null,
         };
         if (nextMod.moduleNumber === 2) {
           if (nextMod.section === 'reading-writing') {
@@ -912,6 +937,7 @@ router.post('/attempts/:attemptId/submit-module', requireAuth, examActionLimiter
             rwModule2Variant: nextVariant,
             totalTimeUsedSec: updatedTotalTime,
             moduleStartedAt: new Date(),
+            pausedAt: null,
           })
           .where(eq(examAttempts.id, attemptId))
           .returning();
@@ -954,6 +980,7 @@ router.post('/attempts/:attemptId/submit-module', requireAuth, examActionLimiter
             currentModuleNumber: 1,
             totalTimeUsedSec: updatedTotalTime,
             moduleStartedAt: new Date(),
+            pausedAt: null,
           })
           .where(eq(examAttempts.id, attemptId))
           .returning();
@@ -994,6 +1021,7 @@ router.post('/attempts/:attemptId/submit-module', requireAuth, examActionLimiter
             mathModule2Variant: nextVariant,
             totalTimeUsedSec: updatedTotalTime,
             moduleStartedAt: new Date(),
+            pausedAt: null,
           })
           .where(eq(examAttempts.id, attemptId))
           .returning();
@@ -1106,6 +1134,73 @@ router.post('/attempts/:attemptId/submit-module', requireAuth, examActionLimiter
 });
 
 /**
+ * Freezes the current module's clock while the student is out of full screen or on another tab.
+ * The questions are hidden on the client until resume.
+ */
+router.post('/attempts/:attemptId/pause', requireAuth, examActionLimiter, async (req: AuthRequest, res) => {
+  try {
+    const userId = req.dbUser!.id;
+    const attemptId = parsePositiveIntId(req.params.attemptId);
+    if (!attemptId) return res.status(400).json({ error: 'Invalid exam attempt ID.' });
+
+    const [attempt] = await db
+      .select()
+      .from(examAttempts)
+      .where(and(eq(examAttempts.id, attemptId), eq(examAttempts.userId, userId)))
+      .limit(1);
+    if (!attempt || attempt.status !== 'in_progress') {
+      return res.status(400).json({ error: 'Exam attempt is not active.' });
+    }
+    if (!attempt.pausedAt) {
+      await db
+        .update(examAttempts)
+        .set({ pausedAt: new Date() })
+        .where(and(eq(examAttempts.id, attemptId), sql`${examAttempts.pausedAt} is null`));
+    }
+    return res.json({ paused: true });
+  } catch (error) {
+    console.error('Error in POST /api/exams/attempts/:attemptId/pause:', error);
+    res.status(500).json({ error: 'Failed to pause the exam.' });
+  }
+});
+
+/** Ends a pause and returns the module's corrected remaining time. */
+router.post('/attempts/:attemptId/resume', requireAuth, examActionLimiter, async (req: AuthRequest, res) => {
+  try {
+    const userId = req.dbUser!.id;
+    const attemptId = parsePositiveIntId(req.params.attemptId);
+    if (!attemptId) return res.status(400).json({ error: 'Invalid exam attempt ID.' });
+
+    const [attempt] = await db
+      .select()
+      .from(examAttempts)
+      .where(and(eq(examAttempts.id, attemptId), eq(examAttempts.userId, userId)))
+      .limit(1);
+    if (!attempt || attempt.status !== 'in_progress') {
+      return res.status(400).json({ error: 'Exam attempt is not active.' });
+    }
+    const updated = await unpauseAttempt(attempt);
+    const allModules = await db.select().from(examModules).where(eq(examModules.examId, updated.examId));
+    const { currentModule } = resolveActiveModuleForAttempt(updated, allModules);
+    if (!currentModule) {
+      return res.status(500).json({ error: 'Exam module configuration is incomplete.' });
+    }
+    const elapsedSec = Math.max(
+      0,
+      Math.floor((Date.now() - new Date(updated.moduleStartedAt).getTime()) / 1000)
+    );
+    const isUntimed = updated.timerMode === 'untimed';
+    return res.json({
+      remainingSec: isUntimed ? null : Math.max(0, currentModule.durationMinutes * 60 - elapsedSec),
+      elapsedSec,
+    });
+  } catch (error) {
+    console.error('Error in POST /api/exams/attempts/:attemptId/resume:', error);
+    res.status(500).json({ error: 'Failed to resume the exam.' });
+  }
+});
+
+/**
  * Ends the section break: restarts the current (first Math) module's clock and returns its
  * questions. Only works while that module has no saved answers, so it can't be used to reset the
  * timer mid-module.
@@ -1146,7 +1241,7 @@ router.post('/attempts/:attemptId/end-break', requireAuth, examActionLimiter, as
     if (!answered && withinBreakWindow) {
       [updatedAttempt] = await db
         .update(examAttempts)
-        .set({ moduleStartedAt: new Date() })
+        .set({ moduleStartedAt: new Date(), pausedAt: null })
         .where(eq(examAttempts.id, attemptId))
         .returning();
     }
