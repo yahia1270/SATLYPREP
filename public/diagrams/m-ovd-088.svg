@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 170" width="580" height="170" font-family="Arial, Helvetica, sans-serif" font-size="13">
+<rect width="580" height="170" fill="#ffffff"/>
+<line x1="80" y1="110" x2="530" y2="110" stroke="#111827" stroke-width="1.5"/>
+<line x1="90.0" y1="105" x2="90.0" y2="115" stroke="#111827"/>
+<text x="90.0" y="132.0" text-anchor="middle" fill="#111827">8</text>
+<line x1="133.0" y1="105" x2="133.0" y2="115" stroke="#111827"/>
+<text x="133.0" y="132.0" text-anchor="middle" fill="#111827">12</text>
+<line x1="176.0" y1="105" x2="176.0" y2="115" stroke="#111827"/>
+<text x="176.0" y="132.0" text-anchor="middle" fill="#111827">16</text>
+<line x1="219.0" y1="105" x2="219.0" y2="115" stroke="#111827"/>
+<text x="219.0" y="132.0" text-anchor="middle" fill="#111827">20</text>
+<line x1="262.0" y1="105" x2="262.0" y2="115" stroke="#111827"/>
+<text x="262.0" y="132.0" text-anchor="middle" fill="#111827">24</text>
+<line x1="305.0" y1="105" x2="305.0" y2="115" stroke="#111827"/>
+<text x="305.0" y="132.0" text-anchor="middle" fill="#111827">28</text>
+<line x1="348.0" y1="105" x2="348.0" y2="115" stroke="#111827"/>
+<text x="348.0" y="132.0" text-anchor="middle" fill="#111827">32</text>
+<line x1="391.0" y1="105" x2="391.0" y2="115" stroke="#111827"/>
+<text x="391.0" y="132.0" text-anchor="middle" fill="#111827">36</text>
+<line x1="434.0" y1="105" x2="434.0" y2="115" stroke="#111827"/>
+<text x="434.0" y="132.0" text-anchor="middle" fill="#111827">40</text>
+<line x1="477.0" y1="105" x2="477.0" y2="115" stroke="#111827"/>
+<text x="477.0" y="132.0" text-anchor="middle" fill="#111827">44</text>
+<line x1="520.0" y1="105" x2="520.0" y2="115" stroke="#111827"/>
+<text x="520.0" y="132.0" text-anchor="middle" fill="#111827">48</text>
+<line x1="133.0" y1="50" x2="197.5" y2="50" stroke="#111827" stroke-width="1.5"/>
+<line x1="326.5" y1="50" x2="477.0" y2="50" stroke="#111827" stroke-width="1.5"/>
+<line x1="133.0" y1="40" x2="133.0" y2="60" stroke="#111827" stroke-width="1.5"/>
+<line x1="477.0" y1="40" x2="477.0" y2="60" stroke="#111827" stroke-width="1.5"/>
+<rect x="197.5" y="32" width="129.0" height="36" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="1.5"/>
+<line x1="262.0" y1="32" x2="262.0" y2="68" stroke="#111827" stroke-width="2.5"/>
+<text x="305.0" y="156.0" text-anchor="middle" fill="#111827" font-weight="bold">Weights of puppies (pounds)</text>
+</svg>

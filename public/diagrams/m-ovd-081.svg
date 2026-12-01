@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 380" width="580" height="380" font-family="Arial, Helvetica, sans-serif" font-size="13">
+<rect width="580" height="380" fill="#ffffff"/>
+<line x1="78" y1="318.0" x2="540" y2="318.0" stroke="#e5e7eb"/>
+<text x="70.0" y="322.0" text-anchor="end" fill="#111827">0</text>
+<line x1="78" y1="276.9" x2="540" y2="276.9" stroke="#e5e7eb"/>
+<text x="70.0" y="280.9" text-anchor="end" fill="#111827">2</text>
+<line x1="78" y1="235.7" x2="540" y2="235.7" stroke="#e5e7eb"/>
+<text x="70.0" y="239.7" text-anchor="end" fill="#111827">4</text>
+<line x1="78" y1="194.6" x2="540" y2="194.6" stroke="#e5e7eb"/>
+<text x="70.0" y="198.6" text-anchor="end" fill="#111827">6</text>
+<line x1="78" y1="153.4" x2="540" y2="153.4" stroke="#e5e7eb"/>
+<text x="70.0" y="157.4" text-anchor="end" fill="#111827">8</text>
+<line x1="78" y1="112.3" x2="540" y2="112.3" stroke="#e5e7eb"/>
+<text x="70.0" y="116.3" text-anchor="end" fill="#111827">10</text>
+<line x1="78" y1="71.1" x2="540" y2="71.1" stroke="#e5e7eb"/>
+<text x="70.0" y="75.1" text-anchor="end" fill="#111827">12</text>
+<line x1="78" y1="30.0" x2="540" y2="30.0" stroke="#e5e7eb"/>
+<text x="70.0" y="34.0" text-anchor="end" fill="#111827">14</text>
+<rect x="78.0" y="194.6" width="92.4" height="123.4" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="1.5"/>
+<rect x="170.4" y="174.0" width="92.4" height="144.0" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="1.5"/>
+<rect x="262.8" y="235.7" width="92.4" height="82.3" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="1.5"/>
+<rect x="355.2" y="71.1" width="92.4" height="246.9" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="1.5"/>
+<rect x="447.6" y="297.4" width="92.4" height="20.6" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="78.0" y="336.0" text-anchor="middle" fill="#111827">50</text>
+<text x="170.4" y="336.0" text-anchor="middle" fill="#111827">60</text>
+<text x="262.8" y="336.0" text-anchor="middle" fill="#111827">70</text>
+<text x="355.2" y="336.0" text-anchor="middle" fill="#111827">80</text>
+<text x="447.6" y="336.0" text-anchor="middle" fill="#111827">90</text>
+<text x="540.0" y="336.0" text-anchor="middle" fill="#111827">100</text>
+<line x1="78" y1="318" x2="540" y2="318" stroke="#111827" stroke-width="1.5"/>
+<line x1="78" y1="318" x2="78" y2="30" stroke="#111827" stroke-width="1.5"/>
+<text x="309.0" y="362.0" text-anchor="middle" fill="#111827" font-weight="bold">Test score</text>
+<text x="30.0" y="174.0" text-anchor="middle" fill="#111827" font-weight="bold" transform="rotate(-90 30 174.0)">Frequency</text>
+</svg>
