@@ -13,8 +13,8 @@
 <line x1="78" y1="30.0" x2="540" y2="30.0" stroke="#e5e7eb"/>
 <text x="70.0" y="34.0" text-anchor="end" fill="#111827">10</text>
 <rect x="78.0" y="58.8" width="92.4" height="259.2" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="1.5"/>
-<rect x="170.4" y="145.2" width="92.4" height="172.8" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="1.5"/>
-<rect x="262.8" y="202.8" width="92.4" height="115.2" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="1.5"/>
+<rect x="170.4" y="174.0" width="92.4" height="144.0" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="1.5"/>
+<rect x="262.8" y="174.0" width="92.4" height="144.0" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="1.5"/>
 <rect x="355.2" y="231.6" width="92.4" height="86.4" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="1.5"/>
 <rect x="447.6" y="87.6" width="92.4" height="230.4" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="1.5"/>
 <text x="78.0" y="336.0" text-anchor="middle" fill="#111827">0</text>
