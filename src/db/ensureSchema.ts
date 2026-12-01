@@ -10,6 +10,7 @@ export async function ensureSchemaColumns(): Promise<void> {
   if (!schemaPromise) {
     schemaPromise = (async () => {
       await db.execute(sql`ALTER TABLE "questions" ADD COLUMN IF NOT EXISTS "hint" text;`);
+      await db.execute(sql`ALTER TABLE "exam_attempts" ADD COLUMN IF NOT EXISTS "paused_at" timestamp;`);
       await db.execute(sql`ALTER TABLE "questions" ADD COLUMN IF NOT EXISTS "desmos_image_url" text;`);
       await db.execute(sql`ALTER TABLE "questions" ADD COLUMN IF NOT EXISTS "desmos_guide_text" text;`);
       await db.execute(sql`ALTER TABLE "questions" ADD COLUMN IF NOT EXISTS "desmos_guide_media_url" text;`);

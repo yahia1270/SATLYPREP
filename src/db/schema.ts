@@ -632,6 +632,8 @@ export const examAttempts = pgTable(
   totalEstimatedScore: integer('total_estimated_score'),
   totalTimeUsedSec: integer('total_time_used_sec').notNull().default(0),
   moduleStartedAt: timestamp('module_started_at').defaultNow().notNull(),
+  // Set while the student has left full screen / the tab; the module clock is frozen until resume.
+  pausedAt: timestamp('paused_at'),
   startedAt: timestamp('started_at').defaultNow().notNull(),
   completedAt: timestamp('completed_at'),
   },
