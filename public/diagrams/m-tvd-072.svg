@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 380" width="560" height="380" font-family="Arial, Helvetica, sans-serif" font-size="13">
+<rect width="560" height="380" fill="#ffffff"/>
+<line x1="78.0" y1="20" x2="78.0" y2="318" stroke="#e5e7eb"/>
+<text x="78.0" y="336" text-anchor="middle" fill="#111827">150</text>
+<line x1="123.8" y1="20" x2="123.8" y2="318" stroke="#e5e7eb"/>
+<text x="123.8" y="336" text-anchor="middle" fill="#111827">155</text>
+<line x1="169.6" y1="20" x2="169.6" y2="318" stroke="#e5e7eb"/>
+<text x="169.6" y="336" text-anchor="middle" fill="#111827">160</text>
+<line x1="215.4" y1="20" x2="215.4" y2="318" stroke="#e5e7eb"/>
+<text x="215.4" y="336" text-anchor="middle" fill="#111827">165</text>
+<line x1="261.2" y1="20" x2="261.2" y2="318" stroke="#e5e7eb"/>
+<text x="261.2" y="336" text-anchor="middle" fill="#111827">170</text>
+<line x1="307.0" y1="20" x2="307.0" y2="318" stroke="#e5e7eb"/>
+<text x="307.0" y="336" text-anchor="middle" fill="#111827">175</text>
+<line x1="352.8" y1="20" x2="352.8" y2="318" stroke="#e5e7eb"/>
+<text x="352.8" y="336" text-anchor="middle" fill="#111827">180</text>
+<line x1="398.6" y1="20" x2="398.6" y2="318" stroke="#e5e7eb"/>
+<text x="398.6" y="336" text-anchor="middle" fill="#111827">185</text>
+<line x1="444.4" y1="20" x2="444.4" y2="318" stroke="#e5e7eb"/>
+<text x="444.4" y="336" text-anchor="middle" fill="#111827">190</text>
+<line x1="490.2" y1="20" x2="490.2" y2="318" stroke="#e5e7eb"/>
+<text x="490.2" y="336" text-anchor="middle" fill="#111827">195</text>
+<line x1="536.0" y1="20" x2="536.0" y2="318" stroke="#e5e7eb"/>
+<text x="536.0" y="336" text-anchor="middle" fill="#111827">200</text>
+<line x1="78" y1="318.0" x2="536" y2="318.0" stroke="#e5e7eb"/>
+<text x="70" y="322.0" text-anchor="end" fill="#111827">20</text>
+<line x1="78" y1="268.3" x2="536" y2="268.3" stroke="#e5e7eb"/>
+<text x="70" y="272.3" text-anchor="end" fill="#111827">22</text>
+<line x1="78" y1="218.7" x2="536" y2="218.7" stroke="#e5e7eb"/>
+<text x="70" y="222.7" text-anchor="end" fill="#111827">24</text>
+<line x1="78" y1="169.0" x2="536" y2="169.0" stroke="#e5e7eb"/>
+<text x="70" y="173.0" text-anchor="end" fill="#111827">26</text>
+<line x1="78" y1="119.3" x2="536" y2="119.3" stroke="#e5e7eb"/>
+<text x="70" y="123.3" text-anchor="end" fill="#111827">28</text>
+<line x1="78" y1="69.7" x2="536" y2="69.7" stroke="#e5e7eb"/>
+<text x="70" y="73.7" text-anchor="end" fill="#111827">30</text>
+<line x1="78" y1="20.0" x2="536" y2="20.0" stroke="#e5e7eb"/>
+<text x="70" y="24.0" text-anchor="end" fill="#111827">32</text>
+<line x1="78" y1="318" x2="536" y2="318" stroke="#111827" stroke-width="1.5"/>
+<line x1="78" y1="20" x2="78" y2="318" stroke="#111827" stroke-width="1.5"/>
+<circle cx="232.8" cy="132.9" r="4.5" fill="#111827"/>
+<circle cx="429.7" cy="124.7" r="4.5" fill="#111827"/>
+<circle cx="503.0" cy="124.6" r="4.5" fill="#111827"/>
+<circle cx="374.8" cy="77.2" r="4.5" fill="#111827"/>
+<circle cx="160.4" cy="210.6" r="4.5" fill="#111827"/>
+<circle cx="449.0" cy="36.6" r="4.5" fill="#111827"/>
+<circle cx="382.1" cy="168.7" r="4.5" fill="#111827"/>
+<circle cx="178.8" cy="199.5" r="4.5" fill="#111827"/>
+<circle cx="122.0" cy="231.5" r="4.5" fill="#111827"/>
+<circle cx="325.3" cy="190.0" r="4.5" fill="#111827"/>
+<circle cx="114.6" cy="70.4" r="4.5" fill="#111827"/>
+<circle cx="491.1" cy="26.0" r="4.5" fill="#111827"/>
+<circle cx="314.3" cy="173.0" r="4.5" fill="#111827"/>
+<circle cx="318.9" cy="100.4" r="4.5" fill="#111827"/>
+<circle cx="273.1" cy="245.2" r="4.5" fill="#111827"/>
+<circle cx="379.4" cy="57.7" r="4.5" fill="#111827"/>
+<text x="307.0" y="364" text-anchor="middle" fill="#111827">Height (cm)</text>
+<text x="18" y="169.0" text-anchor="middle" fill="#111827" transform="rotate(-90 18 169.0)">Shoe length (cm)</text>
+</svg>

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 380" width="560" height="380" font-family="Arial, Helvetica, sans-serif" font-size="13">
+<rect width="560" height="380" fill="#ffffff"/>
+<line x1="78.0" y1="20" x2="78.0" y2="318" stroke="#e5e7eb"/>
+<text x="78.0" y="336" text-anchor="middle" fill="#111827">0</text>
+<line x1="154.3" y1="20" x2="154.3" y2="318" stroke="#e5e7eb"/>
+<text x="154.3" y="336" text-anchor="middle" fill="#111827">5</text>
+<line x1="230.7" y1="20" x2="230.7" y2="318" stroke="#e5e7eb"/>
+<text x="230.7" y="336" text-anchor="middle" fill="#111827">10</text>
+<line x1="307.0" y1="20" x2="307.0" y2="318" stroke="#e5e7eb"/>
+<text x="307.0" y="336" text-anchor="middle" fill="#111827">15</text>
+<line x1="383.3" y1="20" x2="383.3" y2="318" stroke="#e5e7eb"/>
+<text x="383.3" y="336" text-anchor="middle" fill="#111827">20</text>
+<line x1="459.7" y1="20" x2="459.7" y2="318" stroke="#e5e7eb"/>
+<text x="459.7" y="336" text-anchor="middle" fill="#111827">25</text>
+<line x1="536.0" y1="20" x2="536.0" y2="318" stroke="#e5e7eb"/>
+<text x="536.0" y="336" text-anchor="middle" fill="#111827">30</text>
+<line x1="78" y1="318.0" x2="536" y2="318.0" stroke="#e5e7eb"/>
+<text x="70" y="322.0" text-anchor="end" fill="#111827">0</text>
+<line x1="78" y1="268.3" x2="536" y2="268.3" stroke="#e5e7eb"/>
+<text x="70" y="272.3" text-anchor="end" fill="#111827">20</text>
+<line x1="78" y1="218.7" x2="536" y2="218.7" stroke="#e5e7eb"/>
+<text x="70" y="222.7" text-anchor="end" fill="#111827">40</text>
+<line x1="78" y1="169.0" x2="536" y2="169.0" stroke="#e5e7eb"/>
+<text x="70" y="173.0" text-anchor="end" fill="#111827">60</text>
+<line x1="78" y1="119.3" x2="536" y2="119.3" stroke="#e5e7eb"/>
+<text x="70" y="123.3" text-anchor="end" fill="#111827">80</text>
+<line x1="78" y1="69.7" x2="536" y2="69.7" stroke="#e5e7eb"/>
+<text x="70" y="73.7" text-anchor="end" fill="#111827">100</text>
+<line x1="78" y1="20.0" x2="536" y2="20.0" stroke="#e5e7eb"/>
+<text x="70" y="24.0" text-anchor="end" fill="#111827">120</text>
+<line x1="78" y1="318" x2="536" y2="318" stroke="#111827" stroke-width="1.5"/>
+<line x1="78" y1="20" x2="78" y2="318" stroke="#111827" stroke-width="1.5"/>
+<circle cx="152.8" cy="262.3" r="4.5" fill="#111827"/>
+<circle cx="210.8" cy="229.3" r="4.5" fill="#111827"/>
+<circle cx="276.5" cy="233.9" r="4.5" fill="#111827"/>
+<circle cx="299.4" cy="198.0" r="4.5" fill="#111827"/>
+<circle cx="348.2" cy="165.6" r="4.5" fill="#111827"/>
+<circle cx="355.9" cy="168.4" r="4.5" fill="#111827"/>
+<circle cx="372.6" cy="164.9" r="4.5" fill="#111827"/>
+<circle cx="404.7" cy="153.5" r="4.5" fill="#111827"/>
+<circle cx="404.7" cy="150.7" r="4.5" fill="#111827"/>
+<circle cx="409.3" cy="149.1" r="4.5" fill="#111827"/>
+<circle cx="441.3" cy="142.8" r="4.5" fill="#111827"/>
+<circle cx="462.7" cy="129.7" r="4.5" fill="#111827"/>
+<circle cx="505.5" cy="25.0" r="6" fill="#dc2626"/>
+<text x="514.5" y="17.0" fill="#dc2626" font-weight="bold">P</text>
+<text x="307.0" y="364" text-anchor="middle" fill="#111827">Number of floors</text>
+<text x="18" y="169.0" text-anchor="middle" fill="#111827" transform="rotate(-90 18 169.0)">Height (meters)</text>
+</svg>
