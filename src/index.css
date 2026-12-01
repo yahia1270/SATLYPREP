@@ -62,6 +62,11 @@ summary:focus-visible,
   outline: 2px solid #2563eb;
   outline-offset: 2px;
 }
+/* Answer-choice rows show focus as a ring on the whole row instead (see QuestionEngineModal),
+ * so the inner button's offset outline doesn't overlap the row border. */
+button.choice-btn:focus-visible {
+  outline: none;
+}
 
 /* Calculator: Desmos-style Times-like math face (STIX Two, SIL OFL) */
 @font-face { font-family: 'STIX Two Text'; font-style: normal; font-weight: 400; font-display: swap;

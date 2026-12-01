@@ -1093,14 +1093,14 @@ export function QuestionEngineModal({
                   return (
                     <div
                       key={choice.label}
-                      className={`rounded-xl border transition-colors ${rowClass}`}
+                      className={`rounded-xl border transition-colors has-[.choice-btn:focus-visible]:ring-2 has-[.choice-btn:focus-visible]:ring-blue-500/40 ${rowClass}`}
                     >
                       <div className="flex items-stretch">
                         <button
                           type="button"
                           disabled={!isClickable}
                           onClick={() => isClickable && setSelectedChoice(choice.label)}
-                          className={`flex-1 min-w-0 flex items-start gap-3 text-left p-3.5 rounded-xl ${
+                          className={`choice-btn flex-1 min-w-0 flex items-start gap-3 text-left p-3.5 rounded-xl ${
                             isClickable ? 'cursor-pointer' : 'cursor-default'
                           }`}
                         >
