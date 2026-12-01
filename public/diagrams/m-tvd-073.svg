@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 380" width="560" height="380" font-family="Arial, Helvetica, sans-serif" font-size="13">
+<rect width="560" height="380" fill="#ffffff"/>
+<line x1="78.0" y1="20" x2="78.0" y2="318" stroke="#e5e7eb"/>
+<text x="78.0" y="336" text-anchor="middle" fill="#111827">0</text>
+<line x1="151.9" y1="20" x2="151.9" y2="318" stroke="#e5e7eb"/>
+<text x="151.9" y="336" text-anchor="middle" fill="#111827">5</text>
+<line x1="225.7" y1="20" x2="225.7" y2="318" stroke="#e5e7eb"/>
+<text x="225.7" y="336" text-anchor="middle" fill="#111827">10</text>
+<line x1="299.6" y1="20" x2="299.6" y2="318" stroke="#e5e7eb"/>
+<text x="299.6" y="336" text-anchor="middle" fill="#111827">15</text>
+<line x1="373.5" y1="20" x2="373.5" y2="318" stroke="#e5e7eb"/>
+<text x="373.5" y="336" text-anchor="middle" fill="#111827">20</text>
+<line x1="447.4" y1="20" x2="447.4" y2="318" stroke="#e5e7eb"/>
+<text x="447.4" y="336" text-anchor="middle" fill="#111827">25</text>
+<line x1="521.2" y1="20" x2="521.2" y2="318" stroke="#e5e7eb"/>
+<text x="521.2" y="336" text-anchor="middle" fill="#111827">30</text>
+<line x1="78" y1="318.0" x2="536" y2="318.0" stroke="#e5e7eb"/>
+<text x="70" y="322.0" text-anchor="end" fill="#111827">0</text>
+<line x1="78" y1="288.2" x2="536" y2="288.2" stroke="#e5e7eb"/>
+<text x="70" y="292.2" text-anchor="end" fill="#111827">10</text>
+<line x1="78" y1="258.4" x2="536" y2="258.4" stroke="#e5e7eb"/>
+<text x="70" y="262.4" text-anchor="end" fill="#111827">20</text>
+<line x1="78" y1="228.6" x2="536" y2="228.6" stroke="#e5e7eb"/>
+<text x="70" y="232.6" text-anchor="end" fill="#111827">30</text>
+<line x1="78" y1="198.8" x2="536" y2="198.8" stroke="#e5e7eb"/>
+<text x="70" y="202.8" text-anchor="end" fill="#111827">40</text>
+<line x1="78" y1="169.0" x2="536" y2="169.0" stroke="#e5e7eb"/>
+<text x="70" y="173.0" text-anchor="end" fill="#111827">50</text>
+<line x1="78" y1="139.2" x2="536" y2="139.2" stroke="#e5e7eb"/>
+<text x="70" y="143.2" text-anchor="end" fill="#111827">60</text>
+<line x1="78" y1="109.4" x2="536" y2="109.4" stroke="#e5e7eb"/>
+<text x="70" y="113.4" text-anchor="end" fill="#111827">70</text>
+<line x1="78" y1="79.6" x2="536" y2="79.6" stroke="#e5e7eb"/>
+<text x="70" y="83.6" text-anchor="end" fill="#111827">80</text>
+<line x1="78" y1="49.8" x2="536" y2="49.8" stroke="#e5e7eb"/>
+<text x="70" y="53.8" text-anchor="end" fill="#111827">90</text>
+<line x1="78" y1="20.0" x2="536" y2="20.0" stroke="#e5e7eb"/>
+<text x="70" y="24.0" text-anchor="end" fill="#111827">100</text>
+<line x1="78" y1="318" x2="536" y2="318" stroke="#111827" stroke-width="1.5"/>
+<line x1="78" y1="20" x2="78" y2="318" stroke="#111827" stroke-width="1.5"/>
+<circle cx="490.2" cy="166.0" r="4.5" fill="#111827"/>
+<circle cx="500.5" cy="113.2" r="4.5" fill="#111827"/>
+<circle cx="476.9" cy="202.6" r="4.5" fill="#111827"/>
+<circle cx="135.6" cy="274.5" r="4.5" fill="#111827"/>
+<circle cx="349.8" cy="101.5" r="4.5" fill="#111827"/>
+<circle cx="278.9" cy="147.8" r="4.5" fill="#111827"/>
+<circle cx="324.7" cy="131.4" r="4.5" fill="#111827"/>
+<circle cx="156.3" cy="140.2" r="4.5" fill="#111827"/>
+<circle cx="181.4" cy="56.8" r="4.5" fill="#111827"/>
+<circle cx="287.8" cy="201.7" r="4.5" fill="#111827"/>
+<circle cx="194.7" cy="107.1" r="4.5" fill="#111827"/>
+<circle cx="292.2" cy="200.3" r="4.5" fill="#111827"/>
+<circle cx="112.0" cy="151.8" r="4.5" fill="#111827"/>
+<circle cx="137.1" cy="130.7" r="4.5" fill="#111827"/>
+<circle cx="400.1" cy="213.2" r="4.5" fill="#111827"/>
+<circle cx="278.9" cy="267.8" r="4.5" fill="#111827"/>
+<text x="307.0" y="364" text-anchor="middle" fill="#111827">Day of birth month</text>
+<text x="18" y="169.0" text-anchor="middle" fill="#111827" transform="rotate(-90 18 169.0)">Reaction-time score</text>
+</svg>

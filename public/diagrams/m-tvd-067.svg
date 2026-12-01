@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 380" width="560" height="380" font-family="Arial, Helvetica, sans-serif" font-size="13">
+<rect width="560" height="380" fill="#ffffff"/>
+<line x1="78.0" y1="20" x2="78.0" y2="318" stroke="#e5e7eb"/>
+<text x="78.0" y="336" text-anchor="middle" fill="#111827">0</text>
+<line x1="123.8" y1="20" x2="123.8" y2="318" stroke="#e5e7eb"/>
+<text x="123.8" y="336" text-anchor="middle" fill="#111827">1</text>
+<line x1="169.6" y1="20" x2="169.6" y2="318" stroke="#e5e7eb"/>
+<text x="169.6" y="336" text-anchor="middle" fill="#111827">2</text>
+<line x1="215.4" y1="20" x2="215.4" y2="318" stroke="#e5e7eb"/>
+<text x="215.4" y="336" text-anchor="middle" fill="#111827">3</text>
+<line x1="261.2" y1="20" x2="261.2" y2="318" stroke="#e5e7eb"/>
+<text x="261.2" y="336" text-anchor="middle" fill="#111827">4</text>
+<line x1="307.0" y1="20" x2="307.0" y2="318" stroke="#e5e7eb"/>
+<text x="307.0" y="336" text-anchor="middle" fill="#111827">5</text>
+<line x1="352.8" y1="20" x2="352.8" y2="318" stroke="#e5e7eb"/>
+<text x="352.8" y="336" text-anchor="middle" fill="#111827">6</text>
+<line x1="398.6" y1="20" x2="398.6" y2="318" stroke="#e5e7eb"/>
+<text x="398.6" y="336" text-anchor="middle" fill="#111827">7</text>
+<line x1="444.4" y1="20" x2="444.4" y2="318" stroke="#e5e7eb"/>
+<text x="444.4" y="336" text-anchor="middle" fill="#111827">8</text>
+<line x1="490.2" y1="20" x2="490.2" y2="318" stroke="#e5e7eb"/>
+<text x="490.2" y="336" text-anchor="middle" fill="#111827">9</text>
+<line x1="536.0" y1="20" x2="536.0" y2="318" stroke="#e5e7eb"/>
+<text x="536.0" y="336" text-anchor="middle" fill="#111827">10</text>
+<line x1="78" y1="318.0" x2="536" y2="318.0" stroke="#e5e7eb"/>
+<text x="70" y="322.0" text-anchor="end" fill="#111827">0</text>
+<line x1="78" y1="293.2" x2="536" y2="293.2" stroke="#e5e7eb"/>
+<text x="70" y="297.2" text-anchor="end" fill="#111827">2</text>
+<line x1="78" y1="268.3" x2="536" y2="268.3" stroke="#e5e7eb"/>
+<text x="70" y="272.3" text-anchor="end" fill="#111827">4</text>
+<line x1="78" y1="243.5" x2="536" y2="243.5" stroke="#e5e7eb"/>
+<text x="70" y="247.5" text-anchor="end" fill="#111827">6</text>
+<line x1="78" y1="218.7" x2="536" y2="218.7" stroke="#e5e7eb"/>
+<text x="70" y="222.7" text-anchor="end" fill="#111827">8</text>
+<line x1="78" y1="193.8" x2="536" y2="193.8" stroke="#e5e7eb"/>
+<text x="70" y="197.8" text-anchor="end" fill="#111827">10</text>
+<line x1="78" y1="169.0" x2="536" y2="169.0" stroke="#e5e7eb"/>
+<text x="70" y="173.0" text-anchor="end" fill="#111827">12</text>
+<line x1="78" y1="144.2" x2="536" y2="144.2" stroke="#e5e7eb"/>
+<text x="70" y="148.2" text-anchor="end" fill="#111827">14</text>
+<line x1="78" y1="119.3" x2="536" y2="119.3" stroke="#e5e7eb"/>
+<text x="70" y="123.3" text-anchor="end" fill="#111827">16</text>
+<line x1="78" y1="94.5" x2="536" y2="94.5" stroke="#e5e7eb"/>
+<text x="70" y="98.5" text-anchor="end" fill="#111827">18</text>
+<line x1="78" y1="69.7" x2="536" y2="69.7" stroke="#e5e7eb"/>
+<text x="70" y="73.7" text-anchor="end" fill="#111827">20</text>
+<line x1="78" y1="44.8" x2="536" y2="44.8" stroke="#e5e7eb"/>
+<text x="70" y="48.8" text-anchor="end" fill="#111827">22</text>
+<line x1="78" y1="20.0" x2="536" y2="20.0" stroke="#e5e7eb"/>
+<text x="70" y="24.0" text-anchor="end" fill="#111827">24</text>
+<line x1="78" y1="318" x2="536" y2="318" stroke="#111827" stroke-width="1.5"/>
+<line x1="78" y1="20" x2="78" y2="318" stroke="#111827" stroke-width="1.5"/>
+<circle cx="137.5" cy="95.4" r="4.5" fill="#111827"/>
+<circle cx="137.5" cy="98.0" r="4.5" fill="#111827"/>
+<circle cx="178.8" cy="72.3" r="4.5" fill="#111827"/>
+<circle cx="224.6" cy="133.6" r="4.5" fill="#111827"/>
+<circle cx="288.7" cy="167.0" r="4.5" fill="#111827"/>
+<circle cx="293.3" cy="174.2" r="4.5" fill="#111827"/>
+<circle cx="311.6" cy="163.2" r="4.5" fill="#111827"/>
+<circle cx="311.6" cy="162.5" r="4.5" fill="#111827"/>
+<circle cx="329.9" cy="177.2" r="4.5" fill="#111827"/>
+<circle cx="343.6" cy="178.6" r="4.5" fill="#111827"/>
+<circle cx="362.0" cy="181.1" r="4.5" fill="#111827"/>
+<circle cx="426.1" cy="200.9" r="4.5" fill="#111827"/>
+<circle cx="435.2" cy="198.6" r="4.5" fill="#111827"/>
+<circle cx="481.0" cy="230.4" r="4.5" fill="#111827"/>
+<text x="307.0" y="364" text-anchor="middle" fill="#111827">Hours of practice per week</text>
+<text x="18" y="169.0" text-anchor="middle" fill="#111827" transform="rotate(-90 18 169.0)">Number of mistakes</text>
+</svg>
