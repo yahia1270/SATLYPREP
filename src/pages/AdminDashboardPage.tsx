@@ -1553,6 +1553,36 @@ export function AdminDashboardPage({
     }
   };
 
+  /** Bulk export of the currently selected questions (ids sent in the body, not the URL). */
+  const exportSelectedQuestionsCsv = async (approvalScope: QuestionApprovalStatus) => {
+    if (selectedQIds.length === 0) return;
+    setExportingQuestionsCsv(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ csv: string; count: number; filename: string }>(
+        '/api/admin/questions/export',
+        {
+          method: 'POST',
+          body: JSON.stringify({ approvalStatus: approvalScope, ids: selectedQIds }),
+        }
+      );
+      const blob = new Blob([res.csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = res.filename || 'satlyprep_selected_questions.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showNotice(`Exported ${res.count} selected question${res.count === 1 ? '' : 's'} to CSV.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to export selected questions.');
+    } finally {
+      setExportingQuestionsCsv(false);
+    }
+  };
+
   const getEffectiveImportRows = (limit?: number): Array<Record<string, unknown>> => {
     const slice = typeof limit === 'number' ? importRows.slice(0, limit) : importRows;
     return importAsWaitingApproval
@@ -4038,6 +4068,19 @@ export function AdminDashboardPage({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={exportingQuestionsCsv || bulkApproving || bulkDeleting}
+                  onClick={() => exportSelectedQuestionsCsv(tabApprovalStatus)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold disabled:opacity-50"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>
+                    {exportingQuestionsCsv
+                      ? 'Exporting...'
+                      : `Export Selected CSV (${selectedQIds.length})`}
+                  </span>
+                </button>
                 {isWaitingTab ? (
                   <>
                     <button

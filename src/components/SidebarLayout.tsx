@@ -6,6 +6,7 @@ import {
   Bookmark,
   BookOpen,
   Calendar,
+  ClipboardCheck,
   Crown,
   FileCheck2,
   Gift,
@@ -41,6 +42,9 @@ export type NavRoute =
   | 'subscribe'
   | 'payment-result'
   | 'admin'
+  | 'review-bank'
+  | 'review-bank-rw'
+  | 'review-bank-math'
   | 'terms'
   | 'privacy';
 
@@ -207,6 +211,23 @@ export function SidebarLayout({
             >
               <ShieldCheck className="h-4 w-4 shrink-0" />
               <span className="truncate">Admin Dashboard</span>
+            </a>
+          )}
+
+          {profile?.role === 'admin' && (
+            <a
+              href="#review-bank"
+              onClick={(e) => navLinkClick(e, () => handleNav('review-bank'))}
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                activeRoute === 'review-bank' ||
+                activeRoute === 'review-bank-rw' ||
+                activeRoute === 'review-bank-math'
+                  ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/70'
+              } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600`}
+            >
+              <ClipboardCheck className="h-4 w-4 shrink-0" />
+              <span className="truncate">Review Bank</span>
             </a>
           )}
         </nav>
