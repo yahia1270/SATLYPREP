@@ -37,6 +37,7 @@ import {
 } from '../components/DesmosGuideModal.tsx';
 import { hasDesmosGuide } from '../lib/desmosGuide.ts';
 import { GraphingCalculatorPanel } from '../components/GraphingCalculatorPanel.tsx';
+import { MathReferenceSheet, ReferenceSheetButton } from '../components/MathReferenceSheet.tsx';
 import { QuestionToolsBar } from '../components/QuestionToolsBar.tsx';
 import { QuestionNotesPanel } from '../components/QuestionNotesPanel.tsx';
 import {
@@ -261,6 +262,7 @@ export function RushPage({
   const [hideReviewAnswer, setHideReviewAnswer] = useState(false);
   const [starting, setStarting] = useState(false);
   const [desmosOpen, setDesmosOpen] = useState(false);
+  const [referenceOpen, setReferenceOpen] = useState(false);
   const [highlightMode, setHighlightMode] = useState(false);
   const [activeHighlightColor, setActiveHighlightColor] = useState<HighlightColor>('yellow');
   const [notesOpen, setNotesOpen] = useState(false);
@@ -813,6 +815,10 @@ export function RushPage({
                 <span className="hidden sm:inline">Calculator</span>
               </button>
             )}
+            {q.subjectName === 'Math' && (
+              <ReferenceSheetButton active={referenceOpen} onClick={() => setReferenceOpen((o) => !o)} />
+            )}
+            <MathReferenceSheet isOpen={referenceOpen} onClose={() => setReferenceOpen(false)} />
 
             {!focusMode ? (
               <>
@@ -931,18 +937,20 @@ export function RushPage({
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <QuestionToolsBar
-                  highlightMode={highlightMode}
-                  onToggleHighlightMode={() => setHighlightMode((h) => !h)}
-                  activeColor={activeHighlightColor}
-                  onSelectColor={setActiveHighlightColor}
-                  highlightCount={currentAnnotation.highlights.length}
-                  onClearHighlights={() => clearHighlights(q.id)}
-                  notesOpen={notesOpen}
-                  onToggleNotes={() => setNotesOpen((n) => !n)}
-                  hasNote={currentAnnotation.noteText.trim().length > 0}
-                  compact
-                />
+                {q.subjectName !== 'Math' && (
+                  <QuestionToolsBar
+                    highlightMode={highlightMode}
+                    onToggleHighlightMode={() => setHighlightMode((h) => !h)}
+                    activeColor={activeHighlightColor}
+                    onSelectColor={setActiveHighlightColor}
+                    highlightCount={currentAnnotation.highlights.length}
+                    onClearHighlights={() => clearHighlights(q.id)}
+                    notesOpen={notesOpen}
+                    onToggleNotes={() => setNotesOpen((n) => !n)}
+                    hasNote={currentAnnotation.noteText.trim().length > 0}
+                    compact
+                  />
+                )}
                 {profile?.role === 'admin' && (
                   <button
                     type="button"
@@ -956,7 +964,7 @@ export function RushPage({
               </div>
             </div>
 
-            {notesOpen && (
+            {notesOpen && q.subjectName !== 'Math' && (
               <QuestionNotesPanel
                 noteText={currentAnnotation.noteText}
                 onChangeNote={(val) => updateNoteText(q.id, val)}
@@ -972,10 +980,10 @@ export function RushPage({
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 p-4 text-[15px] leading-relaxed">
                 <MathText
                   text={q.passageText}
-                  highlights={currentAnnotation.highlights.filter((h) => h.target === 'passage')}
+                  highlights={q.subjectName === 'Math' ? [] : currentAnnotation.highlights.filter((h) => h.target === 'passage')}
                   highlightMode={highlightMode}
                   activeColor={activeHighlightColor}
-                  onAddHighlight={(start, end, color, txt) =>
+                  onAddHighlight={q.subjectName === 'Math' ? undefined : (start, end, color, txt) =>
                     addHighlight(q.id, 'passage', start, end, color, txt)
                   }
                   onRecolorHighlight={(hId, color) => recolorHighlight(q.id, hId, color)}
@@ -989,10 +997,10 @@ export function RushPage({
             <div className="text-base font-medium leading-relaxed text-slate-900 dark:text-slate-100">
               <MathText
                 text={q.promptText}
-                highlights={currentAnnotation.highlights.filter((h) => h.target === 'prompt')}
+                highlights={q.subjectName === 'Math' ? [] : currentAnnotation.highlights.filter((h) => h.target === 'prompt')}
                 highlightMode={highlightMode}
                 activeColor={activeHighlightColor}
-                onAddHighlight={(start, end, color, txt) =>
+                onAddHighlight={q.subjectName === 'Math' ? undefined : (start, end, color, txt) =>
                   addHighlight(q.id, 'prompt', start, end, color, txt)
                 }
                 onRecolorHighlight={(hId, color) => recolorHighlight(q.id, hId, color)}

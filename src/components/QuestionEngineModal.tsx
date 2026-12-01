@@ -35,6 +35,7 @@ import {
 } from './DesmosGuideModal.tsx';
 import { AdminQuestionEditModal, type EditableAdminQuestion } from './AdminQuestionEditModal.tsx';
 import { GraphingCalculatorPanel } from './GraphingCalculatorPanel.tsx';
+import { MathReferenceSheet, ReferenceSheetButton } from './MathReferenceSheet.tsx';
 import { DailyGoalBar } from './DailyGoalBar.tsx';
 import { QuestionToolsBar } from './QuestionToolsBar.tsx';
 import { QuestionNotesPanel } from './QuestionNotesPanel.tsx';
@@ -117,12 +118,41 @@ interface RevealResponse {
   choices: EngineChoice[];
 }
 
+/**
+ * Starts a practice session containing exactly the given questions (e.g. the
+ * ones just missed). Uses "custom" mode with every filter neutral, so the
+ * page's current filters or "last attempt" state can't drop the ids.
+ */
+export async function startRetrySession(
+  apiFetch: <T = unknown>(url: string, options?: RequestInit) => Promise<T>,
+  questionIds: number[],
+): Promise<{ sessionId: number; questions: EngineQuestion[] }> {
+  const ids = questionIds.slice(0, 50);
+  const res = await apiFetch<{ session: { id: number }; questions: EngineQuestion[] }>(
+    '/api/question-bank/practice/start',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        mode: 'custom',
+        questionIds: ids,
+        quantity: ids.length,
+        difficulty: 'all',
+        completion: 'all',
+        questionType: 'all',
+        order: 'sequential',
+      }),
+    },
+  );
+  return { sessionId: res.session.id, questions: res.questions };
+}
+
 interface QuestionEngineModalProps {
   sessionId: number;
   title: string;
   questions: EngineQuestion[];
   onClose: () => void;
-  onRetryIncorrect: (questionIds: number[]) => void;
+  /** Starts a new session with the given question ids. Throw (or reject) to show an error. */
+  onRetryIncorrect: (questionIds: number[]) => void | Promise<void>;
   onSessionUpdated: () => void;
   /** When set, the session + current position survive a page refresh. */
   persistScope?: string;
@@ -168,6 +198,9 @@ export function QuestionEngineModal({
   const [reportDetails, setReportDetails] = useState('');
   const [reportSaved, setReportSaved] = useState(false);
   const [desmosOpen, setDesmosOpen] = useState(false);
+  const [referenceOpen, setReferenceOpen] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
   const [desmosGuideOpen, setDesmosGuideOpen] = useState(false);
   const [highlightMode, setHighlightMode] = useState(false);
   const [activeHighlightColor, setActiveHighlightColor] = useState<HighlightColor>('yellow');
@@ -596,9 +629,9 @@ export function QuestionEngineModal({
         }
       } else if (key === 'B') {
         toggleBookmark();
-      } else if (key === 'H') {
+      } else if (key === 'H' && currentQ?.subjectName !== 'Math') {
         setHighlightMode((h) => !h);
-      } else if (key === 'N') {
+      } else if (key === 'N' && currentQ?.subjectName !== 'Math') {
         setNotesOpen((n) => !n);
       } else if (key === 'G') {
         setNavOpen((v) => !v);
@@ -606,6 +639,8 @@ export function QuestionEngineModal({
         setNavOpen(false);
       } else if (key === 'C' && currentQ?.subjectName === 'Math') {
         setDesmosOpen((o) => !o);
+      } else if (key === 'R' && currentQ?.subjectName === 'Math') {
+        setReferenceOpen((o) => !o);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -739,14 +774,35 @@ export function QuestionEngineModal({
               })}
             </div>
 
+            {retryError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/40 px-4 py-2.5 text-sm text-rose-700 dark:text-rose-300"
+              >
+                {retryError}
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-end gap-3">
               {incorrectIds.length > 0 && (
                 <button
-                  onClick={() => onRetryIncorrect(incorrectIds)}
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  disabled={retrying}
+                  onClick={async () => {
+                    setRetrying(true);
+                    setRetryError(null);
+                    try {
+                      await onRetryIncorrect(incorrectIds);
+                    } catch (err) {
+                      setRetryError(
+                        err instanceof Error ? err.message : 'Could not start a retry session.'
+                      );
+                    } finally {
+                      setRetrying(false);
+                    }
+                  }}
+                  className="flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 disabled:cursor-wait"
                 >
-                  <RotateCcw className="h-4 w-4" />
-                  <span>Retry Missed ({incorrectIds.length})</span>
+                  <RotateCcw className={`h-4 w-4 ${retrying ? 'animate-spin' : ''}`} />
+                  <span>{retrying ? 'Starting…' : `Retry Missed (${incorrectIds.length})`}</span>
                 </button>
               )}
               <button
@@ -838,18 +894,20 @@ export function QuestionEngineModal({
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2 ml-auto max-w-full">
-          <QuestionToolsBar
-            highlightMode={highlightMode}
-            onToggleHighlightMode={() => setHighlightMode((h) => !h)}
-            activeColor={activeHighlightColor}
-            onSelectColor={setActiveHighlightColor}
-            highlightCount={currentAnnotation.highlights.length}
-            onClearHighlights={() => clearHighlights(currentQ.id)}
-            notesOpen={notesOpen}
-            onToggleNotes={() => setNotesOpen((n) => !n)}
-            hasNote={currentAnnotation.noteText.trim().length > 0}
-            compact
-          />
+          {currentQ.subjectName !== 'Math' && (
+            <QuestionToolsBar
+              highlightMode={highlightMode}
+              onToggleHighlightMode={() => setHighlightMode((h) => !h)}
+              activeColor={activeHighlightColor}
+              onSelectColor={setActiveHighlightColor}
+              highlightCount={currentAnnotation.highlights.length}
+              onClearHighlights={() => clearHighlights(currentQ.id)}
+              notesOpen={notesOpen}
+              onToggleNotes={() => setNotesOpen((n) => !n)}
+              hasNote={currentAnnotation.noteText.trim().length > 0}
+              compact
+            />
+          )}
           {currentQ.subjectName === 'Math' && (
             <button
               onClick={() => setDesmosOpen((o) => !o)}
@@ -864,6 +922,10 @@ export function QuestionEngineModal({
               <span className="hidden sm:inline">Calculator</span>
             </button>
           )}
+          {currentQ.subjectName === 'Math' && (
+            <ReferenceSheetButton shortcut="R" active={referenceOpen} onClick={() => setReferenceOpen((o) => !o)} />
+          )}
+          <MathReferenceSheet isOpen={referenceOpen} onClose={() => setReferenceOpen(false)} />
           <button
             onClick={toggleBookmark}
             title="Bookmark question (B)"
@@ -961,7 +1023,7 @@ export function QuestionEngineModal({
             </div>
           )}
 
-          {notesOpen && (
+          {notesOpen && currentQ.subjectName !== 'Math' && (
             <div
               className={`mb-5 ${
                 currentQ.passageText ? 'max-w-6xl mx-auto' : 'max-w-3xl mx-auto'
@@ -990,10 +1052,10 @@ export function QuestionEngineModal({
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-5 text-[15px] leading-relaxed text-slate-800 dark:text-slate-200">
                 <MathText
                   text={currentQ.passageText}
-                  highlights={currentAnnotation.highlights.filter((h) => h.target === 'passage')}
+                  highlights={currentQ.subjectName === 'Math' ? [] : currentAnnotation.highlights.filter((h) => h.target === 'passage')}
                   highlightMode={highlightMode}
                   activeColor={activeHighlightColor}
-                  onAddHighlight={(start, end, color, txt) =>
+                  onAddHighlight={currentQ.subjectName === 'Math' ? undefined : (start, end, color, txt) =>
                     addHighlight(currentQ.id, 'passage', start, end, color, txt)
                   }
                   onRecolorHighlight={(hId, color) => recolorHighlight(currentQ.id, hId, color)}
@@ -1008,10 +1070,10 @@ export function QuestionEngineModal({
               <div className="text-base font-medium leading-relaxed text-slate-900 dark:text-slate-100 mb-5">
                 <MathText
                   text={currentQ.promptText}
-                  highlights={currentAnnotation.highlights.filter((h) => h.target === 'prompt')}
+                  highlights={currentQ.subjectName === 'Math' ? [] : currentAnnotation.highlights.filter((h) => h.target === 'prompt')}
                   highlightMode={highlightMode}
                   activeColor={activeHighlightColor}
-                  onAddHighlight={(start, end, color, txt) =>
+                  onAddHighlight={currentQ.subjectName === 'Math' ? undefined : (start, end, color, txt) =>
                     addHighlight(currentQ.id, 'prompt', start, end, color, txt)
                   }
                   onRecolorHighlight={(hId, color) => recolorHighlight(currentQ.id, hId, color)}
