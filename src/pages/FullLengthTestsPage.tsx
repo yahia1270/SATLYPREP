@@ -722,18 +722,20 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <QuestionToolsBar
-                      highlightMode={highlightMode}
-                      onToggleHighlightMode={() => setHighlightMode((h) => !h)}
-                      activeColor={activeHighlightColor}
-                      onSelectColor={setActiveHighlightColor}
-                      highlightCount={currentAnnotation.highlights.length}
-                      onClearHighlights={() => clearHighlights(q.id)}
-                      notesOpen={notesOpen}
-                      onToggleNotes={() => setNotesOpen((n) => !n)}
-                      hasNote={currentAnnotation.noteText.trim().length > 0}
-                      compact
-                    />
+                    {activeTest.module.section !== 'math' && (
+                      <QuestionToolsBar
+                        highlightMode={highlightMode}
+                        onToggleHighlightMode={() => setHighlightMode((h) => !h)}
+                        activeColor={activeHighlightColor}
+                        onSelectColor={setActiveHighlightColor}
+                        highlightCount={currentAnnotation.highlights.length}
+                        onClearHighlights={() => clearHighlights(q.id)}
+                        notesOpen={notesOpen}
+                        onToggleNotes={() => setNotesOpen((n) => !n)}
+                        hasNote={currentAnnotation.noteText.trim().length > 0}
+                        compact
+                      />
+                    )}
                     <button
                       onClick={toggleReviewFlag}
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
@@ -758,7 +760,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                   </div>
                 </div>
 
-                {notesOpen && (
+                {notesOpen && activeTest.module.section !== 'math' && (
                   <QuestionNotesPanel
                     noteText={currentAnnotation.noteText}
                     onChangeNote={(val) => updateNoteText(q.id, val)}
@@ -775,10 +777,10 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                     <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 text-[15px] leading-relaxed">
                       <MathText
                         text={q.passageText}
-                        highlights={currentAnnotation.highlights.filter((h) => h.target === 'passage')}
+                        highlights={activeTest.module.section === 'math' ? [] : currentAnnotation.highlights.filter((h) => h.target === 'passage')}
                         highlightMode={highlightMode}
                         activeColor={activeHighlightColor}
-                        onAddHighlight={(start, end, color, txt) =>
+                        onAddHighlight={activeTest.module.section === 'math' ? undefined : (start, end, color, txt) =>
                           addHighlight(q.id, 'passage', start, end, color, txt)
                         }
                         onRecolorHighlight={(hId, color) => recolorHighlight(q.id, hId, color)}
@@ -792,10 +794,10 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                     <div className="text-base font-medium leading-relaxed">
                       <MathText
                         text={q.promptText}
-                        highlights={currentAnnotation.highlights.filter((h) => h.target === 'prompt')}
+                        highlights={activeTest.module.section === 'math' ? [] : currentAnnotation.highlights.filter((h) => h.target === 'prompt')}
                         highlightMode={highlightMode}
                         activeColor={activeHighlightColor}
-                        onAddHighlight={(start, end, color, txt) =>
+                        onAddHighlight={activeTest.module.section === 'math' ? undefined : (start, end, color, txt) =>
                           addHighlight(q.id, 'prompt', start, end, color, txt)
                         }
                         onRecolorHighlight={(hId, color) => recolorHighlight(q.id, hId, color)}

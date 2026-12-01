@@ -629,9 +629,9 @@ export function QuestionEngineModal({
         }
       } else if (key === 'B') {
         toggleBookmark();
-      } else if (key === 'H') {
+      } else if (key === 'H' && currentQ?.subjectName !== 'Math') {
         setHighlightMode((h) => !h);
-      } else if (key === 'N') {
+      } else if (key === 'N' && currentQ?.subjectName !== 'Math') {
         setNotesOpen((n) => !n);
       } else if (key === 'G') {
         setNavOpen((v) => !v);
@@ -894,18 +894,20 @@ export function QuestionEngineModal({
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2 ml-auto max-w-full">
-          <QuestionToolsBar
-            highlightMode={highlightMode}
-            onToggleHighlightMode={() => setHighlightMode((h) => !h)}
-            activeColor={activeHighlightColor}
-            onSelectColor={setActiveHighlightColor}
-            highlightCount={currentAnnotation.highlights.length}
-            onClearHighlights={() => clearHighlights(currentQ.id)}
-            notesOpen={notesOpen}
-            onToggleNotes={() => setNotesOpen((n) => !n)}
-            hasNote={currentAnnotation.noteText.trim().length > 0}
-            compact
-          />
+          {currentQ.subjectName !== 'Math' && (
+            <QuestionToolsBar
+              highlightMode={highlightMode}
+              onToggleHighlightMode={() => setHighlightMode((h) => !h)}
+              activeColor={activeHighlightColor}
+              onSelectColor={setActiveHighlightColor}
+              highlightCount={currentAnnotation.highlights.length}
+              onClearHighlights={() => clearHighlights(currentQ.id)}
+              notesOpen={notesOpen}
+              onToggleNotes={() => setNotesOpen((n) => !n)}
+              hasNote={currentAnnotation.noteText.trim().length > 0}
+              compact
+            />
+          )}
           {currentQ.subjectName === 'Math' && (
             <button
               onClick={() => setDesmosOpen((o) => !o)}
@@ -1021,7 +1023,7 @@ export function QuestionEngineModal({
             </div>
           )}
 
-          {notesOpen && (
+          {notesOpen && currentQ.subjectName !== 'Math' && (
             <div
               className={`mb-5 ${
                 currentQ.passageText ? 'max-w-6xl mx-auto' : 'max-w-3xl mx-auto'
@@ -1050,10 +1052,10 @@ export function QuestionEngineModal({
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-5 text-[15px] leading-relaxed text-slate-800 dark:text-slate-200">
                 <MathText
                   text={currentQ.passageText}
-                  highlights={currentAnnotation.highlights.filter((h) => h.target === 'passage')}
+                  highlights={currentQ.subjectName === 'Math' ? [] : currentAnnotation.highlights.filter((h) => h.target === 'passage')}
                   highlightMode={highlightMode}
                   activeColor={activeHighlightColor}
-                  onAddHighlight={(start, end, color, txt) =>
+                  onAddHighlight={currentQ.subjectName === 'Math' ? undefined : (start, end, color, txt) =>
                     addHighlight(currentQ.id, 'passage', start, end, color, txt)
                   }
                   onRecolorHighlight={(hId, color) => recolorHighlight(currentQ.id, hId, color)}
@@ -1068,10 +1070,10 @@ export function QuestionEngineModal({
               <div className="text-base font-medium leading-relaxed text-slate-900 dark:text-slate-100 mb-5">
                 <MathText
                   text={currentQ.promptText}
-                  highlights={currentAnnotation.highlights.filter((h) => h.target === 'prompt')}
+                  highlights={currentQ.subjectName === 'Math' ? [] : currentAnnotation.highlights.filter((h) => h.target === 'prompt')}
                   highlightMode={highlightMode}
                   activeColor={activeHighlightColor}
-                  onAddHighlight={(start, end, color, txt) =>
+                  onAddHighlight={currentQ.subjectName === 'Math' ? undefined : (start, end, color, txt) =>
                     addHighlight(currentQ.id, 'prompt', start, end, color, txt)
                   }
                   onRecolorHighlight={(hId, color) => recolorHighlight(currentQ.id, hId, color)}
