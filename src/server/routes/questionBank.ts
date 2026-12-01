@@ -453,6 +453,11 @@ router.get('/subject/:slug', optionalAuth, catalogReadLimiter, async (req: AuthR
       .where(eq(topics.subjectId, subject.id))
       .orderBy(topics.sortOrder);
 
+    const userId = req.dbUser?.id ?? null;
+    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
+    // Admin-only Review Bank: browse questions still waiting for approval (published or not).
+    const reviewWaiting = isAdmin && req.query.approvalStatus === 'waiting_for_approval';
+
     const rawSubjectQuestions = await db
       .select({
         id: questions.id,
@@ -467,15 +472,18 @@ router.get('/subject/:slug', optionalAuth, catalogReadLimiter, async (req: AuthR
       })
       .from(questions)
       .where(
-        and(
-          eq(questions.subjectId, subject.id),
-          eq(questions.isPublished, true),
-          eq(questions.approvalStatus, 'approved')
-        )
+        reviewWaiting
+          ? and(
+              eq(questions.subjectId, subject.id),
+              eq(questions.approvalStatus, 'waiting_for_approval')
+            )
+          : and(
+              eq(questions.subjectId, subject.id),
+              eq(questions.isPublished, true),
+              eq(questions.approvalStatus, 'approved')
+            )
       );
 
-    const userId = req.dbUser?.id ?? null;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const hasPremium = req.dbUser
       ? await hasPremiumEntitlement(req.dbUser.id, req.dbUser, req.twoFactorVerified, req.adminGateVerified)
       : false;
@@ -659,6 +667,8 @@ const startPracticeSchema = z.object({
   questionType: z
     .enum(['all', 'multiple_choice', 'student_produced_response', 'free_response'])
     .optional(),
+  // Admin-only: restrict the pool to one approval status (Review Bank uses 'waiting_for_approval').
+  approvalStatus: z.enum(['approved', 'waiting_for_approval']).optional(),
 });
 
 router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: AuthRequest, res) => {
@@ -731,8 +741,14 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
           : and(eq(questions.isPublished, true), eq(questions.approvalStatus, 'approved'))
       );
 
-    const allPublished = rawQuestions.filter((q) =>
-      canAccessQuestion(q, { isAdmin, hasPremium })
+    const allPublished = rawQuestions.filter(
+      (q) =>
+        canAccessQuestion(q, { isAdmin, hasPremium }) &&
+        (!isAdmin ||
+          !input.approvalStatus ||
+          (input.approvalStatus === 'waiting_for_approval'
+            ? q.approvalStatus === 'waiting_for_approval'
+            : q.approvalStatus === 'approved' && q.isPublished))
     );
 
     const userAttempts = await db

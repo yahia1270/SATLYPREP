@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
@@ -576,14 +576,31 @@ function escapeCsvCell(value: unknown): string {
   return str;
 }
 
-router.get('/questions/export', requireAdmin2faForSensitive('export the question bank'), async (req: AuthRequest, res) => {
+interface QuestionExportFilters {
+  approvalStatus?: 'approved' | 'waiting_for_approval';
+  subjectSlug?: 'reading-writing' | 'math';
+  ids?: number[];
+  topicIds?: number[];
+}
+
+function parseExportApproval(raw: unknown): QuestionExportFilters['approvalStatus'] {
+  return raw === 'approved' || raw === 'waiting_for_approval' ? raw : undefined;
+}
+
+function parseExportSubject(raw: unknown): QuestionExportFilters['subjectSlug'] {
+  return raw === 'reading-writing' || raw === 'math' ? raw : undefined;
+}
+
+async function sendQuestionsExport(req: AuthRequest, res: Response, filters: QuestionExportFilters) {
   try {
     await ensureSeeded();
-    const approvalFilter =
-      req.query.approvalStatus === QUESTION_APPROVAL_APPROVED ||
-      req.query.approvalStatus === QUESTION_APPROVAL_WAITING
-        ? req.query.approvalStatus
-        : undefined;
+    const approvalFilter = filters.approvalStatus;
+    const conditions = [
+      approvalFilter ? eq(questions.approvalStatus, approvalFilter) : undefined,
+      filters.subjectSlug ? eq(subjects.slug, filters.subjectSlug) : undefined,
+      filters.ids ? inArray(questions.id, filters.ids) : undefined,
+      filters.topicIds ? inArray(questions.topicId, filters.topicIds) : undefined,
+    ].filter((c): c is NonNullable<typeof c> => Boolean(c));
     const rows = await db
       .select({
         question: questions,
@@ -595,7 +612,7 @@ router.get('/questions/export', requireAdmin2faForSensitive('export the question
       .innerJoin(subjects, eq(questions.subjectId, subjects.id))
       .innerJoin(domains, eq(questions.domainId, domains.id))
       .innerJoin(topics, eq(questions.topicId, topics.id))
-      .where(approvalFilter ? eq(questions.approvalStatus, approvalFilter) : undefined)
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(
         asc(subjects.sortOrder),
         asc(domains.sortOrder),
@@ -696,24 +713,56 @@ router.get('/questions/export', requireAdmin2faForSensitive('export the question
       eventType: 'ADMIN_QUESTIONS_EXPORT',
       severity: 'info',
       req,
-      endpoint: 'GET /api/admin/questions/export',
+      endpoint: `${req.method} /api/admin/questions/export`,
       questionCount: rows.length,
     });
-    const filePrefix =
+    const basePrefix =
       approvalFilter === QUESTION_APPROVAL_WAITING
         ? 'satlyprep_waiting_approval_questions'
         : approvalFilter === QUESTION_APPROVAL_APPROVED
         ? 'satlyprep_approved_questions'
         : 'satlyprep_all_questions';
+    const filePrefix = [
+      basePrefix,
+      filters.subjectSlug ? filters.subjectSlug.replace('-', '_') : null,
+      filters.ids || filters.topicIds ? 'selected' : null,
+    ]
+      .filter(Boolean)
+      .join('_');
     res.json({
       csv: `\uFEFF${lines.join('\r\n')}`,
       count: rows.length,
       filename: `${filePrefix}_${dateStamp}.csv`,
     });
   } catch (error) {
-    console.error('Error in GET /api/admin/questions/export:', error);
+    console.error(`Error in ${req.method} /api/admin/questions/export:`, error);
     res.status(500).json({ error: 'Failed to export questions CSV.' });
   }
+}
+
+router.get('/questions/export', requireAdmin2faForSensitive('export the question bank'), (req: AuthRequest, res) =>
+  sendQuestionsExport(req, res, {
+    approvalStatus: parseExportApproval(req.query.approvalStatus),
+    subjectSlug: parseExportSubject(req.query.subject),
+  })
+);
+
+const questionExportBodySchema = z.object({
+  approvalStatus: z.enum(['approved', 'waiting_for_approval']).optional(),
+  subjectSlug: z.enum(['reading-writing', 'math']).optional(),
+  ids: z.array(z.number().int().positive()).min(1).max(20000).optional(),
+  topicIds: z.array(z.number().int().positive()).min(1).max(500).optional(),
+});
+
+// Bulk export of a chosen set (e.g. selected Waiting-for-Approval questions). The ids travel in
+// the body because a large selection would overflow a query string.
+router.post('/questions/export', requireAdmin2faForSensitive('export the question bank'), (req: AuthRequest, res) => {
+  const parsed = questionExportBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid export request.' });
+    return;
+  }
+  return sendQuestionsExport(req, res, parsed.data);
 });
 
 router.get('/questions/:id', async (req: AuthRequest, res) => {

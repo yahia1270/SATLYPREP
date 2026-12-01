@@ -36,6 +36,9 @@ const QuestionBankHomePage = lazy(() =>
 const SubjectBankPage = lazy(() =>
   import('./pages/SubjectBankPage.tsx').then((m) => ({ default: m.SubjectBankPage }))
 );
+const ReviewBankHomePage = lazy(() =>
+  import('./pages/ReviewBankHomePage.tsx').then((m) => ({ default: m.ReviewBankHomePage }))
+);
 const RushPage = lazy(() =>
   import('./pages/RushPage.tsx').then((m) => ({ default: m.RushPage }))
 );
@@ -89,6 +92,9 @@ const VALID_ROUTES: NavRoute[] = [
   'subscribe',
   'payment-result',
   'admin',
+  'review-bank',
+  'review-bank-rw',
+  'review-bank-math',
   'terms',
   'privacy',
 ];
@@ -325,6 +331,24 @@ function SatlyShell() {
         return <PaymentResultPage paymentId={paymentResultId} onNavigate={navigate} />;
       case 'admin':
         return <AdminDashboardPage onNavigate={navigate} />;
+      case 'review-bank':
+        return profile?.role === 'admin' ? (
+          <ReviewBankHomePage onNavigate={navigate} />
+        ) : (
+          <DashboardPage onNavigate={navigate} />
+        );
+      case 'review-bank-rw':
+      case 'review-bank-math':
+        return profile?.role === 'admin' ? (
+          <SubjectBankPage
+            key={effectiveRoute}
+            subjectSlug={effectiveRoute === 'review-bank-rw' ? 'reading-writing' : 'math'}
+            onNavigate={navigate}
+            reviewMode
+          />
+        ) : (
+          <DashboardPage onNavigate={navigate} />
+        );
       default:
         return <DashboardPage onNavigate={navigate} />;
     }
