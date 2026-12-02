@@ -2,42 +2,16 @@ rules_version = '2';
 
 // Deploy ONLY with:  firebase deploy --only storage   (see docs/security/ADMIN_CLAIMS.md)
 // Tested with the Storage emulator: scripts/storage-rules.test.mjs
+//
+// Every client (Firebase SDK / REST) request is denied: no reads, no writes, no listing, for
+// anyone, including administrators and accounts holding the `admin` custom claim.
+//
+// Media is uploaded and read ONLY through short-lived Google Cloud Storage V4 signed URLs that the
+// SATlyPrep backend issues after its own checks (session, mandatory 2FA, admin access code,
+// Premium entitlement, exam locks). Signed URLs use IAM, not these rules, so denying everything
+// here does not block them. Admin SDK and service-account access also bypass these rules.
 service firebase.storage {
   match /b/{bucket}/o {
-    // Storage rules cannot query PostgreSQL. Administrators are recognised by the `admin: true`
-    // custom claim, written ONLY by the server (src/server/helpers/adminClaims.ts) from the
-    // PostgreSQL role, plus a verified email. There is no email allow-list.
-    //
-    // The claim is Firebase AUTHORIZATION only. It is not proof of SATlyPrep admin 2FA or the
-    // admin access code (those are enforced by the backend, not by these rules).
-    function isAdminUploader() {
-      return request.auth != null
-        && request.auth.token.get('email_verified', false) == true
-        && request.auth.token.get('admin', false) == true;
-    }
-
-    // Desmos solution guides (some belong to Premium questions).
-    match /desmos-guides/{fileName} {
-      // Not publicly readable through rules: knowing an object path must not expose Premium
-      // media. Admins may read metadata (the uploader needs it for getDownloadURL).
-      // Students are served through the download URL issued after upload, which the backend
-      // only returns to entitled users (see docs/security/ADMIN_CLAIMS.md, "Download URLs").
-      allow get: if isAdminUploader();
-      allow list: if false;
-
-      // Create only (no overwrite/delete from browsers), safe names, image/video types, size caps.
-      allow create: if isAdminUploader()
-        && resource == null
-        && fileName.matches('^[a-z0-9_-]{1,120}\\.(webp|png|jpg|gif|mp4|webm)$')
-        && (
-          (request.resource.contentType.matches('image/(webp|png|jpeg|gif)')
-            && request.resource.size <= 2 * 1024 * 1024)
-          || (request.resource.contentType.matches('video/(mp4|webm)')
-            && request.resource.size <= 20 * 1024 * 1024)
-        );
-      allow update, delete: if false;
-    }
-
     match /{allPaths=**} {
       allow read, write: if false;
     }

@@ -16,9 +16,9 @@ never evidence that 2FA or the access code succeeded. Storage rules cannot see s
 access code. Any operation that must be protected by those (role changes, exports, refunds) stays on
 the backend and is not delegated to Firebase claims.
 
-Residual risk: a stolen Firebase ID token of an administrator account can create new guide files
-(create-only, image/video types, 2 MB / 20 MB caps) without passing the SATlyPrep admin gate, for the
-lifetime of the token (at most one hour after the claim is revoked). Section 5 evaluates removing it.
+Note: with the earlier claim-based Storage rules, a stolen administrator Firebase token could have created guide
+files without passing the SATlyPrep admin gate. That path is closed: Storage rules now deny all client access
+(section 4).
 
 ## 2. Source of truth and synchronisation
 
@@ -70,51 +70,20 @@ npx tsx scripts/admin-claims-reconcile.ts --apply --confirm satlyprep
 Bootstrap never promotes anyone: the PostgreSQL user must already be `admin` with a verified email and
 the Firebase account must exist with the same verified email. It is audited as `ADMIN_CLAIM_BOOTSTRAP`.
 
-## 4. Storage rules
+## 4. Storage rules and media access (superseded by signed URLs)
 
-- Only `desmos-guides/<name>` is writable, by `admin: true` + verified email, create-only
-  (`resource == null`), names `^[a-z0-9_-]{1,120}\.(webp|png|jpg|gif|mp4|webm)$`, image/webp|png|jpeg|gif up
-  to 2 MB, video/mp4|webm up to 20 MB. Overwrite, delete, metadata update and listing are denied for everyone.
-- There is no email allow-list and no public read rule.
-- `contentType` is the client-declared type. Rules cannot inspect file bytes.
+`storage.rules` now denies every client read, write and listing, including for accounts holding the `admin` claim.
+Uploads and reads go through backend-issued signed URLs that enforce the SATlyPrep admin gate (session, mandatory 2FA,
+access code), Premium entitlement and exam locks. See [SIGNED_MEDIA_URLS.md](SIGNED_MEDIA_URLS.md).
 
-### Download URLs (premium media)
+The claim machinery in sections 2-3 is therefore **not required for Storage any more**. It is kept as defence in depth
+for any future direct-Firebase feature. Firebase download-token URLs bypass rules and are no longer issued or returned.
 
-`getDownloadURL()` returns a URL with a long-lived token. **Token URLs bypass security rules**, so anyone
-who has the URL can fetch the file regardless of `storage.rules`. Therefore:
+## 5. Evaluation: signed upload URLs (decided)
 
-- The rules no longer grant public `get`, so media cannot be fetched by guessing a bucket path.
-- Premium protection relies on the backend returning the URL only to entitled users
-  (`GET /api/question-bank/questions/:id/desmos-guide` checks premium entitlement) and on the unguessable
-  token. A URL that was shared is still valid until its token is revoked (Firebase console, or Admin SDK).
-- Stronger option (not implemented): see section 5.
-
-Do not return `desmosGuideMediaUrl` or `desmosImageUrl` in list endpoints or to unentitled users.
-
-## 5. Evaluation: short-lived signed upload URLs
-
-Alternative: the backend issues a V4 signed upload URL after the existing admin gate (session binding,
-2FA freshness, access code), Storage rules deny all client writes, and no claim is needed for uploads.
-
-| | Admin claim + rules (implemented) | Signed upload URL via backend |
-|---|---|---|
-| Admin 2FA / access code enforced at upload | No | Yes |
-| Revocation latency | up to 1 hour | immediate |
-| Moving parts | claim sync, reconcile, bootstrap | endpoint, `signBlob` permission, client change |
-| Size / type limits | rules | signed headers (`content-length-range`, content type) + server validation |
-| Reads | tokenized URLs (bearer) | can also issue short-lived signed read URLs, which fixes the premium bearer-URL gap |
-
-Recommendation: ship the claim architecture first (done here), then replace direct uploads with signed
-upload and read URLs as a follow-up. That change needs the Cloud Run service account to hold
-`roles/iam.serviceAccountTokenCreator` on itself, new endpoints under the admin gate, and a change in
-`src/lib/desmosStorageUpload.ts`. It would let `storage.rules` deny everything. Until then, the claim is not
-treated as an admin-gate substitute.
+Implemented. The original residual risk (a stolen admin Firebase token uploading without the admin gate) no longer
+applies because client uploads are denied by the rules and signed upload URLs require the full backend admin checks.
 
 ## 6. Deployment checklist (not executed)
 
-1. Review and merge this branch.
-2. Enable Storage (console, production mode) and set a budget alert. Check bucket IAM for public principals.
-3. `firebase deploy --only storage` from a clean checkout (never `--only firestore`, never from an older branch:
-   the old `storage.rules` on `main` before this change allowed any signed-in user to write).
-4. Run `admin-claims-bootstrap.ts` for the first administrator, then sign in again.
-5. Run the manual matrix in the implementation report (admin upload, student denied, overwrite/list denied).
+See section 9 of [SIGNED_MEDIA_URLS.md](SIGNED_MEDIA_URLS.md).
