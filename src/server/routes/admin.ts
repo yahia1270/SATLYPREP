@@ -31,6 +31,8 @@ import {
 import { ensureSeeded } from '../../db/seed.ts';
 import { backfillMemberNumbers, isPermanentAdminEmail } from '../../db/users.ts';
 import { scheduleAdminClaimSync, syncAdminClaim } from '../helpers/adminClaims.ts';
+import { createAdminDesmosMediaRouter } from './adminDesmosMedia.ts';
+import { getMediaStorage } from '../services/mediaStorage.ts';
 import { isValidDiscountCodeFormat, normalizeDiscountCode } from '../../lib/discountCodes.ts';
 import { stripNoOpExplanationSteps } from '../../lib/explanationSteps.ts';
 import {
@@ -97,6 +99,7 @@ const router = Router();
 const MAX_ADMIN_QUESTION_PAGE_LIMIT = 200;
 
 router.use(requireAuth, requireAdmin, verifiedAdminRateLimit);
+router.use('/desmos-media', createAdminDesmosMediaRouter({ storage: getMediaStorage }));
 router.use('/surveys', adminSurveysRouter);
 router.use('/news', adminNewsRouter);
 router.use('/student-grades', adminStudentGradesRouter);

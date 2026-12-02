@@ -1023,6 +1023,7 @@ export function AdminQuestionEditModal({
                           if (isVideoFile) {
                             setCompressedDesmosStats(null);
                             const uploaded = await uploadDesmosMediaToCloudStorage({
+                              apiFetch,
                               blob: file,
                               contentType: file.type || 'video/mp4',
                               questionCode: code.trim() || 'question',
@@ -1034,6 +1035,7 @@ export function AdminQuestionEditModal({
                             const compressed = await compressDesmosImage(file);
                             setCompressedDesmosStats(compressed);
                             const uploaded = await uploadDesmosMediaToCloudStorage({
+                              apiFetch,
                               blob: compressed.blob,
                               contentType: compressed.mimeType,
                               questionCode: code.trim() || 'question',

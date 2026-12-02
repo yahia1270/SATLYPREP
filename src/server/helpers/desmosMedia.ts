@@ -25,7 +25,7 @@ const ALLOWED_MIMES = new Set<string>([
   'video/webm',
 ]);
 
-function detectMimeFromMagicBytes(buf: Buffer): ValidatedDesmosMediaMime | null {
+export function detectMimeFromMagicBytes(buf: Buffer): ValidatedDesmosMediaMime | null {
   if (buf.length < 12) return null;
 
   // PNG: 89 50 4E 47 0D 0A 1A 0A

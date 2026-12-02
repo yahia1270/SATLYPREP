@@ -1,89 +1,77 @@
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { auth, storage } from './firebase.ts';
-
 export interface CloudStorageUploadResult {
+  /** Stable internal reference (`/media/desmos-guides/...`). Store this, never a signed URL. */
   url: string;
   storagePath: string;
   bytes: number;
   contentType: string;
+  /** Short-lived signed URL, for previewing right after the upload only. */
+  previewUrl: string | null;
 }
 
-function sanitizeCodeSlug(raw: string): string {
-  const cleaned = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/(^-+|-+$)/g, '');
-  return cleaned || 'question';
+type ApiFetch = <T = unknown>(url: string, options?: RequestInit) => Promise<T>;
+
+interface UploadUrlResponse {
+  uploadUrl: string;
+  headers: Record<string, string>;
+  objectName: string;
+  ref: string;
 }
 
-function extensionForMime(mimeType: string): string {
-  if (mimeType === 'image/webp') return 'webp';
-  if (mimeType === 'image/png') return 'png';
-  if (mimeType === 'image/jpeg') return 'jpg';
-  if (mimeType === 'image/gif') return 'gif';
-  if (mimeType === 'video/webm') return 'webm';
-  if (mimeType === 'video/mp4') return 'mp4';
-  return 'bin';
+interface FinalizeResponse {
+  ref: string;
+  previewUrl: string;
 }
 
 /**
- * Uploads compressed Desmos guide images/videos directly from the admin's browser to
- * Firebase Cloud Storage (outside the Cloud Run app server), with immutable CDN cache headers.
+ * Uploads compressed Desmos guide media straight from the admin's browser to Cloud Storage using a
+ * short-lived signed URL issued by the backend after the full administrator checks (session, 2FA,
+ * access code). The browser never receives credentials and cannot choose the object path.
+ *
+ *   1. POST /api/admin/desmos-media/upload-url   -> signed PUT URL for one new object
+ *   2. PUT  <signed URL>                          -> bytes go to Cloud Storage
+ *   3. POST /api/admin/desmos-media/finalize      -> server verifies the stored bytes
  */
 export async function uploadDesmosMediaToCloudStorage(params: {
+  apiFetch: ApiFetch;
   blob: Blob;
   contentType: string;
   questionCode: string;
 }): Promise<CloudStorageUploadResult> {
-  if (!auth.currentUser) {
+  const { apiFetch, blob, contentType, questionCode } = params;
+
+  const issued = await apiFetch<UploadUrlResponse>('/api/admin/desmos-media/upload-url', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ questionCode, contentType, size: blob.size }),
+  });
+
+  let putRes: Response;
+  try {
+    putRes = await fetch(issued.uploadUrl, { method: 'PUT', headers: issued.headers, body: blob });
+  } catch {
     throw new Error(
-      'Sign in with your Firebase admin account first to upload directly to Cloud Storage, or paste an external Cloud Storage / CDN URL below.'
+      'The upload to Cloud Storage was blocked. Check the bucket CORS configuration (docs/security/ADMIN_CLAIMS.md).'
+    );
+  }
+  if (!putRes.ok) {
+    throw new Error(
+      putRes.status === 412
+        ? 'That file name already exists. Please try the upload again.'
+        : `Cloud Storage rejected the upload (${putRes.status}). The link may have expired: try again.`
     );
   }
 
-  const slug = sanitizeCodeSlug(params.questionCode);
-  const ext = extensionForMime(params.contentType);
-  const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const storagePath = `desmos-guides/${slug}-${uniqueSuffix}.${ext}`;
-  const objectRef = ref(storage, storagePath);
+  const done = await apiFetch<FinalizeResponse>('/api/admin/desmos-media/finalize', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ objectName: issued.objectName }),
+  });
 
-  const doUpload = () =>
-    uploadBytes(objectRef, params.blob, {
-      contentType: params.contentType,
-      cacheControl: 'public, max-age=31536000, immutable',
-    });
-
-  try {
-    try {
-      await doUpload();
-    } catch (firstErr) {
-      // A newly granted admin claim only appears in the ID token after a refresh.
-      if ((firstErr as { code?: string })?.code !== 'storage/unauthorized') throw firstErr;
-      await auth.currentUser.getIdToken(true);
-      await doUpload();
-    }
-    const url = await getDownloadURL(objectRef);
-    return {
-      url,
-      storagePath,
-      bytes: params.blob.size,
-      contentType: params.contentType,
-    };
-  } catch (err) {
-    const code = (err as { code?: string })?.code || '';
-    if (
-      code === 'storage/unauthorized' ||
-      code === 'storage/unauthenticated' ||
-      code === 'storage/bucket-not-found' ||
-      code === 'storage/retry-limit-exceeded'
-    ) {
-      throw new Error(
-        `Cloud Storage upload blocked (${code.replace('storage/', '')}). Enable Firebase Storage rules for desmos-guides/ or download the compressed WebP and host it on your Cloud Storage / CDN URL.`
-      );
-    }
-    throw err instanceof Error
-      ? err
-      : new Error('Direct upload to Cloud Storage failed. You can still download the compressed WebP and paste its CDN URL.');
-  }
+  return {
+    url: done.ref,
+    storagePath: issued.objectName,
+    bytes: blob.size,
+    contentType,
+    previewUrl: done.previewUrl ?? null,
+  };
 }
