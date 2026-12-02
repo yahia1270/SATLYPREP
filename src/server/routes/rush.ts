@@ -15,6 +15,7 @@ import {
 } from '../../db/schema.ts';
 import { ensureSeeded } from '../../db/seed.ts';
 import { formatExplanationPayload } from '../../lib/explanationSteps.ts';
+import { getExamLockedQuestionIds, isQuestionInActiveExam } from '../helpers/examLock.ts';
 import { AuthRequest, optionalAuth, requireAuth } from '../../middleware/auth.ts';
 import { getUserDailyUsage } from '../helpers/analytics.ts';
 import { evaluateReferralQualificationForUser } from '../helpers/referralRewards.ts';
@@ -705,6 +706,12 @@ router.post('/:sessionId/answer', requireAuth, rushActionLimiter, async (req: Au
         error: 'This question is not accessible on your current plan.',
       });
     }
+    if (!isAdmin && (await isQuestionInActiveExam(userId, question.id))) {
+      return res.status(403).json({
+        error: 'Answers for questions in your current exam are available after you finish it.',
+        code: 'EXAM_IN_PROGRESS',
+      });
+    }
 
     // Server-side timing: all FLASH questions are served at session start, so the time still
     // unaccounted for since then is an upper bound for this answer.
@@ -891,6 +898,12 @@ router.get('/:sessionId', requireAuth, rushActionLimiter, async (req: AuthReques
 
     const hasPremium = await hasPremiumEntitlement(userId, req.dbUser, req.twoFactorVerified, req.adminGateVerified);
     const qIds = (session.questionIdsJson as number[]) || [];
+    if (!isAdmin && (await getExamLockedQuestionIds(userId, qIds)).size > 0) {
+      return res.status(403).json({
+        error: 'This FLASH review includes questions from your current exam. It is available after you finish the exam.',
+        code: 'EXAM_IN_PROGRESS',
+      });
+    }
     const qRows =
       qIds.length > 0
         ? await db

@@ -129,12 +129,9 @@ Tighten them to `https://storage.googleapis.com` if the policy is narrowed later
 2. **Magic-byte check is partial.** `finalize` verifies the file header, not that the whole file is a well-formed image
    or video. Files are served from `storage.googleapis.com` (a different origin from the app), which limits script impact.
 3. **Unfinalized uploads** stay in the bucket until a lifecycle rule removes them.
-4. **Premium diagrams.** `GET /api/question-bank/diagrams/:id` (database-stored question diagrams) and the legacy
-   `/desmos-media/:id` are public and cacheable and are addressed by sequential ids, including for Premium questions.
-   They were intentionally left unchanged (public free-question diagrams must keep working). A follow-up should authorise
-   them by the question that uses them.
-5. **Exam lock scope.** The guide is withheld while the student has an in-progress attempt whose exam contains the question.
-   Practice sessions started before the exam, or the question's explanation text served elsewhere, are outside this change.
+4. **Database-stored media is authorised by referencing questions** (section 10). Remaining gaps: media embedded in
+   text fields not listed there, and cached copies (see section 10).
+5. **Exam lock scope.** See section 10: all endpoints that return answers, explanations or Desmos guides are covered.
 6. **Existing session model.** Upload authorisation relies on the SATlyPrep session and admin gate. A compromised admin
    session that passed 2FA and the access code can still upload (create-only, typed, size-capped).
 7. **Signing availability.** If IAM `signBlob` is unavailable, uploads and Storage-backed guides fail closed (502).
@@ -151,3 +148,41 @@ Tighten them to `https://storage.googleapis.com` if the policy is narrowed later
 5. Deploy the backend, then run the migration dry run, `--rewrite-db`, and finally `--revoke-tokens` if any legacy tokens exist.
 6. Smoke test with a throw-away object: upload as admin (with 2FA), confirm 412 on a repeated `PUT`, confirm a student on
    an expired subscription gets 402, confirm a direct `GET https://storage.googleapis.com/<bucket>/<object>` without a signature is denied.
+
+## 10. Database-stored media and exam locks (final audit)
+
+### Media-serving endpoints (all)
+| Endpoint | Storage | Authorisation now |
+|---|---|---|
+| `GET /api/question-bank/diagrams/:id` | database | `questionMedia.ts`: allowed only if a referencing question is published + approved and free, or Premium with a current entitlement. Free published diagrams stay public (`public, max-age=3600`, no `immutable`); anything else `private, no-store`. Admins (role + 2FA + access code) get drafts and unreferenced files. |
+| `GET /api/question-bank/desmos-media/:id` | database | Same, plus login required, never publicly cached, and withheld while the student has an in-progress exam containing every allowed referencing question. |
+| `GET /api/question-bank/questions/:id/desmos-guide` | bucket (signed URLs) | Login, Premium, publication, exam lock (previous commit). |
+| `/api/admin/desmos-media/*` | bucket | Admin session + mandatory 2FA + access code (previous commit). |
+| `/api/admin/.../diagram upload` (`admin.ts`, writes `question_diagrams`) | database | Unchanged, admin only. |
+
+Every refusal is the same `404 Media not found.` (also for invalid, zero and missing ids), so sequential id enumeration
+reveals nothing. Entitlement, publication and exam state are read server-side from the session on every request; query
+strings and headers are ignored.
+
+References are found server-side by pattern (`/diagrams/<id>` or `/desmos-media/<id>`, exact id) in: diagram URL,
+passage, prompt, explanation and answer-choice texts (diagrams); Desmos image/media URL, guide text and explanation
+(Desmos media). A file shared by several questions is served if ANY referencing question is viewable by the caller, so a
+Premium or draft sibling never blocks or leaks through a free published use. A file referenced by no question is admin-only.
+
+### Answer, explanation and guide endpoints
+All now refuse (403 `EXAM_IN_PROGRESS`) while the student has an in-progress exam containing the question:
+`POST /practice/:id/submit`, `POST /practice/:id/reveal`, `GET /questions/:id/explanation`, `GET /questions/:id/desmos-guide`,
+FLASH `POST /:id/answer` and `GET /:id` (review). `GET /bookmarks` hides answer keys and `GET /mistakes` hides entries for
+locked questions. The exam's own results endpoint already blocks in-progress attempts. Admins are exempt.
+These checks run on this branch; the earlier lock on starting practice/FLASH with exam questions lives on another branch
+and is not part of this change.
+
+### Remaining risks
+- Browsers and CDNs may keep a free diagram for up to 1 hour after its question is unpublished.
+- Pattern matching misses media referenced by unusual URL forms (for example absolute URLs with a different path prefix).
+  Such a file would be treated as unreferenced (admin-only), which fails closed.
+- Media embedded only in survey/news content (not questions) is not served by these endpoints.
+- Exam locking relies on `exam_attempts.status = 'in_progress'`; abandoned attempts keep questions locked until completed
+  or expired by the existing exam logic.
+- No permanent download token is returned by any endpoint reviewed: bucket media uses signed URLs, database media uses
+  same-origin URLs.

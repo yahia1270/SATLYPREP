@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { and, count, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
@@ -24,7 +24,9 @@ import {
   users,
 } from '../../db/schema.ts';
 import { createDesmosGuideHandler } from './desmosGuideRead.ts';
-import { isQuestionInActiveExam } from '../helpers/examLock.ts';
+import { getExamLockedQuestionIds, isQuestionInActiveExam } from '../helpers/examLock.ts';
+import { createQuestionMediaHandler } from './questionMedia.ts';
+import { findQuestionsReferencingMedia, loadMediaFile } from '../helpers/mediaReferences.ts';
 import { getMediaStorage } from '../services/mediaStorage.ts';
 import { ensureSeeded } from '../../db/seed.ts';
 import { formatExplanationPayload } from '../../lib/explanationSteps.ts';
@@ -102,92 +104,24 @@ const paginationQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(MAX_REVIEW_PAGE_LIMIT).default(DEFAULT_REVIEW_PAGE_LIMIT),
 });
 
-router.get('/diagrams/:id', async (req, res) => {
-  try {
-    const id = parsePositiveIntId(req.params.id);
-    if (!id) return res.status(400).json({ error: 'Invalid diagram ID.' });
-    const [row] = await db
-      .select({ mimeType: questionDiagrams.mimeType, imageDataBase64: questionDiagrams.imageDataBase64 })
-      .from(questionDiagrams)
-      .where(eq(questionDiagrams.id, id))
-      .limit(1);
-    if (!row || !/^image\/(png|jpeg|webp)$/.test(row.mimeType)) {
-      return res.status(404).json({ error: 'Diagram not found.' });
-    }
-    res.setHeader('Content-Type', row.mimeType);
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Disposition', 'inline');
-    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-    res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
-    return res.send(Buffer.from(row.imageDataBase64, 'base64'));
-  } catch (error) {
-    console.error('Error serving question diagram:', error);
-    return res.status(500).json({ error: 'Failed to load diagram.' });
-  }
-});
+const questionMediaDeps = {
+  loadMedia: loadMediaFile,
+  findReferencingQuestions: findQuestionsReferencingMedia,
+  hasPremium: (req: Request) => {
+    const r = req as AuthRequest;
+    return hasPremiumEntitlement(r.dbUser!.id, r.dbUser, r.twoFactorVerified, r.adminGateVerified);
+  },
+  isAdmin: (req: Request) => {
+    const r = req as AuthRequest;
+    return isAdminUser(r.dbUser, r.twoFactorVerified, r.adminGateVerified);
+  },
+  lockedQuestionIds: getExamLockedQuestionIds,
+};
 
-router.get('/desmos-media/:id', async (req, res) => {
-  try {
-    const id = parsePositiveIntId(req.params.id);
-    if (!id) return res.status(400).json({ error: 'Invalid media ID.' });
-    const [row] = await db
-      .select({
-        mimeType: desmosGuideMedia.mimeType,
-        dataBase64: desmosGuideMedia.dataBase64,
-      })
-      .from(desmosGuideMedia)
-      .where(eq(desmosGuideMedia.id, id))
-      .limit(1);
+// Media access is decided by the questions that reference the file (see questionMedia.ts).
+router.get('/diagrams/:id', optionalAuth, createQuestionMediaHandler('diagram', questionMediaDeps));
+router.get('/desmos-media/:id', optionalAuth, createQuestionMediaHandler('desmos', questionMediaDeps));
 
-    if (
-      !row ||
-      !/^(?:image\/(?:png|jpeg|webp|gif)|video\/(?:mp4|webm))$/.test(row.mimeType)
-    ) {
-      return res.status(404).json({ error: 'Media not found.' });
-    }
-
-    const buffer = Buffer.from(row.dataBase64, 'base64');
-    res.setHeader('Content-Type', row.mimeType);
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Disposition', 'inline');
-    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-    res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
-    res.setHeader('Accept-Ranges', 'bytes');
-
-    const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : '';
-    if (rangeHeader && buffer.length > 0) {
-      const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
-      if (match) {
-        const start = match[1] ? Number(match[1]) : 0;
-        const end = match[2] ? Math.min(Number(match[2]), buffer.length - 1) : buffer.length - 1;
-        if (
-          Number.isInteger(start) &&
-          Number.isInteger(end) &&
-          start >= 0 &&
-          start <= end &&
-          end < buffer.length
-        ) {
-          const chunk = buffer.subarray(start, end + 1);
-          res.status(206);
-          res.setHeader('Content-Range', `bytes ${start}-${end}/${buffer.length}`);
-          res.setHeader('Content-Length', chunk.length);
-          return res.send(chunk);
-        }
-        res.status(416);
-        res.setHeader('Content-Range', `bytes */${buffer.length}`);
-        return res.end();
-      }
-    }
-
-    res.setHeader('Content-Length', buffer.length);
-    return res.send(buffer);
-  } catch (error) {
-    console.error('Error serving Desmos guide media:', error);
-    return res.status(500).json({ error: 'Failed to load Desmos guide media.' });
-  }
-});
-
-/** Published question counts per subject and difficulty (used to hide empty filter options). */
 router.get('/difficulty-counts', catalogReadLimiter, async (_req, res) => {
   try {
     const rows = await db
@@ -1145,6 +1079,13 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
       });
     }
 
+    if (!isAdmin && (await isQuestionInActiveExam(userId, question.id))) {
+      return res.status(403).json({
+        error: 'Answers and explanations for questions in your current exam are available after you finish it.',
+        code: 'EXAM_IN_PROGRESS',
+      });
+    }
+
     const isCorrect = isQuestionResponseCorrect(question, parsed.data.selectedChoice);
 
     // Duplicate attempt credit inside the same session is prevented via existingInSession.
@@ -1307,6 +1248,13 @@ router.post('/practice/:sessionId/reveal', requireAuth, answerActionLimiter, asy
       });
     }
 
+    if (!isAdmin && (await isQuestionInActiveExam(userId, question.id))) {
+      return res.status(403).json({
+        error: 'Answers and explanations for questions in your current exam are available after you finish it.',
+        code: 'EXAM_IN_PROGRESS',
+      });
+    }
+
     // Track explicit reveal so Saved Questions unlocks the answer key only when permitted
     const cfg = (session.configJson || {}) as Record<string, unknown>;
     const prevRevealed = Array.isArray(cfg.revealedIds)
@@ -1376,6 +1324,13 @@ router.get('/questions/:questionId/explanation', requireAuth, answerActionLimite
 
     if (!canAccessQuestion(question, { isAdmin, hasPremium })) {
       return res.status(403).json({ error: 'This question is not available.' });
+    }
+
+    if (!isAdmin && (await isQuestionInActiveExam(userId, questionId))) {
+      return res.status(403).json({
+        error: 'Answers and explanations for questions in your current exam are available after you finish it.',
+        code: 'EXAM_IN_PROGRESS',
+      });
     }
 
     if (!isAdmin) {
@@ -1559,6 +1514,12 @@ router.get('/bookmarks', requireAuth, reviewReadLimiter, async (req: AuthRequest
       isAdmin ? Promise.resolve(new Set(qIds)) : getPermittedAnswerQuestionIds(userId, qIds),
     ]);
 
+    // Answers for questions inside the student's in-progress exam stay hidden until it is finished.
+    if (!isAdmin && permittedAnswerIds.size > 0) {
+      const examLocked = await getExamLockedQuestionIds(userId, [...permittedAnswerIds]);
+      for (const lockedId of examLocked) permittedAnswerIds.delete(lockedId);
+    }
+
     trackQuestionExtractionVolume(req, {
       endpoint: 'GET /api/question-bank/bookmarks',
       questionCount: pagedRows.length,
@@ -1737,8 +1698,13 @@ router.get('/mistakes', requireAuth, reviewReadLimiter, async (req: AuthRequest,
       .innerJoin(topics, eq(questions.topicId, topics.id))
       .where(inArray(questions.id, mistakeQIds));
 
+    // Mistakes include correct answers and explanations: hide those inside an in-progress exam.
+    const examLockedMistakes = isAdmin
+      ? new Set<number>()
+      : await getExamLockedQuestionIds(userId, qRows.map((r) => r.question.id));
     const accessibleRows = qRows
       .filter((r) => canAccessQuestion(r.question, { isAdmin, hasPremium }))
+      .filter((r) => !examLockedMistakes.has(r.question.id))
       .sort(
         (a, b) =>
           statsByQ.get(b.question.id)!.lastAttemptAt.getTime() -
