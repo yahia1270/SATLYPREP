@@ -48,11 +48,21 @@ export async function uploadDesmosMediaToCloudStorage(params: {
   const storagePath = `desmos-guides/${slug}-${uniqueSuffix}.${ext}`;
   const objectRef = ref(storage, storagePath);
 
-  try {
-    await uploadBytes(objectRef, params.blob, {
+  const doUpload = () =>
+    uploadBytes(objectRef, params.blob, {
       contentType: params.contentType,
       cacheControl: 'public, max-age=31536000, immutable',
     });
+
+  try {
+    try {
+      await doUpload();
+    } catch (firstErr) {
+      // A newly granted admin claim only appears in the ID token after a refresh.
+      if ((firstErr as { code?: string })?.code !== 'storage/unauthorized') throw firstErr;
+      await auth.currentUser.getIdToken(true);
+      await doUpload();
+    }
     const url = await getDownloadURL(objectRef);
     return {
       url,
