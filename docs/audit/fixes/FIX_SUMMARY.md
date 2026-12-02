@@ -69,3 +69,9 @@
 
 1. Deploy the 40 SVGs in `public/diagrams/` along with the app, because the `diagramUrl` values point to `/diagrams/m-tvd-XXX.svg`.
 2. In the admin panel, use **bulk import** with the **overwrite** option and the file `data/satlyprep_all_questions_with_gridins.csv`. Rows are upserted by `code`, so the import updates existing questions in place.
+
+## Batch 17: probability answer keys and difficulty (`17_probability_keys_difficulty.py`)
+
+- **Key position.** M-PRB-001 to 012 were all keyed A, because the joint probability was always the smallest choice. Some distractors were replaced with the probability of a different cell in the same table. Nine other items (M-PRB-032–035, 037–041) had one or two distractors swapped for other common slips: a decimal-place slip, dividing by the probability, or another colour's probability. Three items (M-PRB-014, 015, 017) now list their choices in descending order. Topic keys are now A 15, B 13, C 12, D 12. No key value changed.
+- **Difficulty.** M-PRB-013 to 028 (one-step "given X" table lookups) are all medium; seven were labelled hard. M-SPR-592, 594, 596, 600, 601, 602, 603 and 605 (one-line complement, addition rule, expected value and basic probability) went from medium to easy.
+- `data/probability-conditional-fixes.csv` holds only the 35 changed rows, for an overwrite import without reloading the whole bank.
