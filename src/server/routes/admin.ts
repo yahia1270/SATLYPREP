@@ -30,6 +30,7 @@ import {
 } from '../../db/schema.ts';
 import { ensureSeeded } from '../../db/seed.ts';
 import { backfillMemberNumbers, isPermanentAdminEmail } from '../../db/users.ts';
+import { scheduleAdminClaimSync, syncAdminClaim } from '../helpers/adminClaims.ts';
 import { isValidDiscountCodeFormat, normalizeDiscountCode } from '../../lib/discountCodes.ts';
 import { stripNoOpExplanationSteps } from '../../lib/explanationSteps.ts';
 import {
@@ -2891,7 +2892,11 @@ router.patch('/users/:id/role', requireAdmin2faForSensitive('change user roles')
       .set({ role: parsed.data.role, updatedAt: new Date() })
       .where(eq(users.id, id))
       .returning();
-    res.json({ user: sanitizeAccountUser(updated) });
+    // The role change is committed. Now mirror it into the Firebase admin claim (used only by
+    // Storage rules). A failure never rolls the role back: it is retried in the background.
+    const claimSync = await syncAdminClaim(updated.id, 'admin_role_change');
+    if (!claimSync.consistent) scheduleAdminClaimSync(updated.id, 'admin_role_change_retry');
+    res.json({ user: sanitizeAccountUser(updated), adminClaimSync: claimSync.status });
   } catch (error) {
     console.error('Error updating user role:', error);
     res.status(500).json({ error: 'Failed to update user role.' });

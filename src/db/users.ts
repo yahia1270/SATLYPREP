@@ -3,6 +3,7 @@ import { db } from './index.ts';
 import { bannedAccounts, subscriptions, trialClaims, users, studyPlans } from './schema.ts';
 import { sanitizeInitialDisplayName } from '../lib/usernameValidation.ts';
 import { canonicalizeEmail } from '../lib/emailCanonical.ts';
+import { scheduleAdminClaimSync } from '../server/helpers/adminClaims.ts';
 
 export const ALWAYS_ADMIN_EMAILS = ['ahmedphamouda@gmail.com'];
 
@@ -190,6 +191,8 @@ export async function getOrCreateUser(params: {
             .where(eq(users.id, emailMatched.id))
             .returning();
           user = relinked;
+          // Relinking can move an administrator to a new Firebase uid: the new uid needs the claim.
+          if (relinked?.role === 'admin') scheduleAdminClaimSync(relinked.id, 'relink');
         }
       }
     }
@@ -238,6 +241,7 @@ export async function getOrCreateUser(params: {
           .where(eq(users.id, user.id))
           .returning();
         user = updated;
+        if (promoteToAdmin && updated) scheduleAdminClaimSync(updated.id, 'auto_promotion');
       }
     } else {
       const isFirstUser = (await db.select({ id: users.id }).from(users).limit(1)).length === 0;
@@ -294,6 +298,7 @@ export async function getOrCreateUser(params: {
             })
             .returning();
           user = inserted[0];
+          if (user?.role === 'admin') scheduleAdminClaimSync(user.id, 'first_sign_in');
           break;
         } catch (err) {
           if (attempt === 2) throw err;
@@ -370,7 +375,10 @@ export async function getUserByIdWithSubscription(userId: number) {
         .set({ role: 'admin', updatedAt: new Date() })
         .where(eq(users.id, user.id))
         .returning();
-      if (promoted) user = promoted;
+      if (promoted) {
+        user = promoted;
+        scheduleAdminClaimSync(promoted.id, 'auto_promotion');
+      }
     }
     const [sub] = await db
       .select()
@@ -405,7 +413,10 @@ export async function getUserWithSubscription(uid: string) {
         .set({ role: 'admin', updatedAt: new Date() })
         .where(eq(users.id, user.id))
         .returning();
-      if (promoted) user = promoted;
+      if (promoted) {
+        user = promoted;
+        scheduleAdminClaimSync(promoted.id, 'auto_promotion');
+      }
     }
     const [sub] = await db
       .select()

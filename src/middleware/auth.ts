@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { DecodedIdToken } from 'firebase-admin/auth';
 import { adminAuth } from '../lib/firebase-admin.ts';
+import { maybeSelfHealAdminClaim } from '../server/helpers/adminClaims.ts';
 import { and, desc, eq, gt, isNull } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
@@ -327,6 +328,9 @@ async function resolveAuth(
     }
 
     req.dbUser = dbUser;
+
+    // Self-heal drift between PostgreSQL role and the Firebase admin claim (cooldown-limited).
+    maybeSelfHealAdminClaim(dbUser, decoded);
 
     // Resolve active unrevoked session for this authenticated user on this device
     const now = new Date();
