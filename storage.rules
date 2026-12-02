@@ -12,7 +12,7 @@ service firebase.storage {
     // admin access code (those are enforced by the backend, not by these rules).
     function isAdminUploader() {
       return request.auth != null
-        && request.auth.token.email_verified == true
+        && request.auth.token.get('email_verified', false) == true
         && request.auth.token.get('admin', false) == true;
     }
 
@@ -28,7 +28,7 @@ service firebase.storage {
       // Create only (no overwrite/delete from browsers), safe names, image/video types, size caps.
       allow create: if isAdminUploader()
         && resource == null
-        && fileName.matches('^[a-z0-9_-]{1,120}\.(webp|png|jpg|gif|mp4|webm)$')
+        && fileName.matches('^[a-z0-9_-]{1,120}\\.(webp|png|jpg|gif|mp4|webm)$')
         && (
           (request.resource.contentType.matches('image/(webp|png|jpeg|gif)')
             && request.resource.size <= 2 * 1024 * 1024)
