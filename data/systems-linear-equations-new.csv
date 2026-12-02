@@ -1,0 +1,44 @@
+﻿code,subjectSlug,domainSlug,topicSlug,difficulty,passageText,promptText,choiceA,choiceB,choiceC,choiceD,correctChoice,explanation,hintA,hintB,hintC,hintD,isPublished,approvalStatus,isPremium,diagramUrl,subtopic,questionType,acceptedAnswers,hint,desmosImageUrl,desmosGuideText,desmosGuideMediaUrl,desmosGuideMediaType
+M-SPR-1040,math,algebra,systems-linear-equations,medium,,"$y = 2x - 3$
+
+$3x + y = 17$
+
+The solution to the given system of equations is $(x, y)$. What is the value of $x$?",,,,,4,"Substitute $y = 2x - 3$ into the second equation: $3x + 2x - 3 = 17$, so $5x = 20$ and $x = 4$.",,,,,false,waiting_for_approval,false,,Systems of two linear equations in two variables,student_produced_response,4,,,,,
+M-SPR-1041,math,algebra,systems-linear-equations,medium,,"$2x + 3y = 13$
+
+$x - y = 4$
+
+The solution to the given system of equations is $(x, y)$. What is the value of $x + y$?",,,,,6,"From the second equation, $x = y + 4$. Substitute: $2(y + 4) + 3y = 13$, so $5y = 5$ and $y = 1$. Then $x = 5$ and $x + y = 6$.",,,,,false,waiting_for_approval,false,,Systems of two linear equations in two variables,student_produced_response,6,,,,,
+M-SOTLE-285,math,algebra,systems-linear-equations,medium,,"A theater sold $120$ tickets for a show. Adult tickets cost $\$8$ each and child tickets cost $\$5$ each. The total revenue was $\$780$. If $a$ is the number of adult tickets and $c$ is the number of child tickets sold, which of the following systems of equations represents this situation?",$a + c = 120$ and $8a + 5c = 780$,$a + c = 120$ and $5a + 8c = 780$,$8a + 5c = 120$ and $a + c = 780$,$a + c = 780$ and $8a + 5c = 120$,A,The number of tickets is $a + c = 120$. The revenue is $8a + 5c = 780$.,,Adult tickets cost $\$8$ and child tickets cost $\$5$; these prices are swapped.,The ticket count equals $120$ and the revenue equals $780$.,The totals are swapped: $120$ is the number of tickets and $780$ is the revenue.,false,waiting_for_approval,false,,Systems of two linear equations in two variables,multiple_choice,,,,,,
+M-SPR-1042,math,algebra,systems-linear-equations,medium,,"In the $xy$-plane, line $p$ has equation $y = -x + 9$ and line $q$ has equation $y = 2x - 6$. What is the $x$-coordinate of the point where the lines intersect?",,,,,5,"Set the expressions equal: $-x + 9 = 2x - 6$, so $15 = 3x$ and $x = 5$.",,,,,false,waiting_for_approval,false,,Systems of two linear equations in two variables,student_produced_response,5,,,,,
+M-SOTLE-286,math,algebra,systems-linear-equations,medium,,A chemist mixes a $20\%$ acid solution with a $50\%$ acid solution to make $30$ liters of a $40\%$ acid solution. How many liters of the $50\%$ acid solution are used?,$10$,$20$,$15$,$24$,B,"Let $a$ be liters of $20\%$ solution and $b$ liters of $50\%$ solution. Then $a + b = 30$ and $0.2a + 0.5b = 0.4(30) = 12$. Substitute $a = 30 - b$: $6 - 0.2b + 0.5b = 12$, so $0.3b = 6$ and $b = 20$.",$10$ liters is the amount of the $20\%$ solution. The question asks about the $50\%$ solution.,,"With $15$ liters of each, the mixture is $35\%$ acid, not $40\%$.","With $24$ liters of $50\%$ and $6$ liters of $20\%$, the mixture is $44\%$ acid, not $40\%$.",false,waiting_for_approval,false,,Systems of two linear equations in two variables,multiple_choice,,,,,,
+M-SOTLE-287,math,algebra,systems-linear-equations,hard,,"$\dfrac{x}{2} + \dfrac{y}{3} = 5$
+
+$x - y = 5$
+
+If $(x, y)$ is the solution to the given system of equations, what is the value of $x$?",$3$,$5$,$8$,$13$,C,"Multiply the first equation by $6$: $3x + 2y = 30$. From $x = y + 5$: $3(y + 5) + 2y = 30$, so $5y = 15$ and $y = 3$. Then $x = 8$.",$3$ is the value of $y$. The question asks for $x$.,$5$ is the value of $x - y$. Solve for $x$ separately.,,"Check in $x - y = 5$: with $x = 13$, $y = 8$, but then $\dfrac{13}{2} + \dfrac{8}{3} \neq 5$.",false,waiting_for_approval,false,,Systems of two linear equations in two variables,multiple_choice,,,,,,
+M-SPR-1043,math,algebra,systems-linear-equations,medium,,"Sam is $4$ years older than twice Lee's age. The sum of their ages is $40$. How old, in years, is Sam?",,,,,28,"Let Sam be $s$ and Lee be $l$: $s = 2l + 4$ and $s + l = 40$. Then $3l + 4 = 40$, so $l = 12$ and $s = 28$.",,,,,false,waiting_for_approval,false,,Systems of two linear equations in two variables,student_produced_response,28,,,,,
+M-SPR-1044,math,algebra,systems-linear-equations,medium,,"The sum of two numbers is $48$, and their difference is $14$. What is the greater of the two numbers?",,,,,31,"Add the equations $x + y = 48$ and $x - y = 14$: $2x = 62$, so $x = 31$.",,,,,false,waiting_for_approval,false,,Systems of two linear equations in two variables,student_produced_response,31,,,,,
+M-SPR-1045,math,algebra,systems-linear-equations,hard,,"$4x + y = 19$
+
+$x + 4y = 11$
+
+If $(x, y)$ is the solution to the given system of equations, what is the value of $x + y$?",,,,,6,Add the two equations: $5x + 5y = 30$. Divide by $5$: $x + y = 6$.,,,,,false,waiting_for_approval,false,,Systems of two linear equations in two variables,student_produced_response,6,,,,,
+M-SPR-1046,math,algebra,systems-linear-equations,hard,,"$7x + 3y = 17$
+
+$3x + 7y = 33$
+
+If $(x, y)$ is the solution to the given system of equations, what is the value of $x + y$?",,,,,5,Add the two equations: $10x + 10y = 50$. Divide by $10$: $x + y = 5$.,,,,,false,waiting_for_approval,false,,Systems of two linear equations in two variables,student_produced_response,5,,,,,
+M-SOTLE-288,math,algebra,systems-linear-equations,medium,,"$y = -2x + 7$
+
+$y = x + 1$
+
+Which ordered pair $(x, y)$ is the solution to the given system of equations?","$(-2, 11)$","$(1, 6)$","$(3, 2)$","$(2, 3)$",D,"Set $-2x + 7 = x + 1$, so $6 = 3x$ and $x = 2$. Then $y = 3$. The solution is $(2, 3)$.","This satisfies $y = -2x + 7$ but not $y = x + 1$, since $11 \neq -1$.","This satisfies $y = -2x + 7$ but not $y = x + 1$, since $6 \neq 2$.","The coordinates are reversed. Check $(3, 2)$ in $y = x + 1$: $2 \neq 4$.",,false,waiting_for_approval,false,,Systems of two linear equations in two variables,multiple_choice,,,,,,
+M-SOTLE-289,math,algebra,systems-linear-equations,medium,,"Three small boxes and two large boxes weigh a total of $19$ kilograms. Two small boxes and five large boxes weigh a total of $31$ kilograms. All small boxes weigh the same, and all large boxes weigh the same. What is the weight, in kilograms, of one large box?",$5$,$4$,$3$,$7$,A,"Let $s$ and $\ell$ be the weights. $3s + 2\ell = 19$ and $2s + 5\ell = 31$. Multiply the first by $2$ and the second by $3$: $6s + 4\ell = 38$ and $6s + 15\ell = 93$. Subtract: $11\ell = 55$, so $\ell = 5$.",,"If a large box weighs $4$, then $3s + 8 = 19$ gives $s = \dfrac{11}{3}$, which does not satisfy $2s + 20 = 31$.",$3$ kilograms is the weight of a small box. The question asks about a large box.,"If a large box weighs $7$, then $3s + 14 = 19$ gives $s = \dfrac{5}{3}$, which does not satisfy $2s + 35 = 31$.",false,waiting_for_approval,false,,Systems of two linear equations in two variables,multiple_choice,,,,,,
+M-SPR-1047,math,algebra,systems-linear-equations,medium,,"A taxi company charges a flat fee plus a fixed amount per mile. A $5$-mile ride costs $\$14$, and a $9$-mile ride costs $\$22$. What is the flat fee, in dollars?",,,,,4,"Let the flat fee be $f$ and the rate $m$: $f + 5m = 14$ and $f + 9m = 22$. Subtract: $4m = 8$, so $m = 2$. Then $f = 14 - 10 = 4$.",,,,,false,waiting_for_approval,false,,Systems of two linear equations in two variables,student_produced_response,4,,,,,
+M-SPR-1048,math,algebra,systems-linear-equations,hard,,"$2x - y = 7$
+
+$x + 2y = 11$
+
+If $(x, y)$ is the solution to the given system of equations, what is the value of $xy$?",,,,,15,"Multiply the first equation by $2$: $4x - 2y = 14$. Add the second: $5x = 25$, so $x = 5$. Then $y = 2(5) - 7 = 3$. So $xy = 15$.",,,,,false,waiting_for_approval,false,,Systems of two linear equations in two variables,student_produced_response,15,,,,,
+M-SPR-1049,math,algebra,systems-linear-equations,medium,,"In the $xy$-plane, line $a$ passes through the points $(0, 4)$ and $(2, 0)$, and line $b$ passes through the points $(0, -2)$ and $(3, 1)$. What is the $x$-coordinate of the point where the two lines intersect?",,,,,2,"Line $a$: slope $\dfrac{0 - 4}{2 - 0} = -2$, so $y = -2x + 4$. Line $b$: slope $\dfrac{1 - (-2)}{3 - 0} = 1$, so $y = x - 2$. Set equal: $-2x + 4 = x - 2$, so $x = 2$.",,,,,false,waiting_for_approval,false,,Systems of two linear equations in two variables,student_produced_response,2,,,,,
