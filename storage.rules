@@ -1,19 +1,17 @@
 rules_version = '2';
+
+// Deploy ONLY with:  firebase deploy --only storage   (see docs/security/ADMIN_CLAIMS.md)
+// Tested with the Storage emulator: scripts/storage-rules.test.mjs
+//
+// Every client (Firebase SDK / REST) request is denied: no reads, no writes, no listing, for
+// anyone, including administrators and accounts holding the `admin` custom claim.
+//
+// Media is uploaded and read ONLY through short-lived Google Cloud Storage V4 signed URLs that the
+// SATlyPrep backend issues after its own checks (session, mandatory 2FA, admin access code,
+// Premium entitlement, exam locks). Signed URLs use IAM, not these rules, so denying everything
+// here does not block them. Admin SDK and service-account access also bypass these rules.
 service firebase.storage {
   match /b/{bucket}/o {
-    // Publicly cacheable Desmos solution guides (read-only for students, CDN-cached).
-    // Uploads are restricted to authenticated users with image/video MIME and size caps.
-    match /desmos-guides/{fileName} {
-      allow read: if true;
-      allow write: if request.auth != null
-        && (
-          (request.resource.contentType.matches('image/(webp|png|jpeg|gif)')
-            && request.resource.size <= 2 * 1024 * 1024)
-          || (request.resource.contentType.matches('video/(mp4|webm)')
-            && request.resource.size <= 20 * 1024 * 1024)
-        );
-    }
-
     match /{allPaths=**} {
       allow read, write: if false;
     }

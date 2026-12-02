@@ -64,6 +64,7 @@ export interface EditableAdminQuestion {
   desmosGuideText?: string | null;
   desmosGuideMediaUrl?: string | null;
   desmosGuideMediaType?: 'image' | 'video' | null;
+  desmosMediaPreviewUrl?: string | null;
   isPublished: boolean;
   approvalStatus?: QuestionApprovalStatus;
   isPremium: boolean;
@@ -170,6 +171,10 @@ export function AdminQuestionEditModal({
   );
   const [desmosMediaUploading, setDesmosMediaUploading] = useState(false);
   const [desmosMediaPreviewFailed, setDesmosMediaPreviewFailed] = useState(false);
+  // Short-lived signed URL used only to preview media stored as an internal /media/ reference.
+  const [desmosSignedPreview, setDesmosSignedPreview] = useState<string | null>(
+    initialQuestion?.desmosMediaPreviewUrl ?? null
+  );
   const [compressedDesmosStats, setCompressedDesmosStats] = useState<CompressedDesmosImage | null>(
     null
   );
@@ -241,6 +246,7 @@ export function AdminQuestionEditModal({
           setHint(q.hint || '');
           setDesmosGuideText(q.desmosGuideText || '');
           setDesmosGuideMediaUrl(q.desmosImageUrl || q.desmosGuideMediaUrl || '');
+          setDesmosSignedPreview(q.desmosMediaPreviewUrl ?? null);
           setDesmosGuideMediaType(
             q.desmosGuideMediaType === 'image' || q.desmosGuideMediaType === 'video'
               ? q.desmosGuideMediaType
@@ -324,12 +330,14 @@ export function AdminQuestionEditModal({
   const safePreviewDesmosMedia = useMemo(() => {
     const trimmed = desmosGuideMediaUrl.trim();
     if (!trimmed || !isSafeDesmosMediaUrl(trimmed)) return null;
+    const isStoredRef = trimmed.startsWith('/media/');
+    if (isStoredRef && !desmosSignedPreview) return null;
     return {
-      url: trimmed,
-      embedUrl: getVideoEmbedUrl(trimmed),
+      url: isStoredRef ? (desmosSignedPreview as string) : trimmed,
+      embedUrl: isStoredRef ? null : getVideoEmbedUrl(trimmed),
       kind: resolveDesmosMediaKind(trimmed, desmosGuideMediaType || null),
     };
-  }, [desmosGuideMediaType, desmosGuideMediaUrl]);
+  }, [desmosGuideMediaType, desmosGuideMediaUrl, desmosSignedPreview]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1023,22 +1031,26 @@ export function AdminQuestionEditModal({
                           if (isVideoFile) {
                             setCompressedDesmosStats(null);
                             const uploaded = await uploadDesmosMediaToCloudStorage({
+                              apiFetch,
                               blob: file,
                               contentType: file.type || 'video/mp4',
                               questionCode: code.trim() || 'question',
                             });
                             setDesmosGuideMediaUrl(uploaded.url);
+                            setDesmosSignedPreview(uploaded.previewUrl);
                             setDesmosGuideMediaType('video');
                             setDesmosMediaPreviewFailed(false);
                           } else {
                             const compressed = await compressDesmosImage(file);
                             setCompressedDesmosStats(compressed);
                             const uploaded = await uploadDesmosMediaToCloudStorage({
+                              apiFetch,
                               blob: compressed.blob,
                               contentType: compressed.mimeType,
                               questionCode: code.trim() || 'question',
                             });
                             setDesmosGuideMediaUrl(uploaded.url);
+                            setDesmosSignedPreview(uploaded.previewUrl);
                             setDesmosGuideMediaType('image');
                             setDesmosMediaPreviewFailed(false);
                           }

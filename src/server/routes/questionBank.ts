@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { and, count, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
@@ -23,6 +23,11 @@ import {
   topics,
   users,
 } from '../../db/schema.ts';
+import { createDesmosGuideHandler } from './desmosGuideRead.ts';
+import { getExamLockedAmong, isQuestionInActiveExam } from '../helpers/examLock.ts';
+import { createQuestionMediaHandler } from './questionMedia.ts';
+import { findQuestionsReferencingMedia, loadMediaFile } from '../helpers/mediaReferences.ts';
+import { getMediaStorage } from '../services/mediaStorage.ts';
 import { ensureSeeded } from '../../db/seed.ts';
 import { formatExplanationPayload } from '../../lib/explanationSteps.ts';
 import { pickDistinctTemplates, questionTemplateKey } from '../../lib/questionTemplates.ts';
@@ -36,11 +41,13 @@ import {
 import { evaluateReferralQualificationForUser } from '../helpers/referralRewards.ts';
 import {
   canAccessQuestion,
+  getExamLockedQuestionIds,
   getPermittedAnswerQuestionIds,
   hasPremiumEntitlement,
   isAdminUser,
   isSessionQuestionIdValid,
   parsePositiveIntId,
+  sendExamQuestionLocked,
 } from '../helpers/dbPermissions.ts';
 import {
   createAuditedRateLimiter,
@@ -99,92 +106,24 @@ const paginationQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(MAX_REVIEW_PAGE_LIMIT).default(DEFAULT_REVIEW_PAGE_LIMIT),
 });
 
-router.get('/diagrams/:id', async (req, res) => {
-  try {
-    const id = parsePositiveIntId(req.params.id);
-    if (!id) return res.status(400).json({ error: 'Invalid diagram ID.' });
-    const [row] = await db
-      .select({ mimeType: questionDiagrams.mimeType, imageDataBase64: questionDiagrams.imageDataBase64 })
-      .from(questionDiagrams)
-      .where(eq(questionDiagrams.id, id))
-      .limit(1);
-    if (!row || !/^image\/(png|jpeg|webp)$/.test(row.mimeType)) {
-      return res.status(404).json({ error: 'Diagram not found.' });
-    }
-    res.setHeader('Content-Type', row.mimeType);
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Disposition', 'inline');
-    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-    res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
-    return res.send(Buffer.from(row.imageDataBase64, 'base64'));
-  } catch (error) {
-    console.error('Error serving question diagram:', error);
-    return res.status(500).json({ error: 'Failed to load diagram.' });
-  }
-});
+const questionMediaDeps = {
+  loadMedia: loadMediaFile,
+  findReferencingQuestions: findQuestionsReferencingMedia,
+  hasPremium: (req: Request) => {
+    const r = req as AuthRequest;
+    return hasPremiumEntitlement(r.dbUser!.id, r.dbUser, r.twoFactorVerified, r.adminGateVerified);
+  },
+  isAdmin: (req: Request) => {
+    const r = req as AuthRequest;
+    return isAdminUser(r.dbUser, r.twoFactorVerified, r.adminGateVerified);
+  },
+  lockedQuestionIds: getExamLockedAmong,
+};
 
-router.get('/desmos-media/:id', async (req, res) => {
-  try {
-    const id = parsePositiveIntId(req.params.id);
-    if (!id) return res.status(400).json({ error: 'Invalid media ID.' });
-    const [row] = await db
-      .select({
-        mimeType: desmosGuideMedia.mimeType,
-        dataBase64: desmosGuideMedia.dataBase64,
-      })
-      .from(desmosGuideMedia)
-      .where(eq(desmosGuideMedia.id, id))
-      .limit(1);
+// Media access is decided by the questions that reference the file (see questionMedia.ts).
+router.get('/diagrams/:id', optionalAuth, createQuestionMediaHandler('diagram', questionMediaDeps));
+router.get('/desmos-media/:id', optionalAuth, createQuestionMediaHandler('desmos', questionMediaDeps));
 
-    if (
-      !row ||
-      !/^(?:image\/(?:png|jpeg|webp|gif)|video\/(?:mp4|webm))$/.test(row.mimeType)
-    ) {
-      return res.status(404).json({ error: 'Media not found.' });
-    }
-
-    const buffer = Buffer.from(row.dataBase64, 'base64');
-    res.setHeader('Content-Type', row.mimeType);
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Disposition', 'inline');
-    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-    res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
-    res.setHeader('Accept-Ranges', 'bytes');
-
-    const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : '';
-    if (rangeHeader && buffer.length > 0) {
-      const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
-      if (match) {
-        const start = match[1] ? Number(match[1]) : 0;
-        const end = match[2] ? Math.min(Number(match[2]), buffer.length - 1) : buffer.length - 1;
-        if (
-          Number.isInteger(start) &&
-          Number.isInteger(end) &&
-          start >= 0 &&
-          start <= end &&
-          end < buffer.length
-        ) {
-          const chunk = buffer.subarray(start, end + 1);
-          res.status(206);
-          res.setHeader('Content-Range', `bytes ${start}-${end}/${buffer.length}`);
-          res.setHeader('Content-Length', chunk.length);
-          return res.send(chunk);
-        }
-        res.status(416);
-        res.setHeader('Content-Range', `bytes */${buffer.length}`);
-        return res.end();
-      }
-    }
-
-    res.setHeader('Content-Length', buffer.length);
-    return res.send(buffer);
-  } catch (error) {
-    console.error('Error serving Desmos guide media:', error);
-    return res.status(500).json({ error: 'Failed to load Desmos guide media.' });
-  }
-});
-
-/** Published question counts per subject and difficulty (used to hide empty filter options). */
 router.get('/difficulty-counts', catalogReadLimiter, async (_req, res) => {
   try {
     const rows = await db
@@ -741,9 +680,15 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
           : and(eq(questions.isPublished, true), eq(questions.approvalStatus, 'approved'))
       );
 
+    // Questions of a full-length test the student has in progress are never practiced meanwhile.
+    const examLocked = isAdmin ? new Set<number>() : await getExamLockedQuestionIds(userId);
+    if (input.questionIds?.some((id) => examLocked.has(id))) {
+      return sendExamQuestionLocked(res);
+    }
     const allPublished = rawQuestions.filter(
       (q) =>
         canAccessQuestion(q, { isAdmin, hasPremium }) &&
+        !examLocked.has(q.id) &&
         (!isAdmin ||
           !input.approvalStatus ||
           (input.approvalStatus === 'waiting_for_approval'
@@ -1142,6 +1087,11 @@ router.post('/practice/:sessionId/submit', requireAuth, answerActionLimiter, asy
       });
     }
 
+    // A session opened before the exam started must not grade (and so reveal) exam questions.
+    if (!isAdmin && (await getExamLockedQuestionIds(userId)).has(question.id)) {
+      return sendExamQuestionLocked(res);
+    }
+
     const isCorrect = isQuestionResponseCorrect(question, parsed.data.selectedChoice);
 
     // Duplicate attempt credit inside the same session is prevented via existingInSession.
@@ -1304,6 +1254,10 @@ router.post('/practice/:sessionId/reveal', requireAuth, answerActionLimiter, asy
       });
     }
 
+    if (!isAdmin && (await getExamLockedQuestionIds(userId)).has(question.id)) {
+      return sendExamQuestionLocked(res);
+    }
+
     // Track explicit reveal so Saved Questions unlocks the answer key only when permitted
     const cfg = (session.configJson || {}) as Record<string, unknown>;
     const prevRevealed = Array.isArray(cfg.revealedIds)
@@ -1375,6 +1329,10 @@ router.get('/questions/:questionId/explanation', requireAuth, answerActionLimite
       return res.status(403).json({ error: 'This question is not available.' });
     }
 
+    if (!isAdmin && (await getExamLockedQuestionIds(userId)).has(questionId)) {
+      return sendExamQuestionLocked(res);
+    }
+
     if (!isAdmin) {
       const permittedSet = await getPermittedAnswerQuestionIds(userId, [questionId]);
       let canInspect = permittedSet.has(questionId);
@@ -1429,55 +1387,36 @@ router.get('/questions/:questionId/explanation', requireAuth, answerActionLimite
 });
 
 // Lazy-fetched Desmos solution guide (only selected & returned on click, never in list queries)
-router.get('/questions/:questionId/desmos-guide', requireAuth, answerActionLimiter, async (req: AuthRequest, res) => {
-  try {
-    const userId = req.dbUser!.id;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
-    const questionId = parsePositiveIntId(req.params.questionId);
-    if (!questionId) {
-      return res.status(400).json({ error: 'Invalid question ID.' });
-    }
-
-    const [question] = await db
-      .select(QUESTION_DESMOS_GUIDE_COLUMNS)
-      .from(questions)
-      .where(eq(questions.id, questionId))
-      .limit(1);
-
-    if (!question) {
-      return res.status(404).json({ error: 'Question not found.' });
-    }
-
-    const hasPremium = await hasPremiumEntitlement(
-      userId,
-      req.dbUser,
-      req.twoFactorVerified,
-      req.adminGateVerified
-    );
-    if (!canAccessQuestion(question, { isAdmin, hasPremium })) {
-      return res.status(question.isPremium && !hasPremium ? 402 : 403).json({
-        error:
-          question.isPremium && !hasPremium
-            ? 'This question requires a SatlyPrep Premium subscription.'
-            : 'This question is not available.',
-        ...(question.isPremium && !hasPremium ? { code: 'PREMIUM_REQUIRED' } : {}),
-      });
-    }
-
-    const resolvedUrl = question.desmosImageUrl || question.desmosGuideMediaUrl || null;
-    res.json({
-      questionId: question.id,
-      code: question.code,
-      desmosImageUrl: resolvedUrl,
-      desmosGuideMediaUrl: resolvedUrl,
-      desmosGuideMediaType: question.desmosGuideMediaType || null,
-      desmosGuideText: question.desmosGuideText || null,
-    });
-  } catch (error) {
-    console.error('Error in GET /api/question-bank/questions/:questionId/desmos-guide:', error);
-    res.status(500).json({ error: 'Failed to load Desmos solution guide.' });
-  }
-});
+router.get(
+  '/questions/:questionId/desmos-guide',
+  requireAuth,
+  answerActionLimiter,
+  createDesmosGuideHandler({
+    storage: getMediaStorage,
+    loadQuestion: async (questionId) => {
+      const [question] = await db
+        .select(QUESTION_DESMOS_GUIDE_COLUMNS)
+        .from(questions)
+        .where(eq(questions.id, questionId))
+        .limit(1);
+      return question ?? null;
+    },
+    hasPremium: (req) =>
+      hasPremiumEntitlement(
+        (req as AuthRequest).dbUser!.id,
+        (req as AuthRequest).dbUser,
+        (req as AuthRequest).twoFactorVerified,
+        (req as AuthRequest).adminGateVerified
+      ),
+    isAdmin: (req) =>
+      isAdminUser(
+        (req as AuthRequest).dbUser,
+        (req as AuthRequest).twoFactorVerified,
+        (req as AuthRequest).adminGateVerified
+      ),
+    isExamLocked: isQuestionInActiveExam,
+  })
+);
 
 router.post('/practice/:sessionId/complete', requireAuth, answerActionLimiter, async (req: AuthRequest, res) => {
   try {
@@ -1779,6 +1718,7 @@ router.get('/mistakes', requireAuth, reviewReadLimiter, async (req: AuthRequest,
       endpoint: 'GET /api/question-bank/mistakes',
       questionCount: pagedRows.length,
     });
+    const examLocked = isAdmin ? new Set<number>() : await getExamLockedQuestionIds(userId);
 
     res.json({
       mistakes: pagedRows.map((r) => {
@@ -1795,15 +1735,20 @@ router.get('/mistakes', requireAuth, reviewReadLimiter, async (req: AuthRequest,
           promptText: r.question.promptText,
           questionType: r.question.questionType,
           hasDesmosGuide: Boolean(r.question.hasDesmosGuide),
-          correctChoice: r.question.correctChoice,
-          ...formatExplanationPayload(r.question.explanation, isAdmin || hasPremium),
+          // Answer keys of questions in a full-length test in progress stay hidden until it ends.
+          answerLocked: examLocked.has(r.question.id),
+          correctChoice: examLocked.has(r.question.id) ? null : r.question.correctChoice,
+          ...(examLocked.has(r.question.id)
+            ? { explanation: null, explanationSteps: [], totalExplanationSteps: 0, explanationStepsLocked: false }
+            : formatExplanationPayload(r.question.explanation, isAdmin || hasPremium)),
           wrongCount: st.wrongCount,
           totalAttempts: st.totalCount,
           resolvedOnRetry: st.latestIsCorrect,
           lastAttemptAt: st.lastAttemptAt,
           choices: choicesRows
             .filter((c) => c.questionId === r.question.id)
-            .sort((a, b) => a.label.localeCompare(b.label)),
+            .sort((a, b) => a.label.localeCompare(b.label))
+            .map((c) => (examLocked.has(r.question.id) ? { ...c, wrongExplanation: null } : c)),
         };
       }),
       pagination: {
