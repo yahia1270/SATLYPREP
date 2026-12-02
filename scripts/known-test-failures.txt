@@ -1,0 +1,4 @@
+# Tests that already fail on main (unrelated to this work). CI fails on any failure NOT listed here,
+# and also when a listed test starts passing (so this file shrinks as they are fixed).
+Auth registration and login endpoints enforce Turnstile config privacy, disposable blocking, shared-device leniency, and rate limiting
+Server-side 72-hour trial window, expiration downgrade, email verification requirement, and anti-duplicate enforcement

@@ -1,5 +1,5 @@
 import type { Response } from 'express';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, gt, inArray } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
   examAttempts,
@@ -814,13 +814,30 @@ export async function getPermittedAnswerQuestionIds(
  * may reveal, grade or explain these questions. Derived only from the database (the exam attempt
  * status), so nothing the client sends can switch "exam mode" off.
  */
-export async function getExamLockedQuestionIds(userId: number): Promise<Set<number>> {
+/**
+ * An attempt left 'in_progress' (browser closed, never finished) must not lock questions forever:
+ * only attempts started within this window lock. A full test lasts about 2.5 hours; untimed and
+ * paused attempts get a generous 24 hours. Restarting a test also marks the old attempt 'abandoned'.
+ */
+export const EXAM_LOCK_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+export async function getExamLockedQuestionIds(
+  userId: number,
+  now: Date = new Date()
+): Promise<Set<number>> {
+  const cutoff = new Date(now.getTime() - EXAM_LOCK_MAX_AGE_MS);
   const rows = await db
     .selectDistinct({ questionId: examQuestions.questionId })
     .from(examAttempts)
     .innerJoin(examModules, eq(examModules.examId, examAttempts.examId))
     .innerJoin(examQuestions, eq(examQuestions.moduleId, examModules.id))
-    .where(and(eq(examAttempts.userId, userId), eq(examAttempts.status, 'in_progress')));
+    .where(
+      and(
+        eq(examAttempts.userId, userId),
+        eq(examAttempts.status, 'in_progress'),
+        gt(examAttempts.startedAt, cutoff)
+      )
+    );
   return new Set(rows.map((r) => r.questionId));
 }
 

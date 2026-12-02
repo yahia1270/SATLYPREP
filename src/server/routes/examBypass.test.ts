@@ -19,7 +19,6 @@ test('every endpoint that returns answers/explanations checks the active-exam lo
     "router.post('/practice/:sessionId/submit'",
     "router.post('/practice/:sessionId/reveal'",
     "router.get('/questions/:questionId/explanation'",
-    "router.get('/bookmarks'",
     "router.get('/mistakes'",
   ]) {
     assert.match(handlerBody(qb, sig), lock, sig);
@@ -27,6 +26,18 @@ test('every endpoint that returns answers/explanations checks the active-exam lo
   for (const sig of ["router.post('/:sessionId/answer'", "router.get('/:sessionId',"]) {
     assert.match(handlerBody(rush, sig), lock, sig);
   }
+});
+
+test('bookmarks use the answer-permission helper, which excludes exam-locked questions', () => {
+  assert.match(handlerBody(qb, "router.get('/bookmarks'"), /getPermittedAnswerQuestionIds/);
+  const perms = read('../helpers/dbPermissions.ts');
+  const fn = perms.slice(perms.indexOf('export async function getPermittedAnswerQuestionIds'));
+  assert.match(fn.slice(0, fn.indexOf('\nexport ')), /getExamLockedQuestionIds/);
+});
+
+test('practice and FLASH start refuse or skip questions of an in-progress exam', () => {
+  assert.match(handlerBody(qb, "router.post('/practice/start'"), /getExamLockedQuestionIds[\s\S]*sendExamQuestionLocked/);
+  assert.match(handlerBody(rush, "router.post('/start'"), /getExamLockedQuestionIds[\s\S]*sendExamQuestionLocked/);
 });
 
 test('diagram and Desmos media routes use the authorising handler, with no blanket public cache', () => {

@@ -170,19 +170,36 @@ passage, prompt, explanation and answer-choice texts (diagrams); Desmos image/me
 Premium or draft sibling never blocks or leaks through a free published use. A file referenced by no question is admin-only.
 
 ### Answer, explanation and guide endpoints
-All now refuse (403 `EXAM_IN_PROGRESS`) while the student has an in-progress exam containing the question:
-`POST /practice/:id/submit`, `POST /practice/:id/reveal`, `GET /questions/:id/explanation`, `GET /questions/:id/desmos-guide`,
-FLASH `POST /:id/answer` and `GET /:id` (review). `GET /bookmarks` hides answer keys and `GET /mistakes` hides entries for
-locked questions. The exam's own results endpoint already blocks in-progress attempts. Admins are exempt.
-These checks run on this branch; the earlier lock on starting practice/FLASH with exam questions lives on another branch
-and is not part of this change.
+The exam lock (cherry-picked from `claude/funny-ritchie-0g62w8` commit 1170794 and unified with this branch) is derived
+only from the database: questions of every exam the student has `in_progress` (started within the last 24 hours).
+- Practice start and FLASH start refuse explicit exam questions (403 `EXAM_QUESTION_LOCKED`) and skip them in generic sessions.
+- Practice `submit`, `reveal`, `explanation`, `desmos-guide`, FLASH `answer` refuse locked questions (covers sessions opened before the exam).
+- `GET /bookmarks`, `GET /mistakes` and the FLASH review hide answer keys, explanations and per-choice hints of locked questions.
+- Desmos media (`/desmos-media/:id`) is withheld for locked questions; diagrams are not (they belong to the exam itself).
+- Restarting a test (`forceNew`) marks the old attempt `abandoned`; attempts older than 24 hours stop locking
+  (`EXAM_LOCK_MAX_AGE_MS`), so an abandoned attempt cannot lock questions permanently.
+- The exam's own results endpoint blocks in-progress attempts. Admins are exempt.
 
 ### Remaining risks
 - Browsers and CDNs may keep a free diagram for up to 1 hour after its question is unpublished.
 - Pattern matching misses media referenced by unusual URL forms (for example absolute URLs with a different path prefix).
   Such a file would be treated as unreferenced (admin-only), which fails closed.
 - Media embedded only in survey/news content (not questions) is not served by these endpoints.
-- Exam locking relies on `exam_attempts.status = 'in_progress'`; abandoned attempts keep questions locked until completed
-  or expired by the existing exam logic.
+- A student can be locked out of practising an exam's questions for up to 24 hours after an abandoned attempt (until they finish,
+  restart it, or the window passes). Admins can end an attempt by marking it `abandoned`.
 - No permanent download token is returned by any endpoint reviewed: bucket media uses signed URLs, database media uses
   same-origin URLs.
+
+## 11. Overlap with `claude/funny-ritchie-0g62w8`
+
+That branch also contains `dcb9e27` (V-11), which rewrites the same two media endpoints, `storage.rules` and the Desmos
+guide route, plus a different `storage.rules` model (public `get`, email allow-list). This branch supersedes V-11 with a
+stricter design (deny-all rules, signed URLs, shared helper `questionMedia.ts`). The two cannot both be merged as-is:
+merge this branch first and drop or rebase V-11, or expect conflicts in `questionBank.ts` and `storage.rules`.
+
+## 12. CI
+
+`.github/workflows/ci.yml` runs typecheck, the unit suite with a known-failure baseline
+(`scripts/known-test-failures.txt`, fails on any new failure and when a known failure starts passing), the production
+build, the Storage emulator tests (`scripts/ci-storage-rules.mjs`, Temurin 21) and the PostgreSQL integration test
+(`scripts/ci-sql-integration.mjs`, `postgres:16` service container).
