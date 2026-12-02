@@ -23,6 +23,9 @@ import {
   topics,
   users,
 } from '../../db/schema.ts';
+import { createDesmosGuideHandler } from './desmosGuideRead.ts';
+import { isQuestionInActiveExam } from '../helpers/examLock.ts';
+import { getMediaStorage } from '../services/mediaStorage.ts';
 import { ensureSeeded } from '../../db/seed.ts';
 import { formatExplanationPayload } from '../../lib/explanationSteps.ts';
 import { pickDistinctTemplates, questionTemplateKey } from '../../lib/questionTemplates.ts';
@@ -1429,55 +1432,36 @@ router.get('/questions/:questionId/explanation', requireAuth, answerActionLimite
 });
 
 // Lazy-fetched Desmos solution guide (only selected & returned on click, never in list queries)
-router.get('/questions/:questionId/desmos-guide', requireAuth, answerActionLimiter, async (req: AuthRequest, res) => {
-  try {
-    const userId = req.dbUser!.id;
-    const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
-    const questionId = parsePositiveIntId(req.params.questionId);
-    if (!questionId) {
-      return res.status(400).json({ error: 'Invalid question ID.' });
-    }
-
-    const [question] = await db
-      .select(QUESTION_DESMOS_GUIDE_COLUMNS)
-      .from(questions)
-      .where(eq(questions.id, questionId))
-      .limit(1);
-
-    if (!question) {
-      return res.status(404).json({ error: 'Question not found.' });
-    }
-
-    const hasPremium = await hasPremiumEntitlement(
-      userId,
-      req.dbUser,
-      req.twoFactorVerified,
-      req.adminGateVerified
-    );
-    if (!canAccessQuestion(question, { isAdmin, hasPremium })) {
-      return res.status(question.isPremium && !hasPremium ? 402 : 403).json({
-        error:
-          question.isPremium && !hasPremium
-            ? 'This question requires a SatlyPrep Premium subscription.'
-            : 'This question is not available.',
-        ...(question.isPremium && !hasPremium ? { code: 'PREMIUM_REQUIRED' } : {}),
-      });
-    }
-
-    const resolvedUrl = question.desmosImageUrl || question.desmosGuideMediaUrl || null;
-    res.json({
-      questionId: question.id,
-      code: question.code,
-      desmosImageUrl: resolvedUrl,
-      desmosGuideMediaUrl: resolvedUrl,
-      desmosGuideMediaType: question.desmosGuideMediaType || null,
-      desmosGuideText: question.desmosGuideText || null,
-    });
-  } catch (error) {
-    console.error('Error in GET /api/question-bank/questions/:questionId/desmos-guide:', error);
-    res.status(500).json({ error: 'Failed to load Desmos solution guide.' });
-  }
-});
+router.get(
+  '/questions/:questionId/desmos-guide',
+  requireAuth,
+  answerActionLimiter,
+  createDesmosGuideHandler({
+    storage: getMediaStorage,
+    loadQuestion: async (questionId) => {
+      const [question] = await db
+        .select(QUESTION_DESMOS_GUIDE_COLUMNS)
+        .from(questions)
+        .where(eq(questions.id, questionId))
+        .limit(1);
+      return question ?? null;
+    },
+    hasPremium: (req) =>
+      hasPremiumEntitlement(
+        (req as AuthRequest).dbUser!.id,
+        (req as AuthRequest).dbUser,
+        (req as AuthRequest).twoFactorVerified,
+        (req as AuthRequest).adminGateVerified
+      ),
+    isAdmin: (req) =>
+      isAdminUser(
+        (req as AuthRequest).dbUser,
+        (req as AuthRequest).twoFactorVerified,
+        (req as AuthRequest).adminGateVerified
+      ),
+    isExamLocked: isQuestionInActiveExam,
+  })
+);
 
 router.post('/practice/:sessionId/complete', requireAuth, answerActionLimiter, async (req: AuthRequest, res) => {
   try {

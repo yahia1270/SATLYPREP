@@ -17,14 +17,33 @@ export interface DesmosGuidePayload {
   desmosGuideText?: string | null;
 }
 
-const guideCache = new Map<number, DesmosGuidePayload>();
+// Signed media URLs expire (10 min server-side): cached guides are reused for at most 5 minutes.
+const GUIDE_CACHE_TTL_MS = 5 * 60 * 1000;
+const guideCache = new Map<number, DesmosGuidePayload & { cachedAt?: number }>();
+
+function getCachedGuide(questionId: number): DesmosGuidePayload | null {
+  const hit = guideCache.get(questionId);
+  if (!hit) return null;
+  if (hit.cachedAt !== undefined && Date.now() - hit.cachedAt > GUIDE_CACHE_TTL_MS) {
+    guideCache.delete(questionId);
+    return null;
+  }
+  return hit;
+}
 
 export function invalidateDesmosGuideCache(questionId: number) {
   guideCache.delete(questionId);
 }
 
 export function primeDesmosGuideCache(questionId: number, payload: DesmosGuidePayload) {
-  guideCache.set(questionId, payload);
+  // Stored-media references (/media/...) are not loadable by the browser: let the modal fetch a
+  // freshly signed URL from the server instead of caching the bare reference.
+  const media = payload.desmosImageUrl || payload.desmosGuideMediaUrl || '';
+  if (media.startsWith('/media/')) {
+    guideCache.delete(questionId);
+    return;
+  }
+  guideCache.set(questionId, { ...payload, cachedAt: Date.now() });
 }
 
 interface DesmosGuideModalProps {
@@ -46,7 +65,7 @@ export function DesmosGuideModal({
 }: DesmosGuideModalProps) {
   const { apiFetch } = useAuth();
   const [guide, setGuide] = useState<DesmosGuidePayload | null>(() =>
-    isOpen ? guideCache.get(questionId) ?? null : null
+    isOpen ? getCachedGuide(questionId) : null
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +73,7 @@ export function DesmosGuideModal({
   useEffect(() => {
     if (!isOpen) return;
 
-    const cached = guideCache.get(questionId);
+    const cached = getCachedGuide(questionId);
     if (cached) {
       setGuide(cached);
       setLoading(false);
@@ -70,7 +89,7 @@ export function DesmosGuideModal({
     apiFetch<DesmosGuidePayload>(`/api/question-bank/questions/${questionId}/desmos-guide`)
       .then((res) => {
         if (cancelled) return;
-        guideCache.set(questionId, res);
+        guideCache.set(questionId, { ...res, cachedAt: Date.now() });
         setGuide(res);
       })
       .catch((err) => {

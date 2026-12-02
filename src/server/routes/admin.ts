@@ -32,7 +32,8 @@ import { ensureSeeded } from '../../db/seed.ts';
 import { backfillMemberNumbers, isPermanentAdminEmail } from '../../db/users.ts';
 import { scheduleAdminClaimSync, syncAdminClaim } from '../helpers/adminClaims.ts';
 import { createAdminDesmosMediaRouter } from './adminDesmosMedia.ts';
-import { getMediaStorage } from '../services/mediaStorage.ts';
+import { configuredMediaBucketName, getMediaStorage } from '../services/mediaStorage.ts';
+import { parseMediaRef, toInternalRef } from '../helpers/desmosMediaRefs.ts';
 import { isValidDiscountCodeFormat, normalizeDiscountCode } from '../../lib/discountCodes.ts';
 import { stripNoOpExplanationSteps } from '../../lib/explanationSteps.ts';
 import {
@@ -537,6 +538,13 @@ function isSafeDiagramUrl(val: string | null | undefined): boolean {
   }
 }
 
+/** Never persist a signed or token URL for our own bucket: store the stable internal reference. */
+function normalizeDesmosMediaForStorage(value: string | null): string | null {
+  if (!value) return value;
+  const objectName = parseMediaRef(value, configuredMediaBucketName());
+  return objectName ? toInternalRef(objectName) : value;
+}
+
 async function getEnrichedAdminQuestion(questionId: number) {
   const [row] = await db
     .select({
@@ -560,11 +568,25 @@ async function getEnrichedAdminQuestion(questionId: number) {
     .where(eq(answerChoices.questionId, questionId));
 
   const { sourceInfo: _sourceInfo, ...questionRest } = row.question;
-  const resolvedDesmosMediaUrl = questionRest.desmosImageUrl || questionRest.desmosGuideMediaUrl || null;
+  // Stored media in our bucket is shown as its stable internal reference, plus a short-lived signed
+  // URL for the editor preview only. Legacy token/signed URLs are normalised to the reference, so
+  // saving the question migrates it.
+  let resolvedDesmosMediaUrl = questionRest.desmosImageUrl || questionRest.desmosGuideMediaUrl || null;
+  let desmosMediaPreviewUrl: string | null = null;
+  const storedObject = parseMediaRef(resolvedDesmosMediaUrl, configuredMediaBucketName());
+  if (storedObject) {
+    resolvedDesmosMediaUrl = toInternalRef(storedObject);
+    try {
+      desmosMediaPreviewUrl = (await (await getMediaStorage()).signRead(storedObject)).url;
+    } catch {
+      desmosMediaPreviewUrl = null;
+    }
+  }
   return {
     ...questionRest,
     desmosImageUrl: resolvedDesmosMediaUrl,
     desmosGuideMediaUrl: resolvedDesmosMediaUrl,
+    desmosMediaPreviewUrl,
     subjectName: row.subjectName,
     domainName: row.domainName,
     topicName: row.topicName,
@@ -927,8 +949,9 @@ router.post('/questions', async (req: AuthRequest, res) => {
     const effectivePublished =
       effectiveApprovalStatus === QUESTION_APPROVAL_WAITING ? false : d.isPublished;
 
-    const resolvedDesmosMediaUrl =
-      (d.desmosImageUrl !== undefined ? d.desmosImageUrl : d.desmosGuideMediaUrl)?.trim() || null;
+    const resolvedDesmosMediaUrl = normalizeDesmosMediaForStorage(
+      (d.desmosImageUrl !== undefined ? d.desmosImageUrl : d.desmosGuideMediaUrl)?.trim() || null
+    );
 
     const createdId = await db.transaction(async (tx) => {
       const [created] = await tx
@@ -1096,7 +1119,7 @@ router.patch('/questions/:id', async (req: AuthRequest, res) => {
         rawFields.desmosImageUrl !== undefined
           ? rawFields.desmosImageUrl
           : rawFields.desmosGuideMediaUrl;
-      const cleanedMediaUrl = rawUrl?.trim() || null;
+      const cleanedMediaUrl = normalizeDesmosMediaForStorage(rawUrl?.trim() || null);
       updateSet.desmosImageUrl = cleanedMediaUrl;
       updateSet.desmosGuideMediaUrl = cleanedMediaUrl;
       updateSet.desmosGuideMediaType = cleanedMediaUrl
