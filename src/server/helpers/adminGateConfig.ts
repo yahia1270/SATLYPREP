@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { adminGateSettings, userSessions } from '../../db/schema.ts';
 import { logSecurityEvent } from './securityAudit.ts';
@@ -153,9 +153,9 @@ export function describeAdminGateConfig(result: AdminGateConfigResult): { level:
  */
 export async function resetAdminTwoFactor(email: string): Promise<{ ok: boolean; reason?: string; userId?: number }> {
   const { users } = await import('../../db/schema.ts');
-  const { emailEquals } = await import('../../db/users.ts');
   const { revokeAllUserSessions } = await import('./sessions.ts');
-  const [user] = await db.select().from(users).where(emailEquals(users.email, email)).limit(1);
+  const [user] = await db.select().from(users).where(sql`lower(${users.email}) = ${email.trim().toLowerCase()}`) // exact match, no LIKE wildcards
+    .limit(1);
   if (!user) return { ok: false, reason: 'No user with that email.' };
   if (user.role !== 'admin') return { ok: false, reason: 'That user is not an administrator.' };
   await db
