@@ -25,6 +25,9 @@ jobs:
       TEST_DATABASE_URL: postgresql://postgres:pw@127.0.0.1:5432/satly_test
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history: some tests read old commits with `git show` (e.g. the retired admin-code hash).
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
