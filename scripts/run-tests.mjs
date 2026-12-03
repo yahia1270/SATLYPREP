@@ -37,9 +37,12 @@ const expectedFiles = walk('src');
 
 // No --test-force-exit: it can end a file before all of its tests are reported (seen: 10 of 239
 // tests silently missing). Test files close their own servers and DB pools instead.
+// --test-concurrency=1: DB-backed files share one database, and mediaSql.integration.test.ts
+// truncates users/subjects/exams (CASCADE), which would delete rows other files are using if
+// they ran at the same time. One file at a time keeps the run deterministic.
 const run = spawnSync(
   process.execPath,
-  ['--import', 'tsx', '--test', '--test-reporter=spec', ...expectedFiles],
+  ['--import', 'tsx', '--test', '--test-concurrency=1', '--test-reporter=spec', ...expectedFiles],
   { encoding: 'utf8', env, maxBuffer: 64 * 1024 * 1024 }
 );
 const out = `${run.stdout ?? ''}\n${run.stderr ?? ''}`;
