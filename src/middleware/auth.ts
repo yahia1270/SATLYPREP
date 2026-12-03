@@ -498,7 +498,15 @@ export const requireAdmin = (
   if (req.dbUser.role !== 'admin') {
     return res.status(403).json({ error: 'Administrator privileges required.' });
   }
-  if (req.dbUser.twoFactorEnabled && (!req.dbSession || !req.twoFactorVerified)) {
+  // Two-factor authentication is mandatory for every administrator, whatever the auth method.
+  if (!req.dbUser.twoFactorEnabled) {
+    return res.status(403).json({
+      error:
+        'Two-factor authentication is required for all administrators. Unlock with the access code, then enable it in Account Settings → Security.',
+      code: 'ADMIN_2FA_REQUIRED',
+    });
+  }
+  if (!req.dbSession || !req.twoFactorVerified) {
     return res.status(403).json({
       error: 'Two-factor authentication verification required for administrator access.',
       code: 'TWO_FACTOR_REQUIRED',
