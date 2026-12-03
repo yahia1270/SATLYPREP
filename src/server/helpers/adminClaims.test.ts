@@ -162,7 +162,14 @@ test('retry schedule converges after a transient failure and dedupes', async () 
   setTimeout(() => {
     w.state.failSet = false;
   }, 10);
-  assert.equal(await done, 'granted');
+  // Retry timers are unref()'d so they never hold a server process open. Keep this test's event
+  // loop alive while it waits, or Node ends the file early and cancels this and every later test.
+  const keepAlive = setInterval(() => {}, 1_000);
+  try {
+    assert.equal(await done, 'granted');
+  } finally {
+    clearInterval(keepAlive);
+  }
   assert.equal(w.claims.get('uidAdmin1')?.admin, true);
 });
 

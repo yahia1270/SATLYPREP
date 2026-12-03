@@ -5,7 +5,7 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import express from 'express';
 import { eq, inArray } from 'drizzle-orm';
-import { db } from '../../db/index.ts';
+import { db, pool } from '../../db/index.ts';
 import { subscriptions, trialClaims, users } from '../../db/schema.ts';
 import { getOrCreateUser } from '../../db/users.ts';
 import { canonicalizeEmail } from '../../lib/emailCanonical.ts';
@@ -23,6 +23,10 @@ import {
 } from './trialService.ts';
 import { verifyTurnstileToken } from './turnstile.ts';
 
+// The trial and auth-endpoint tests write to the database: they need a DISPOSABLE Postgres
+// (DATABASE_URL; scripts/run-tests.mjs only sets it from TEST_DATABASE_URL).
+const dbSkip = process.env.DATABASE_URL ? false : 'DATABASE_URL not set (needs a disposable test database)';
+
 const createdUserIds: number[] = [];
 const createdClaimCanonicals: string[] = [];
 
@@ -39,6 +43,8 @@ after(async () => {
       .where(inArray(users.id, createdUserIds))
       .catch(() => {});
   }
+  // Close the pool so this file ends as soon as its tests do (open sockets keep Node running).
+  await pool.end().catch(() => {});
 });
 
 async function withSavedEnv(vars: Record<string, string | undefined>, fn: () => Promise<void>) {
@@ -181,7 +187,7 @@ test('Device fingerprinting acts strictly as a supplementary risk signal and nev
   assert.equal(hashAntiAbuseSignal('ip', 'unknown'), null);
 });
 
-test('Server-side 72-hour trial window, expiration downgrade, email verification requirement, and anti-duplicate enforcement', async () => {
+test('Server-side 72-hour trial window, expiration downgrade, email verification requirement, and anti-duplicate enforcement', { skip: dbSkip }, async () => {
   const uniqueSuffix = `${Date.now()}_${Math.floor(Math.random() * 100000)}`;
   const rawEmail = `Satly.TestStudent.${uniqueSuffix}+first@gmail.com`;
   const aliasEmail = `satlyteststudent${uniqueSuffix}+secondattempt@googlemail.com`;
@@ -329,7 +335,7 @@ test('Server-side 72-hour trial window, expiration downgrade, email verification
   assert.equal(recreatedAttempt.ok, false);
 });
 
-test('Auth registration and login endpoints enforce Turnstile config privacy, disposable blocking, shared-device leniency, and rate limiting', async () => {
+test('Auth registration and login endpoints enforce Turnstile config privacy, disposable blocking, shared-device leniency, and rate limiting', { skip: dbSkip }, async () => {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json());
