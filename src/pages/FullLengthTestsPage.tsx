@@ -506,6 +506,15 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
     return elapsed;
   };
 
+  // The server enforces each timed module's deadline. If it reports time is up (e.g. this tab was
+  // in the background and its countdown fell behind), submit the module like the timer would at 0.
+  const handleAnswerSaveError = (err: unknown) => {
+    if ((err as { code?: string } | null)?.code === 'MODULE_TIME_EXPIRED') {
+      setSecondsLeft(0);
+      void submitCurrentModule();
+    }
+  };
+
   const sprSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleSprInput = (raw: string) => {
     if (!activeTest) return;
@@ -537,7 +546,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
             selectedChoice: value || null,
             timeSpentMs: takeElapsedMs(),
           }),
-        }).catch(() => {});
+        }).catch(handleAnswerSaveError);
       }, 600);
     }
   };
@@ -568,8 +577,9 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
           timeSpentMs: takeElapsedMs(),
         }),
       });
-    } catch {
-      // handled silently to avoid blocking student testing
+    } catch (err) {
+      // Other errors are handled silently to avoid blocking student testing.
+      handleAnswerSaveError(err);
     }
   };
 
@@ -599,8 +609,8 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
           isMarkedForReview: nextVal,
         }),
       });
-    } catch {
-      // ignore
+    } catch (err) {
+      handleAnswerSaveError(err);
     }
   };
 
