@@ -32,6 +32,7 @@ import {
   requireAdmin,
   requireAuth,
   requireAuthAllowUnverified,
+  requiresEmailLoginOtp,
 } from '../../middleware/auth.ts';
 import {
   clearRateLimit,
@@ -52,6 +53,7 @@ import {
   clearCsrfCookie,
   clearSessionCookie,
   createDbSession,
+  currentFirebaseAuthTime,
   findActiveDbSessionByRawToken,
   generateCsrfToken,
   isAdminGateFresh,
@@ -666,8 +668,8 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
 
     let csrfToken = String(cookies[SATLY_CSRF_COOKIE] || '').trim();
     const userAgent = String(req.headers['user-agent'] || '');
-    const requiresEmailOtpOnFreshPasswordSignIn =
-      isPasswordProvider && Boolean(dbUser.emailVerified) && isEmailConfigured();
+    const requiresEmailOtpOnFreshPasswordSignIn = requiresEmailLoginOtp(decoded, dbUser);
+    const signInAuthTime = typeof decoded.auth_time === 'number' ? decoded.auth_time : null;
     const deviceIdHash = hashDeviceId(ensureDeviceId(req, res));
 
     if (shouldRotateExisting && session) {
@@ -680,6 +682,7 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
         twoFactorVerified: !dbUser.twoFactorEnabled,
         emailLoginVerified,
         adminGateVerified: false,
+        firebaseAuthTime: signInAuthTime,
         deviceIdHash,
       });
       session = rotated.session;
@@ -716,6 +719,7 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
             twoFactorVerified: !dbUser.twoFactorEnabled,
             emailLoginVerified,
             adminGateVerified: false,
+            firebaseAuthTime: signInAuthTime,
             deviceIdHash,
           }),
         };
@@ -741,9 +745,20 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
           console.error('Failed to send email login OTP:', err);
         });
       }
-    } else if (!csrfToken) {
-      csrfToken = generateCsrfToken();
-      setCsrfCookie(res, req, csrfToken);
+    } else {
+      // Reusing this device's cookie session for the same sign-in: record which Firebase sign-in
+      // it belongs to (sessions created before this column existed have none).
+      if (session.firebaseAuthTime == null && signInAuthTime) {
+        await db
+          .update(userSessions)
+          .set({ firebaseAuthTime: signInAuthTime })
+          .where(and(eq(userSessions.id, session.id), isNull(userSessions.firebaseAuthTime)));
+        session = { ...session, firebaseAuthTime: signInAuthTime };
+      }
+      if (!csrfToken) {
+        csrfToken = generateCsrfToken();
+        setCsrfCookie(res, req, csrfToken);
+      }
     }
 
     const emailLoginVerified = session.emailLoginVerified ?? true;
@@ -855,6 +870,7 @@ router.post(
         twoFactorVerified: session.twoFactorVerified,
         emailLoginVerified: true,
         adminGateVerified: false,
+        firebaseAuthTime: currentFirebaseAuthTime(req),
       });
       setSessionCookie(res, req, rotated.rawToken);
       const csrfToken = generateCsrfToken();
@@ -1153,6 +1169,13 @@ router.post(
       if (user.role !== 'admin' || !user.twoFactorEnabled || !user.twoFactorSecretEnc) {
         return res.status(400).json({ error: 'Two-factor authentication is not enabled on this account.' });
       }
+      // Verification must elevate THIS sign-in's own session, never mint a fresh verified one.
+      if (!req.dbSession) {
+        return res.status(401).json({
+          error: 'Active sign-in session not found. Please sign in again.',
+          code: 'SESSION_REQUIRED',
+        });
+      }
 
       const schema = z.object({ code: z.string().trim().min(6).max(32) });
       const parsed = schema.safeParse(req.body);
@@ -1212,12 +1235,14 @@ router.post(
       clearRateLimit('auth-2fa-verify', `${getClientIp(req)}:${user.id}`);
 
       const rotated = await rotateDbSession({
-        oldSessionId: req.dbSession?.id ?? null,
+        oldSessionId: req.dbSession.id,
         userId: user.id,
         userAgent: String(req.headers['user-agent'] || ''),
         ipAddress: getClientIp(req),
         twoFactorVerified: true,
+        emailLoginVerified: req.dbSession.emailLoginVerified,
         adminGateVerified: false,
+        firebaseAuthTime: currentFirebaseAuthTime(req),
       });
       setSessionCookie(res, req, rotated.rawToken);
       const csrfToken = generateCsrfToken();
@@ -1351,11 +1376,19 @@ router.post(
   adminGateVerifyLimiter,
   async (req: AuthRequest, res) => {
     try {
-      await ensureSeeded();
       const user = req.dbUser!;
       if (user.role !== 'admin') {
         return res.status(403).json({ error: 'Administrator privileges required.' });
       }
+      // The unlock is bound to the caller's own session (same user, same sign-in); without one
+      // there is nothing to elevate, so never mint a new gate-verified session here.
+      if (!req.dbSession || req.dbSession.userId !== user.id) {
+        return res.status(401).json({
+          error: 'Active sign-in session not found. Please sign in again.',
+          code: 'SESSION_REQUIRED',
+        });
+      }
+      await ensureSeeded();
       if (user.twoFactorEnabled && (!req.dbSession || !req.twoFactorVerified)) {
         return res.status(403).json({
           error: 'Verify two-factor authentication before entering the administrator access code.',
@@ -1424,12 +1457,14 @@ router.post(
       // Rotate the session token and bind the elevated admin-gate unlock strictly to THIS session.
       // Any captured pre-unlock session token is immediately revoked.
       const rotated = await rotateDbSession({
-        oldSessionId: req.dbSession?.id ?? null,
+        oldSessionId: req.dbSession.id,
         userId: user.id,
         userAgent: String(req.headers['user-agent'] || ''),
         ipAddress: getClientIp(req),
-        twoFactorVerified: user.twoFactorEnabled ? Boolean(req.dbSession?.twoFactorVerified) : true,
+        twoFactorVerified: user.twoFactorEnabled ? Boolean(req.dbSession.twoFactorVerified) : true,
+        emailLoginVerified: req.dbSession.emailLoginVerified,
         adminGateVerified: true,
+        firebaseAuthTime: currentFirebaseAuthTime(req),
       });
       setSessionCookie(res, req, rotated.rawToken);
       const csrfToken = generateCsrfToken();
@@ -1483,7 +1518,9 @@ router.post('/admin-gate/lock', requireAuth, async (req: AuthRequest, res) => {
         userAgent: String(req.headers['user-agent'] || ''),
         ipAddress: getClientIp(req),
         twoFactorVerified: user.twoFactorEnabled ? Boolean(req.dbSession.twoFactorVerified) : true,
+        emailLoginVerified: req.dbSession.emailLoginVerified,
         adminGateVerified: false,
+        firebaseAuthTime: currentFirebaseAuthTime(req),
       });
       setSessionCookie(res, req, rotated.rawToken);
       csrfToken = generateCsrfToken();

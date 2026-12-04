@@ -191,6 +191,46 @@ export function summarizeUserAgent(uaRaw: string | undefined): string {
   return `${browser} on ${os}`.slice(0, 120);
 }
 
+function normalizeAuthTime(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null;
+}
+
+/**
+ * The Firebase sign-in (auth_time) the current request's session belongs to, so a rotated
+ * session stays bound to the same sign-in event.
+ */
+export function currentFirebaseAuthTime(req: {
+  dbSession?: { firebaseAuthTime?: number | null } | null;
+  firebaseUser?: { auth_time?: number } | null;
+}): number | null {
+  return (
+    normalizeAuthTime(req.dbSession?.firebaseAuthTime) ??
+    normalizeAuthTime(req.firebaseUser?.auth_time)
+  );
+}
+
+/**
+ * Picks the session a cookie-less Bearer request may use. Only a session created by the SAME
+ * Firebase sign-in (identical auth_time) qualifies; for administrators it must additionally pass
+ * the device/network binding. Sessions from other sign-ins or devices are never borrowed, so their
+ * email-OTP, 2FA and admin-gate verification state cannot be inherited.
+ */
+export function selectBearerBoundSession<
+  S extends { firebaseAuthTime: number | null; userId: number },
+>(
+  candidates: readonly S[],
+  opts: { userId: number; authTime: number | undefined; isAdmin: boolean; bindingOk: (s: S) => boolean }
+): S | undefined {
+  const authTime = normalizeAuthTime(opts.authTime);
+  if (authTime === null) return undefined;
+  return candidates.find(
+    (s) =>
+      s.userId === opts.userId &&
+      s.firebaseAuthTime === authTime &&
+      (!opts.isAdmin || opts.bindingOk(s))
+  );
+}
+
 export async function createDbSession(params: {
   userId: number;
   userAgent?: string;
@@ -198,6 +238,7 @@ export async function createDbSession(params: {
   twoFactorVerified?: boolean;
   emailLoginVerified?: boolean;
   adminGateVerified?: boolean;
+  firebaseAuthTime?: number | null;
   deviceIdHash?: string | null;
 }) {
   const rawToken = crypto.randomBytes(32).toString('hex');
@@ -216,6 +257,7 @@ export async function createDbSession(params: {
       emailLoginVerified: params.emailLoginVerified ?? true,
       adminGateVerified: Boolean(params.adminGateVerified),
       adminGateVerifiedAt: params.adminGateVerified ? now : null,
+      firebaseAuthTime: normalizeAuthTime(params.firebaseAuthTime),
       deviceIdHash: params.deviceIdHash ?? null,
       createdAt: now,
       lastSeenAt: now,
@@ -235,6 +277,7 @@ export async function rotateDbSession(params: {
   twoFactorVerified?: boolean;
   emailLoginVerified?: boolean;
   adminGateVerified?: boolean;
+  firebaseAuthTime?: number | null;
   deviceIdHash?: string | null;
 }) {
   const rawToken = crypto.randomBytes(32).toString('hex');
@@ -295,6 +338,7 @@ export async function rotateDbSession(params: {
         emailLoginVerified: params.emailLoginVerified ?? true,
         adminGateVerified: Boolean(params.adminGateVerified),
         adminGateVerifiedAt: params.adminGateVerified ? now : null,
+        firebaseAuthTime: normalizeAuthTime(params.firebaseAuthTime),
         deviceIdHash,
         createdAt: now,
         lastSeenAt: now,

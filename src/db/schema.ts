@@ -1,4 +1,5 @@
 import {
+  bigint,
   boolean,
   index,
   integer,
@@ -75,6 +76,9 @@ export const userSessions = pgTable(
     emailLoginVerified: boolean('email_login_verified').notNull().default(true),
     adminGateVerified: boolean('admin_gate_verified').notNull().default(false),
     adminGateVerifiedAt: timestamp('admin_gate_verified_at'),
+    // Firebase `auth_time` (seconds) of the sign-in that created this session. Lets a cookie-less
+    // Bearer request use ONLY the session from its own sign-in, never another device's session.
+    firebaseAuthTime: bigint('firebase_auth_time', { mode: 'number' }),
     // Keyed hash of the server-issued `satly_device` cookie (anti-abuse signal; never the raw id).
     deviceIdHash: text('device_id_hash'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
