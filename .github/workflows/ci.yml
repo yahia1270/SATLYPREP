@@ -9,18 +9,37 @@ permissions:
 
 jobs:
   unit:
-    name: Typecheck, unit tests, build
+    name: Typecheck, full test suite (with PostgreSQL), build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: pw
+          POSTGRES_DB: satly_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:pw@127.0.0.1:5432/satly_test
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history: some tests read old commits with `git show` (e.g. the retired admin-code hash).
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npx tsc --noEmit
-      - name: Unit tests (fails on any failure outside scripts/known-test-failures.txt)
-        run: node scripts/run-tests-with-baseline.mjs
+      - name: Create schema in the throw-away database and run the media/exam-lock SQL test
+        run: node scripts/ci-sql-integration.mjs
+      - name: Full unit suite (every src/**/*.test.ts; any failed, cancelled or skipped test fails)
+        run: node scripts/run-tests.mjs
+        env:
+          REQUIRE_ALL_TESTS: '1'
       - run: npm run build
 
   storage-rules:
@@ -36,26 +55,3 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: node scripts/ci-storage-rules.mjs
-
-  sql-integration:
-    name: Media and exam-lock SQL (PostgreSQL)
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: pw
-          POSTGRES_DB: satly_test
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      TEST_DATABASE_URL: postgresql://postgres:pw@127.0.0.1:5432/satly_test
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: node scripts/ci-sql-integration.mjs

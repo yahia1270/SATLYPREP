@@ -135,6 +135,9 @@ after(async () => {
   if (examId) await db.delete(exams).where(eq(exams.id, examId)).catch(() => {});
   const all = [...examQIds, ...otherQIds];
   if (all.length) await db.delete(questions).where(inArray(questions.id, all)).catch(() => {});
+  // Close the pool so this file ends as soon as its tests do (open sockets keep Node running).
+  const { pool } = await import('../../db/index.ts');
+  await pool.end().catch(() => {});
 });
 
 // ---------------- attacks ----------------
