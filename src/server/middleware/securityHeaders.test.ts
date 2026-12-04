@@ -6,6 +6,7 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import express from 'express';
 import { securityHeadersMiddleware } from './serverSecurity.ts';
+import { mountProductionFrontend } from '../frontend.ts';
 
 const tmp: string[] = [];
 const servers: http.Server[] = [];
@@ -23,13 +24,7 @@ function makeApp() {
   const app = express();
   app.use(securityHeadersMiddleware);
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
-  // Same static setup as the production branch of server.ts.
-  app.use('/assets', express.static(path.join(dist, 'assets'), { maxAge: '1y', immutable: true }));
-  app.use(express.static(dist, { maxAge: '1h', index: false }));
-  app.get('*', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-cache');
-    res.sendFile(path.join(dist, 'index.html'));
-  });
+  mountProductionFrontend(app, dist);
   return app;
 }
 

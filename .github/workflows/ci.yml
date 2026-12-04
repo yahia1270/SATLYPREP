@@ -33,6 +33,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Dependency security gate (npm audit, lockfile drift)
+        run: node scripts/check-dependencies.mjs
       - name: Install Chromium for the browser framing test
         run: npx playwright install --with-deps chromium
       - run: npx tsc --noEmit
