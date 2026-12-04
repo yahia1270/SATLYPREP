@@ -247,6 +247,28 @@ async function getPeerComparison(attempt: typeof examAttempts.$inferSelect) {
   };
 }
 
+/**
+ * Grace period after a timed module's deadline during which answer saves are still accepted, so a
+ * click made just before time ran out is not lost to network latency or a slow request.
+ */
+export const MODULE_DEADLINE_GRACE_SEC = 30;
+
+/**
+ * True when a TIMED module's server-side deadline (module start + duration + grace) has passed.
+ * Uses only server-stored times; nothing the browser sends can move the deadline.
+ */
+export function isModuleDeadlinePassed(
+  attempt: { timerMode: string; moduleStartedAt: Date | string },
+  module: { durationMinutes: number },
+  nowMs = Date.now()
+): boolean {
+  if (attempt.timerMode === 'untimed') return false;
+  const startedMs = new Date(attempt.moduleStartedAt).getTime();
+  if (!Number.isFinite(startedMs)) return false;
+  const deadlineMs = startedMs + (module.durationMinutes * 60 + MODULE_DEADLINE_GRACE_SEC) * 1000;
+  return nowMs > deadlineMs;
+}
+
 /** Length of the break between the Reading & Writing and Math sections (as on test day). */
 const SECTION_BREAK_SECONDS = 10 * 60;
 
@@ -640,6 +662,21 @@ router.post('/attempts/:attemptId/answer', requireAuth, examActionLimiter, async
       return res.status(403).json({
         error: 'Answers can only be saved for your currently active exam module.',
         code: 'INVALID_ACTIVE_MODULE',
+      });
+    }
+
+    // Server-side deadline: answers can't be saved or changed after the module's time is up.
+    if (isModuleDeadlinePassed(attempt, currentModule)) {
+      logAuditedAlert(`exam-late-answer:${userId}:${attemptId}`, 60_000, {
+        eventType: 'EXAM_LATE_ANSWER_REJECTED',
+        severity: 'info',
+        req,
+        endpoint: req.originalUrl || '/api/exams/attempts/:attemptId/answer',
+        details: { attemptId, moduleId: currentModule.id },
+      });
+      return res.status(409).json({
+        error: 'Time is up for this module. Your saved answers will be submitted.',
+        code: 'MODULE_TIME_EXPIRED',
       });
     }
 

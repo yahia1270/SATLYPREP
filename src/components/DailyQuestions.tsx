@@ -54,6 +54,12 @@ function formatAvgTime(sec: number | null): string {
   return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`;
 }
 
+// Official Digital SAT pacing: R&W is 64 min for 54 questions, Math is 70 min for 44.
+const SAT_PACE_SEC: Record<DailyQuestionCardData['subjectSlug'], number> = {
+  'reading-writing': Math.round((64 * 60) / 54),
+  math: Math.round((70 * 60) / 44),
+};
+
 function difficultyTextClass(diff: DailyQuestionCardData['difficulty']): string {
   if (diff === 'boss') return 'text-blue-600 dark:text-blue-400';
   if (diff === 'hard') return 'text-rose-600 dark:text-rose-400';
@@ -106,7 +112,7 @@ function DailySubjectMiniCard({
       </div>
 
       <div className="space-y-2.5 pt-2 border-t border-slate-200/80 dark:border-slate-800">
-        {item.stats.avgAccuracyPct !== null && (
+        {item.stats.avgAccuracyPct !== null ? (
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
             <div className="flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
@@ -125,6 +131,28 @@ function DailySubjectMiniCard({
             </div>
             <div className="text-sm font-mono font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
               {item.stats.avgAccuracyPct}%
+            </div>
+          </div>
+        </div>
+        ) : (
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
+            <div className="flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
+              <Clock className="h-3 w-3 text-purple-500" />
+              <span>SAT Pace Target</span>
+            </div>
+            <div className="text-sm font-mono font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
+              {formatAvgTime(SAT_PACE_SEC[item.subjectSlug])}
+            </div>
+          </div>
+
+          <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2 min-w-0">
+            <div className="flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
+              <Target className="h-3 w-3 text-emerald-500" />
+              <span>Skill Area</span>
+            </div>
+            <div className="text-sm font-semibold text-slate-900 dark:text-white mt-0.5 truncate" title={item.domainName}>
+              {item.domainName || item.topicName}
             </div>
           </div>
         </div>
