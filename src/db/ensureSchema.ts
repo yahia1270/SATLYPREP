@@ -15,6 +15,14 @@ export async function ensureSchemaColumns(): Promise<void> {
       await db.execute(sql`ALTER TABLE "questions" ADD COLUMN IF NOT EXISTS "desmos_guide_text" text;`);
       await db.execute(sql`ALTER TABLE "questions" ADD COLUMN IF NOT EXISTS "desmos_guide_media_url" text;`);
       await db.execute(sql`ALTER TABLE "questions" ADD COLUMN IF NOT EXISTS "desmos_guide_media_type" text;`);
+      await db.execute(sql`ALTER TABLE "user_sessions" ADD COLUMN IF NOT EXISTS "device_id_hash" text;`);
+      await db.execute(sql`ALTER TABLE "trial_claims" ADD COLUMN IF NOT EXISTS "device_id_hash" text;`);
+      await db.execute(
+        sql`CREATE INDEX IF NOT EXISTS "trial_claims_device_id_idx" ON "trial_claims" ("device_id_hash", "created_at");`
+      );
+      await db.execute(
+        sql`ALTER TABLE "referrals" ADD COLUMN IF NOT EXISTS "referrer_reward_held" boolean DEFAULT false NOT NULL;`
+      );
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS "desmos_guide_media" (
           "id" serial PRIMARY KEY NOT NULL,

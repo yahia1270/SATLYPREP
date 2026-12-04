@@ -198,6 +198,7 @@ export async function createDbSession(params: {
   twoFactorVerified?: boolean;
   emailLoginVerified?: boolean;
   adminGateVerified?: boolean;
+  deviceIdHash?: string | null;
 }) {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashSessionToken(rawToken);
@@ -215,6 +216,7 @@ export async function createDbSession(params: {
       emailLoginVerified: params.emailLoginVerified ?? true,
       adminGateVerified: Boolean(params.adminGateVerified),
       adminGateVerifiedAt: params.adminGateVerified ? now : null,
+      deviceIdHash: params.deviceIdHash ?? null,
       createdAt: now,
       lastSeenAt: now,
       expiresAt,
@@ -233,6 +235,7 @@ export async function rotateDbSession(params: {
   twoFactorVerified?: boolean;
   emailLoginVerified?: boolean;
   adminGateVerified?: boolean;
+  deviceIdHash?: string | null;
 }) {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashSessionToken(rawToken);
@@ -240,6 +243,16 @@ export async function rotateDbSession(params: {
   const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
 
   const session = await db.transaction(async (tx) => {
+    // A rotated session keeps the device it was created on unless a new one is given.
+    let deviceIdHash = params.deviceIdHash ?? null;
+    if (params.deviceIdHash === undefined && params.oldSessionId) {
+      const [old] = await tx
+        .select({ deviceIdHash: userSessions.deviceIdHash })
+        .from(userSessions)
+        .where(and(eq(userSessions.id, params.oldSessionId), eq(userSessions.userId, params.userId)))
+        .limit(1);
+      deviceIdHash = old?.deviceIdHash ?? null;
+    }
     if (params.oldSessionId) {
       await tx
         .update(userSessions)
@@ -282,6 +295,7 @@ export async function rotateDbSession(params: {
         emailLoginVerified: params.emailLoginVerified ?? true,
         adminGateVerified: Boolean(params.adminGateVerified),
         adminGateVerifiedAt: params.adminGateVerified ? now : null,
+        deviceIdHash,
         createdAt: now,
         lastSeenAt: now,
         expiresAt,
