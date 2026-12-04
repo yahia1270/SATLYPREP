@@ -38,7 +38,6 @@
     "bcryptjs": "^3.0.3",
     "compression": "^1.8.2",
     "dotenv": "^17.2.3",
-    "drizzle-kit": "^0.31.11",
     "drizzle-orm": "^0.45.4",
     "express": "^4.21.2",
     "firebase": "^13.3.0",
@@ -65,10 +64,18 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
+    "drizzle-kit": "^0.31.11",
     "esbuild": "^0.28.0",
     "playwright": "^1.65.1",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "^1.14.7",
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.12"
+    },
+    "websocket-driver": "0.8.2"
   }
 }
