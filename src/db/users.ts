@@ -1,4 +1,4 @@
-import { asc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
+import { asc, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { db } from './index.ts';
 import { bannedAccounts, subscriptions, trialClaims, users, studyPlans } from './schema.ts';
 import { sanitizeInitialDisplayName } from '../lib/usernameValidation.ts';
@@ -21,6 +21,20 @@ function isConfiguredAdminEmail(email: string): boolean {
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
   return list.includes(normalized);
+}
+
+/** Normalizes an email for account matching: trimmed and lowercased, nothing else altered. */
+export function normalizeEmailForMatch(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+/**
+ * Exact, case-insensitive email comparison as a parameterized SQL condition.
+ * Never use LIKE/ILIKE for identity matching: `_` and `%` are wildcards, so a verified address
+ * such as "ahmed_ali@outlook.com" would match (and take over) "ahmed.ali@outlook.com".
+ */
+export function emailEquals(column: Parameters<typeof eq>[0], email: string): SQL {
+  return sql`lower(${column}) = ${normalizeEmailForMatch(email)}`;
 }
 
 export class BannedAccountError extends Error {
@@ -90,7 +104,7 @@ export async function findBanRecord(uid?: string | null, email?: string | null) 
 
   const userConds = [];
   if (uid) userConds.push(eq(users.uid, uid));
-  if (normEmail) userConds.push(ilike(users.email, normEmail));
+  if (normEmail) userConds.push(emailEquals(users.email, normEmail));
   if (userConds.length > 0) {
     const matched = await db
       .select({ isBanned: users.isBanned, banReason: users.banReason })
@@ -176,7 +190,7 @@ export async function getOrCreateUser(params: {
         const [emailMatched] = await db
           .select()
           .from(users)
-          .where(ilike(users.email, normEmail))
+          .where(emailEquals(users.email, normEmail))
           .orderBy(asc(users.id))
           .limit(1);
 
