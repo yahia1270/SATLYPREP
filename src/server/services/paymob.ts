@@ -662,6 +662,22 @@ export interface WebhookProcessResult {
   body: Record<string, unknown>;
 }
 
+/**
+ * Locks the user's subscription row FOR UPDATE. Every transaction that activates, extends or
+ * revokes Premium takes this lock first (webhook and reconcile alike), giving one consistent lock
+ * order so concurrent payment notifications neither overwrite each other nor deadlock.
+ */
+async function lockUserSubscription(
+  txDb: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  userId: number
+) {
+  await txDb
+    .select({ id: subscriptions.id })
+    .from(subscriptions)
+    .where(eq(subscriptions.userId, userId))
+    .for('update');
+}
+
 export async function processPaymobWebhook(params: {
   body: Record<string, unknown>;
   queryHmac?: string;
@@ -725,10 +741,11 @@ export async function processPaymobWebhook(params: {
       (id): id is number => typeof id === 'number' && id > 0
     )
   );
+  // integration_id is covered by the HMAC: require it and require it to be ours (fail closed).
   if (
-    allowedIntegrationIds.size > 0 &&
-    tx.integration_id !== undefined &&
-    tx.integration_id !== null &&
+    allowedIntegrationIds.size === 0 ||
+    tx.integration_id === undefined ||
+    tx.integration_id === null ||
     !allowedIntegrationIds.has(Number(tx.integration_id))
   ) {
     void logSecurityEvent({
@@ -772,55 +789,87 @@ export async function processPaymobWebhook(params: {
     .trim()
     .toLowerCase();
 
-  // Extract optional Paymob subscription metadata attached on Intention / MOTO auto-deduction
-  const paymentKeyClaims =
-    tx.payment_key_claims && typeof tx.payment_key_claims === 'object'
-      ? (tx.payment_key_claims as Record<string, unknown>)
-      : {};
-  const claimsExtra =
-    paymentKeyClaims.extra && typeof paymentKeyClaims.extra === 'object'
-      ? (paymentKeyClaims.extra as Record<string, unknown>)
-      : {};
-  const bodyExtra =
-    tx.extra && typeof tx.extra === 'object' ? (tx.extra as Record<string, unknown>) : {};
-  const txSubscriptionId = String(
-    tx.subscription_id || claimsExtra.subscription_id || bodyExtra.subscription_id || ''
-  ).trim();
-  const txSubscriptionPlanId = String(
-    tx.subscription_plan_id ||
-      paymentKeyClaims.subscription_plan_id ||
-      claimsExtra.subscription_plan_id ||
-      ''
-  ).trim();
+  // subscription_id / subscription_plan_id / payment_key_claims are NOT covered by the HMAC and are
+  // deliberately ignored; subscription metadata comes only from our own records.
 
-  // Resolve existing pending payment or checkout order
-  const [matchedPayment] = merchantOrderId
-    ? await db
-        .select()
-        .from(payments)
-        .where(eq(payments.specialReference, merchantOrderId))
-        .limit(1)
-    : paymobOrderId
-    ? await db
-        .select()
-        .from(payments)
-        .where(eq(payments.paymobOrderId, paymobOrderId))
-        .limit(1)
+  // Bind the transaction to the server-created order using ONLY the HMAC-covered `order.id`.
+  // merchant_order_id / special_reference / subscription_id are NOT covered by Paymob's HMAC and
+  // are used solely as a consistency cross-check, never to choose which order or user to credit.
+  const [matchedPayment] = paymobOrderId
+    ? await db.select().from(payments).where(eq(payments.paymobOrderId, paymobOrderId)).limit(1)
     : [];
-
-  const [checkoutOrder] = merchantOrderId
-    ? await db
-        .select()
-        .from(checkoutOrders)
-        .where(eq(checkoutOrders.merchantOrderId, merchantOrderId))
-        .limit(1)
-    : paymobOrderId
+  const [checkoutOrder] = paymobOrderId
     ? await db
         .select()
         .from(checkoutOrders)
         .where(eq(checkoutOrders.paymobOrderId, paymobOrderId))
         .limit(1)
     : [];
+
+  const bindingProblem = !matchedPayment && !checkoutOrder
+    ? 'unmatched_order'
+    : matchedPayment &&
+      checkoutOrder &&
+      (checkoutOrder.merchantOrderId !== matchedPayment.specialReference ||
+        checkoutOrder.userId !== matchedPayment.userId)
+    ? 'inconsistent_local_records'
+    : merchantOrderId &&
+      merchantOrderId !== (matchedPayment?.specialReference ?? checkoutOrder?.merchantOrderId)
+    ? 'reference_mismatch'
+    : null;
+
+  if (bindingProblem) {
+    void logSecurityEvent({
+      eventType: 'PAYMENT_WEBHOOK_ORDER_BINDING_REJECTED',
+      severity: 'alert',
+      req: params.req,
+      userId: matchedPayment?.userId ?? checkoutOrder?.userId ?? null,
+      endpoint: params.endpoint,
+      details: {
+        reason: bindingProblem,
+        paymobOrderId: paymobOrderId || null,
+        merchantOrderId: merchantOrderId || null,
+        txId: txId || null,
+        success,
+        isRefunded,
+        isVoided,
+      },
+    });
+    // 200 so Paymob does not retry forever; nothing is changed. Legit orders whose order id was not
+    // stored at checkout are still finalized by the authenticated server-side reconcile flow.
+    return {
+      httpStatus: 200,
+      body: { received: true, activated: false, ignored: true, reason: bindingProblem },
+    };
+  }
+
+  // The only user this transaction can ever affect.
+  const boundUserId: number | null = matchedPayment?.userId ?? checkoutOrder?.userId ?? null;
+  // Subscription id comes from our own records, never from the unsigned payload.
+  const boundSubscriptionId = matchedPayment?.paymobSubscriptionId || '';
+  // Server-created reference of the bound order (used for discount redemption bookkeeping).
+  const orderRef = matchedPayment?.specialReference ?? checkoutOrder?.merchantOrderId ?? '';
+
+  /**
+   * First statement of every webhook transaction: lock the bound order's row so concurrent
+   * notifications for the same order (Paymob retries, multiple transactions, reconcile) are
+   * processed one at a time in a consistent lock order (no lost updates, no deadlocks).
+   */
+  type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+  const lockBoundOrder = async (txDb: Tx) => {
+    // Global lock order for payment processing: user's subscription row, then the order row.
+    // (payment_events rows reference the subscription, so taking it later would deadlock.)
+    if (boundUserId) await lockUserSubscription(txDb, boundUserId);
+    if (matchedPayment) {
+      await txDb.select({ id: payments.id }).from(payments).where(eq(payments.id, matchedPayment.id)).for('update');
+    } else if (checkoutOrder) {
+      await txDb
+        .select({ id: checkoutOrders.id })
+        .from(checkoutOrders)
+        .where(eq(checkoutOrders.id, checkoutOrder.id))
+        .for('update');
+    }
+  };
 
   // Event ID for webhook deduplication
   const statusTag = isRefunded
@@ -837,52 +886,9 @@ export async function processPaymobWebhook(params: {
 
   // 1. Handle Refunds, Voids, and Chargebacks
   if (isRefunded || isVoided) {
-    const invoiceCandidates = Array.from(
-      new Set(
-        [
-          parentTxId,
-          txId,
-          matchedPayment?.paymobTransactionId || '',
-          matchedPayment?.externalInvoiceId || '',
-          checkoutOrder?.paymobTransactionId || '',
-        ].filter(Boolean)
-      )
-    );
-
-    let resolvedUserId: number | null =
-      matchedPayment?.userId ?? checkoutOrder?.userId ?? null;
-
-    if (!resolvedUserId && invoiceCandidates.length > 0) {
-      const [paymentByInv] = await db
-        .select({ userId: payments.userId })
-        .from(payments)
-        .where(
-          or(
-            inArray(payments.externalInvoiceId, invoiceCandidates),
-            inArray(payments.paymobTransactionId, invoiceCandidates)
-          )
-        )
-        .limit(1);
-      resolvedUserId = paymentByInv?.userId ?? null;
-    }
-
-    if (!resolvedUserId && (paymobOrderId || txSubscriptionId)) {
-      const [matchedSub] = await db
-        .select({ userId: subscriptions.userId })
-        .from(subscriptions)
-        .where(
-          or(
-            ...(txSubscriptionId
-              ? [eq(subscriptions.paymobSubscriptionId, txSubscriptionId)]
-              : []),
-            ...(paymobOrderId
-              ? [eq(subscriptions.externalCustomerId, paymobOrderId)]
-              : [])
-          )
-        )
-        .limit(1);
-      resolvedUserId = matchedSub?.userId ?? null;
-    }
+    // Only the payment of the signed order is refunded; only its owner is affected.
+    const invoiceCandidates: string[] = [];
+    const resolvedUserId: number | null = boundUserId;
 
     const now = new Date();
     const nextSubStatus = isRefunded ? 'refunded' : 'canceled';
@@ -890,6 +896,7 @@ export async function processPaymobWebhook(params: {
     let remoteSubToCancel: string | null = null;
 
     const refundTxResult = await db.transaction(async (txDb) => {
+      await lockBoundOrder(txDb);
       const insertedEvent = await txDb
         .insert(paymentEvents)
         .values({
@@ -917,16 +924,6 @@ export async function processPaymobWebhook(params: {
           .update(payments)
           .set({ status: 'refunded', updatedAt: now })
           .where(eq(payments.id, matchedPayment.id));
-      } else if (invoiceCandidates.length > 0) {
-        await txDb
-          .update(payments)
-          .set({ status: 'refunded', updatedAt: now })
-          .where(
-            or(
-              inArray(payments.externalInvoiceId, invoiceCandidates),
-              inArray(payments.paymobTransactionId, invoiceCandidates)
-            )
-          );
       }
 
       if (resolvedUserId) {
@@ -983,13 +980,13 @@ export async function processPaymobWebhook(params: {
         }
       }
 
-      if (merchantOrderId) {
+      if (orderRef) {
         const [redeemedRow] = await txDb
           .select()
           .from(discountRedemptions)
           .where(
             and(
-              eq(discountRedemptions.merchantOrderId, merchantOrderId),
+              eq(discountRedemptions.merchantOrderId, orderRef),
               eq(discountRedemptions.status, 'redeemed')
             )
           )
@@ -1071,6 +1068,7 @@ export async function processPaymobWebhook(params: {
   if (!success || errorOccured) {
     const now = new Date();
     const result = await db.transaction(async (txDb) => {
+      await lockBoundOrder(txDb);
       const inserted = await txDb
         .insert(paymentEvents)
         .values({
@@ -1110,25 +1108,30 @@ export async function processPaymobWebhook(params: {
           .where(and(eq(checkoutOrders.id, checkoutOrder.id), eq(checkoutOrders.status, 'pending')));
       }
 
-      if (merchantOrderId) {
+      if (orderRef) {
         await txDb
           .update(discountRedemptions)
           .set({ status: 'failed' })
           .where(
             and(
-              eq(discountRedemptions.merchantOrderId, merchantOrderId),
+              eq(discountRedemptions.merchantOrderId, orderRef),
               eq(discountRedemptions.status, 'pending')
             )
           );
       }
 
       // If this failure came from an automated recurring renewal cycle, mark subscription past_due with grace period
-      let affectedUserId = matchedPayment?.userId ?? checkoutOrder?.userId ?? null;
-      if (txSubscriptionId) {
+      let affectedUserId = boundUserId;
+      if (boundSubscriptionId) {
         const [recurringSub] = await txDb
           .select()
           .from(subscriptions)
-          .where(eq(subscriptions.paymobSubscriptionId, txSubscriptionId))
+          .where(
+            and(
+              eq(subscriptions.paymobSubscriptionId, boundSubscriptionId),
+              eq(subscriptions.userId, boundUserId ?? -1)
+            )
+          )
           .limit(1);
 
         if (recurringSub) {
@@ -1154,8 +1157,8 @@ export async function processPaymobWebhook(params: {
                   externalInvoiceId: txId || null,
                   paymobOrderId: paymobOrderId || null,
                   paymobTransactionId: txId || null,
-                  paymobSubscriptionId: txSubscriptionId,
-                  specialReference: merchantOrderId || null,
+                  paymobSubscriptionId: boundSubscriptionId,
+                  specialReference: orderRef || null,
                 })
                 .returning();
 
@@ -1178,7 +1181,7 @@ export async function processPaymobWebhook(params: {
             eventType: 'past_due_grace',
             startsAt: recurringSub.currentPeriodStart,
             expiresAt: recurringSub.gracePeriodEndsAt || graceEnd,
-            details: { txId, txSubscriptionId },
+            details: { txId, paymobSubscriptionId: boundSubscriptionId },
           });
         }
       }
@@ -1210,44 +1213,13 @@ export async function processPaymobWebhook(params: {
   }
 
   // 4. Confirmed Succeeded Transaction: resolve user, verify currency & amount, activate/renew atomically
-  let resolvedUserId: number | null = matchedPayment?.userId ?? checkoutOrder?.userId ?? null;
-  let recurringSubMatch: typeof subscriptions.$inferSelect | null = null;
-
-  if (!resolvedUserId && txSubscriptionId) {
-    const [existingRecurring] = await db
-      .select()
-      .from(subscriptions)
-      .where(eq(subscriptions.paymobSubscriptionId, txSubscriptionId))
-      .limit(1);
-    if (existingRecurring) {
-      recurringSubMatch = existingRecurring;
-      resolvedUserId = existingRecurring.userId;
-    }
-  }
-
-  if (!resolvedUserId && merchantOrderId) {
-    const durMatch = /^satlyd-(\d+)-(\d+)-[a-z0-9]+$/i.exec(merchantOrderId);
-    const examMatch = /^satlye-(\d+)-(\d{4})(\d{2})(\d{2})-[a-z0-9]+$/i.exec(merchantOrderId);
-    const recMatch = /^satlyr-(\d+)-(\d+)-[a-z0-9]+$/i.exec(merchantOrderId);
-    const legacyMatch = /^satly-(\d+)-\d+$/.exec(merchantOrderId);
-    const candidate = recMatch
-      ? Number(recMatch[1])
-      : durMatch
-      ? Number(durMatch[1])
-      : examMatch
-      ? Number(examMatch[1])
-      : legacyMatch
-      ? Number(legacyMatch[1])
-      : NaN;
-    if (Number.isInteger(candidate) && candidate > 0) {
-      resolvedUserId = candidate;
-    }
-  }
+  // The credited user can only be the owner of the order bound via the signed order.id.
+  const resolvedUserId: number | null = boundUserId;
 
   if (!resolvedUserId) {
     return {
       httpStatus: 400,
-      body: { error: 'Unrecognized merchant reference or subscription order.' },
+      body: { error: 'Paymob order is not linked to an account.' },
     };
   }
 
@@ -1311,9 +1283,10 @@ export async function processPaymobWebhook(params: {
     ? checkoutOrder.expectedAmountCents
     : null;
 
-  if (expectedAmountCents !== null && receivedAmountCents < expectedAmountCents) {
+  // Paymob charges exactly the intention amount: anything else is not this order's payment.
+  if (expectedAmountCents === null || receivedAmountCents !== expectedAmountCents) {
     void logSecurityEvent({
-      eventType: 'PAYMENT_UNDERPAID',
+      eventType: 'PAYMENT_AMOUNT_MISMATCH',
       severity: 'alert',
       req: params.req,
       userId: resolvedUserId,
@@ -1326,7 +1299,7 @@ export async function processPaymobWebhook(params: {
     });
     return {
       httpStatus: 400,
-      body: { error: 'Payment amount is less than the expected order total.' },
+      body: { error: 'Payment amount does not match the order total.' },
     };
   }
 
@@ -1351,21 +1324,20 @@ export async function processPaymobWebhook(params: {
   const effectivePlanId =
     matchedPayment?.planId ||
     checkoutOrder?.planKey ||
-    recurringSubMatch?.planId ||
-    (txSubscriptionId ? 'recurring_monthly' : '1m');
+    (boundSubscriptionId ? 'recurring_monthly' : '1m');
 
   const resolvedPlan = resolveSubscriptionPlan(
     effectivePlanId,
     now,
     undefined,
-    matchedPayment?.billingType === 'recurring' || Boolean(txSubscriptionId)
+    matchedPayment?.billingType === 'recurring' || Boolean(boundSubscriptionId)
       ? 'recurring'
       : 'one_time'
   );
 
   const billingType: 'one_time' | 'recurring' =
     matchedPayment?.billingType === 'recurring' ||
-    Boolean(txSubscriptionId) ||
+    Boolean(boundSubscriptionId) ||
     effectivePlanId === 'recurring_monthly' ||
     effectivePlanId === 'recurring_yearly'
       ? 'recurring'
@@ -1395,9 +1367,27 @@ export async function processPaymobWebhook(params: {
         : `SatlyPrep Pro (${days} days)`);
   }
 
-  const isRenewal = Boolean(recurringSubMatch && !matchedPayment);
+  // Renewals arrive with a new Paymob order id and are handled by the signed subscription webhook.
+  const isRenewal = false;
+  // Exam passes end on a fixed date; duration passes extend from the (locked, re-read) current end.
+  const isFixedEndPlan =
+    Boolean(checkoutOrder?.planKind === 'exam' && checkoutOrder.examDate) ||
+    effectivePlanId.startsWith('exam:');
+  const durationMs = periodEnd.getTime() - activeBaseMs;
 
-  const activationResult = await db.transaction(async (txDb) => {
+  class ActivationAborted extends Error {
+    constructor(readonly outcome: 'duplicate' | 'underpaid') {
+      super(outcome);
+    }
+  }
+
+  let activationResult:
+    | { status: 'duplicate' }
+    | { status: 'underpaid' }
+    | { status: 'activated'; paymentId: number | null; subscription: typeof subscriptions.$inferSelect | undefined };
+  try {
+  activationResult = await db.transaction(async (txDb) => {
+    await lockBoundOrder(txDb);
     const insertedEvent = await txDb
       .insert(paymentEvents)
       .values({
@@ -1452,13 +1442,13 @@ export async function processPaymobWebhook(params: {
       }
     }
 
-    const [pendingRedemption] = merchantOrderId
+    const [pendingRedemption] = orderRef
       ? await txDb
           .select()
           .from(discountRedemptions)
           .where(
             and(
-              eq(discountRedemptions.merchantOrderId, merchantOrderId),
+              eq(discountRedemptions.merchantOrderId, orderRef),
               inArray(discountRedemptions.status, ['pending', 'failed'])
             )
           )
@@ -1466,17 +1456,63 @@ export async function processPaymobWebhook(params: {
       : [];
 
     if (pendingRedemption && receivedAmountCents < pendingRedemption.finalPriceEgp * 100) {
-      return { status: 'underpaid' as const };
+      // Throw (not return) so the order claim above is rolled back.
+      throw new ActivationAborted('underpaid');
     }
+
+    // Claim the payment row BEFORE touching the subscription. If another delivery or the
+    // reconcile flow already claimed it, roll back everything (including the order claim).
+    let claimedPayment: typeof payments.$inferSelect | undefined;
+    if (matchedPayment) {
+      [claimedPayment] = await txDb
+        .update(payments)
+        .set({
+          status: 'succeeded',
+          paymentMethod: paymentMethodLabel,
+          paymobOrderId: paymobOrderId || matchedPayment.paymobOrderId,
+          paymobTransactionId: txId || matchedPayment.paymobTransactionId,
+          externalInvoiceId: txId || matchedPayment.externalInvoiceId,
+          paidAt: now,
+          updatedAt: now,
+        })
+        .where(
+          and(eq(payments.id, matchedPayment.id), inArray(payments.status, ['pending', 'failed']))
+        )
+        .returning();
+      if (!claimedPayment) throw new ActivationAborted('duplicate');
+    }
+
+    // Lock the subscription row and recompute the period from its committed state, so two
+    // concurrent payments for the same user both extend the period instead of overwriting it.
+    const [lockedSub] = await txDb
+      .select()
+      .from(subscriptions)
+      .where(eq(subscriptions.userId, resolvedUserId!))
+      .for('update')
+      .limit(1);
+    const lockedActivePremium = Boolean(
+      lockedSub &&
+        lockedSub.plan === 'premium' &&
+        (lockedSub.status === 'active' || lockedSub.status === 'trialing') &&
+        lockedSub.currentPeriodEnd &&
+        new Date(lockedSub.currentPeriodEnd).getTime() > now.getTime()
+    );
+    const finalPeriodEnd = isFixedEndPlan
+      ? periodEnd
+      : new Date(
+          (lockedActivePremium ? new Date(lockedSub!.currentPeriodEnd!).getTime() : now.getTime()) +
+            durationMs
+        );
+    const finalPeriodStart = lockedActivePremium ? lockedSub!.currentPeriodStart ?? now : now;
 
     const finalDescription = pendingRedemption
       ? `${planDescription} · Code: ${pendingRedemption.codeUsed}`
       : planDescription;
 
     const nextPaymobSubId =
-      txSubscriptionId || (billingType === 'recurring' ? existingSub?.paymobSubscriptionId || null : null);
+      boundSubscriptionId || (billingType === 'recurring' ? existingSub?.paymobSubscriptionId || null : null);
     const nextPaymobPlanId =
-      txSubscriptionPlanId || (billingType === 'recurring' ? existingSub?.paymobPlanId || null : null);
+      billingType === 'recurring' ? existingSub?.paymobPlanId || null : null;
 
     const [updatedSub] = await txDb
       .insert(subscriptions)
@@ -1493,7 +1529,7 @@ export async function processPaymobWebhook(params: {
         paymobPlanId: nextPaymobPlanId,
         autoRenew: billingType === 'recurring',
         currentPeriodStart: now,
-        currentPeriodEnd: periodEnd,
+        currentPeriodEnd: finalPeriodEnd,
         cancelAtPeriodEnd: false,
         cancelledAt: null,
         gracePeriodEndsAt: null,
@@ -1512,8 +1548,8 @@ export async function processPaymobWebhook(params: {
           paymobSubscriptionId: nextPaymobSubId,
           paymobPlanId: nextPaymobPlanId,
           autoRenew: billingType === 'recurring',
-          currentPeriodStart: isExistingActivePremium ? existingSub!.currentPeriodStart : now,
-          currentPeriodEnd: periodEnd,
+          currentPeriodStart: finalPeriodStart,
+          currentPeriodEnd: finalPeriodEnd,
           cancelAtPeriodEnd: false,
           cancelledAt: null,
           gracePeriodEndsAt: null,
@@ -1523,31 +1559,16 @@ export async function processPaymobWebhook(params: {
       .returning();
 
     let finalPaymentRow: typeof payments.$inferSelect | undefined;
-    if (matchedPayment) {
-      if (matchedPayment.status === 'succeeded') {
-        return { status: 'duplicate' as const };
-      }
+    if (matchedPayment && claimedPayment) {
       const [updatedPay] = await txDb
         .update(payments)
         .set({
           subscriptionId: updatedSub?.id ?? matchedPayment.subscriptionId,
-          status: 'succeeded',
-          paymentMethod: paymentMethodLabel,
-          paymobOrderId: paymobOrderId || matchedPayment.paymobOrderId,
-          paymobTransactionId: txId || matchedPayment.paymobTransactionId,
           paymobSubscriptionId: nextPaymobSubId || matchedPayment.paymobSubscriptionId,
-          externalInvoiceId: txId || matchedPayment.externalInvoiceId,
-          paidAt: now,
-          updatedAt: now,
         })
-        .where(
-          and(eq(payments.id, matchedPayment.id), inArray(payments.status, ['pending', 'failed']))
-        )
+        .where(eq(payments.id, claimedPayment.id))
         .returning();
-      if (!updatedPay) {
-        return { status: 'duplicate' as const };
-      }
-      finalPaymentRow = updatedPay;
+      finalPaymentRow = updatedPay ?? claimedPayment;
     } else {
       const [insertedPay] = await txDb
         .insert(payments)
@@ -1565,7 +1586,7 @@ export async function processPaymobWebhook(params: {
           paymobOrderId: paymobOrderId || null,
           paymobTransactionId: txId || null,
           paymobSubscriptionId: nextPaymobSubId,
-          specialReference: merchantOrderId || null,
+          specialReference: orderRef || null,
           paidAt: now,
         })
         .returning();
@@ -1632,6 +1653,13 @@ export async function processPaymobWebhook(params: {
       subscription: updatedSub,
     };
   });
+  } catch (err) {
+    if (err instanceof ActivationAborted) {
+      activationResult = { status: err.outcome };
+    } else {
+      throw err;
+    }
+  }
 
   if (activationResult.status === 'duplicate') {
     return {
@@ -2353,6 +2381,31 @@ async function executeAtomicPaymentActivation(params: {
   const eventId = `reconcile:${payment.id}:${paymobTransactionId || now.getTime()}`;
 
   return await db.transaction(async (txDb) => {
+    // Same lock order as the webhook: subscription row first, then the payment row.
+    await lockUserSubscription(txDb, payment.userId);
+    // Recompute the period from the committed (now locked) subscription, not the earlier read.
+    const isFixedEndPlan =
+      Boolean(checkoutOrder?.planKind === 'exam' && checkoutOrder.examDate) ||
+      effectivePlanId.startsWith('exam:');
+    const [lockedSub] = await txDb
+      .select()
+      .from(subscriptions)
+      .where(eq(subscriptions.userId, payment.userId))
+      .limit(1);
+    const lockedActivePremium = Boolean(
+      lockedSub &&
+        lockedSub.plan === 'premium' &&
+        (lockedSub.status === 'active' || lockedSub.status === 'trialing') &&
+        lockedSub.currentPeriodEnd &&
+        new Date(lockedSub.currentPeriodEnd).getTime() > now.getTime()
+    );
+    const finalPeriodEnd = isFixedEndPlan
+      ? periodEnd
+      : new Date(
+          (lockedActivePremium ? new Date(lockedSub!.currentPeriodEnd!).getTime() : now.getTime()) +
+            (periodEnd.getTime() - activeBaseMs)
+        );
+    const finalPeriodStart = lockedActivePremium ? lockedSub!.currentPeriodStart ?? now : now;
     // Claim the payment first. If the webhook (or another reconcile call) already activated it,
     // do nothing: otherwise the subscription period would be extended twice for one payment.
     const [claimedPayment] = await txDb
@@ -2405,7 +2458,7 @@ async function executeAtomicPaymentActivation(params: {
         paymobPlanId: null,
         autoRenew: false,
         currentPeriodStart: now,
-        currentPeriodEnd: periodEnd,
+        currentPeriodEnd: finalPeriodEnd,
         cancelAtPeriodEnd: false,
         cancelledAt: null,
         gracePeriodEndsAt: null,
@@ -2424,8 +2477,8 @@ async function executeAtomicPaymentActivation(params: {
           paymobSubscriptionId: null,
           paymobPlanId: null,
           autoRenew: false,
-          currentPeriodStart: isExistingActivePremium ? existingSub!.currentPeriodStart : now,
-          currentPeriodEnd: periodEnd,
+          currentPeriodStart: finalPeriodStart,
+          currentPeriodEnd: finalPeriodEnd,
           cancelAtPeriodEnd: false,
           cancelledAt: null,
           gracePeriodEndsAt: null,

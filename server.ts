@@ -5,7 +5,7 @@ import './src/server/loadEnv.ts';
 import express from 'express';
 import compression from 'compression';
 import path from 'path';
-import { createServer as createViteServer } from 'vite';
+import { createProtectedFileGuard, mountProductionFrontend } from './src/server/frontend.ts';
 import questionBankRoutes from './src/server/routes/questionBank.ts';
 import rushRoutes from './src/server/routes/rush.ts';
 import examsRoutes from './src/server/routes/exams.ts';
@@ -185,28 +185,22 @@ async function startServer() {
   // Centralized API error handler (logs unexpected 5xx errors without leaking stack traces)
   app.use('/api', apiErrorHandler);
 
-  // Vite middleware in development, static assets in production
-  if (process.env.NODE_ENV !== 'production') {
+  // Vite dev server ONLY for `npm run dev` (see resolveServerMode); built assets otherwise.
+  if (process.env.NODE_ENV === 'development') {
+    // Even in dev, never let Vite serve CSVs, server source, env/config files or internal data.
+    app.use(createProtectedFileGuard('development'));
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(process.cwd(), 'dist');
-    app.use(
-      '/assets',
-      express.static(path.join(distPath, 'assets'), { maxAge: '1y', immutable: true })
-    );
-    app.use(express.static(distPath, { maxAge: '1h', index: false }));
-    app.get('*', (_req, res) => {
-      res.setHeader('Cache-Control', 'no-cache');
-      res.sendFile(path.join(distPath, 'index.html'));
-    });
+    mountProductionFrontend(app, path.resolve(process.cwd(), 'dist'));
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`SatlyPrep server running on http://0.0.0.0:${PORT}`);
+    console.log(`SatlyPrep server running on http://0.0.0.0:${PORT} (mode=${process.env.NODE_ENV})`);
   });
 }
 
