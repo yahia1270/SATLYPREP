@@ -151,6 +151,8 @@ export async function createPaymentCheckoutForUser(
     let createdPaymentId: number | null = null;
     try {
       await db.transaction(async (tx) => {
+        // Same lock order as every payment path: the student's subscription row before the code row.
+        await tx.select({ id: subscriptions.id }).from(subscriptions).where(eq(subscriptions.userId, user.id)).for('update');
         const promoRef = `promo-${appliedDiscount!.code}-${user.id}-${Date.now()}`;
         // Atomic, row-locked reservation enforcing per-student and global limits (V-13).
         const reservation = await reserveDiscountRedemption(tx, {
