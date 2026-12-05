@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { ensureDeviceId, hashDeviceId } from '../helpers/deviceId.ts';
 import { and, asc, count, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
@@ -634,6 +635,7 @@ router.get('/trial/eligibility', requireAuthAllowUnverified, async (req: AuthReq
       userId: req.dbUser!.id,
       ipAddress: getClientIp(req),
       deviceFingerprintHash: fp,
+      deviceIdHash: hashDeviceId(ensureDeviceId(req, res)),
     });
     res.json(eligibility);
   } catch (error) {
@@ -672,6 +674,7 @@ router.post('/trial/start', requireAuth, trialActivationLimiter, async (req: Aut
       userId: user.id,
       ipAddress: ip,
       deviceFingerprintHash: parsed.data.deviceFingerprintHash,
+      deviceIdHash: hashDeviceId(ensureDeviceId(req, res)),
     });
 
     if (!activation.ok) {

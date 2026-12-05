@@ -77,6 +77,7 @@ import {
   verifyTotpCode,
 } from '../helpers/totp.ts';
 import { generateSixDigitOtp, hashOtpCode, verifyOtpCodeHash } from '../helpers/otp.ts';
+import { ensureDeviceId, hashDeviceId } from '../helpers/deviceId.ts';
 import { isEmailConfigured, sendTransactionalEmail } from '../services/email.ts';
 
 const router = Router();
@@ -670,6 +671,7 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
     const userAgent = String(req.headers['user-agent'] || '');
     const requiresEmailOtpOnFreshPasswordSignIn = requiresEmailLoginOtp(decoded, dbUser);
     const signInAuthTime = typeof decoded.auth_time === 'number' ? decoded.auth_time : null;
+    const deviceIdHash = hashDeviceId(ensureDeviceId(req, res));
 
     if (shouldRotateExisting && session) {
       const emailLoginVerified = requiresEmailOtpOnFreshPasswordSignIn ? false : true;
@@ -682,6 +684,7 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
         emailLoginVerified,
         adminGateVerified: false,
         firebaseAuthTime: signInAuthTime,
+        deviceIdHash,
       });
       session = rotated.session;
       setSessionCookie(res, req, rotated.rawToken);
@@ -718,6 +721,7 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
             emailLoginVerified,
             adminGateVerified: false,
             firebaseAuthTime: signInAuthTime,
+            deviceIdHash,
           }),
         };
         recentSessionMints.set(dedupeKey, mint);

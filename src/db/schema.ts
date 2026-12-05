@@ -82,6 +82,8 @@ export const userSessions = pgTable(
     // Firebase `auth_time` (seconds) of the sign-in that created this session. Lets a cookie-less
     // Bearer request use ONLY the session from its own sign-in, never another device's session.
     firebaseAuthTime: bigint('firebase_auth_time', { mode: 'number' }),
+    // Keyed hash of the server-issued `satly_device` cookie (anti-abuse signal; never the raw id).
+    deviceIdHash: text('device_id_hash'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     lastSeenAt: timestamp('last_seen_at').defaultNow().notNull(),
     expiresAt: timestamp('expires_at').notNull(),
@@ -172,6 +174,8 @@ export const trialClaims = pgTable(
     userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
     ipHash: text('ip_hash'),
     deviceFingerprintHash: text('device_fingerprint_hash'),
+    // Keyed hash of the server-issued `satly_device` cookie.
+    deviceIdHash: text('device_id_hash'),
     riskScore: integer('risk_score').notNull().default(0),
     riskReasonsJson: jsonb('risk_reasons_json').$type<string[]>().notNull().default([]),
     trialStartedAt: timestamp('trial_started_at').notNull(),
@@ -268,7 +272,7 @@ export const payments = pgTable(
     billingType: text('billing_type').notNull().default('one_time'), // 'one_time' | 'recurring'
     amountCents: integer('amount_cents').notNull(),
     currency: text('currency').notNull().default('EGP'),
-    status: text('status').notNull().default('pending'), // 'pending' | 'succeeded' | 'failed' | 'canceled' | 'refunded'
+    status: text('status').notNull().default('pending'), // 'pending' | 'succeeded' | 'failed' | 'canceled' | 'refunded' | 'refund_required' (paid, not activated: invalid discount)
     paymentMethod: text('payment_method'), // 'card' | 'wallet' | 'promo' | 'paymob'
     description: text('description').notNull(),
     externalInvoiceId: text('external_invoice_id'),
@@ -812,6 +816,9 @@ export const referrals = pgTable(
     rewardDaysGranted: integer('reward_days_granted').notNull().default(3),
     requiredQuestionsSnapshot: integer('required_questions_snapshot').notNull().default(25),
     status: text('status').notNull().default('credited'),
+    // True when the invited account was created on the referrer's own device: the new user is
+    // still rewarded, the referrer's reward is held for review.
+    referrerRewardHeld: boolean('referrer_reward_held').notNull().default(false),
     creditedAt: timestamp('credited_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
@@ -864,10 +871,26 @@ export const discountRedemptions = pgTable('discount_redemptions', {
   discountAmountEgp: integer('discount_amount_egp').notNull(),
   finalPriceEgp: integer('final_price_egp').notNull(),
   merchantOrderId: text('merchant_order_id'),
-  status: text('status').notNull().default('redeemed'), // 'pending' | 'redeemed' | 'canceled'
+  status: text('status').notNull().default('redeemed'), // 'pending' | 'failed' | 'redeemed' | 'canceled' | 'expired' | 'refunded' (active = pending/failed/redeemed)
+  // Usage slots: an active redemption (pending/failed/redeemed) occupies slot N of the code's
+  // per-student limit and of its global limit. Unique indexes below make it impossible for the
+  // database to hold more active redemptions than the limits allow, whatever the application does.
+  userSlot: integer('user_slot'),
+  globalSlot: integer('global_slot'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   redeemedAt: timestamp('redeemed_at'),
-});
+}, (table) => [
+  uniqueIndex('discount_redemptions_user_slot_idx')
+    .on(table.discountCodeId, table.userId, table.userSlot)
+    .where(sql`status in ('pending', 'failed', 'redeemed') and user_slot is not null`),
+  uniqueIndex('discount_redemptions_global_slot_idx')
+    .on(table.discountCodeId, table.globalSlot)
+    .where(sql`status in ('pending', 'failed', 'redeemed') and global_slot is not null`),
+  // One active redemption per order/payment. (A limit-guard trigger is added by discountGuards.ts.)
+  uniqueIndex('discount_redemptions_active_order_idx')
+    .on(table.merchantOrderId)
+    .where(sql`status in ('pending', 'failed', 'redeemed') and merchant_order_id is not null`),
+]);
 
 export const checkoutOrders = pgTable('checkout_orders', {
   id: serial('id').primaryKey(),
@@ -889,7 +912,7 @@ export const checkoutOrders = pgTable('checkout_orders', {
   }),
   discountCodeUsed: text('discount_code_used'),
   discountAmountEgp: integer('discount_amount_egp').notNull().default(0),
-  status: text('status').notNull().default('pending'), // 'pending' | 'paid' | 'failed' | 'refunded' | 'voided' | 'canceled'
+  status: text('status').notNull().default('pending'), // 'pending' | 'paid' | 'failed' | 'refunded' | 'voided' | 'canceled' | 'refund_required'
   paymobTransactionId: text('paymob_transaction_id'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
