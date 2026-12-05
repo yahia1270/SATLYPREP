@@ -29,7 +29,7 @@ import {
   users,
 } from '../../db/schema.ts';
 import { ensureSeeded } from '../../db/seed.ts';
-import { backfillMemberNumbers, isPermanentAdminEmail } from '../../db/users.ts';
+import { backfillMemberNumbers, emailEquals, isPermanentAdminEmail } from '../../db/users.ts';
 import { scheduleAdminClaimSync, syncAdminClaim } from '../helpers/adminClaims.ts';
 import { createAdminDesmosMediaRouter } from './adminDesmosMedia.ts';
 import { configuredMediaBucketName, getMediaStorage } from '../services/mediaStorage.ts';
@@ -3462,7 +3462,7 @@ router.post('/banned-emails', async (req: AuthRequest, res) => {
     const [matchedUser] = await db
       .select()
       .from(users)
-      .where(ilike(users.email, normalizedEmail))
+      .where(emailEquals(users.email, normalizedEmail))
       .limit(1);
 
     const [entry] = await db
@@ -3536,7 +3536,7 @@ router.delete('/banned-emails/:id', async (req: AuthRequest, res) => {
     const matchedUsers = await db
       .select()
       .from(users)
-      .where(ilike(users.email, removed.email));
+      .where(emailEquals(users.email, removed.email));
 
     for (const u of matchedUsers) {
       await db
