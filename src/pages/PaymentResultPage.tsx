@@ -26,7 +26,7 @@ interface PaymentStatusResponse {
     billingType: 'one_time' | 'recurring';
     amountCents: number;
     currency: string;
-    status: 'pending' | 'succeeded' | 'failed' | 'refunded' | string;
+    status: 'pending' | 'succeeded' | 'failed' | 'refunded' | 'refund_required' | string;
     paymentMethod: string;
     description: string;
     paymobOrderId?: string | null;
@@ -281,6 +281,23 @@ export function PaymentResultPage({ paymentId, onNavigate }: PaymentResultPagePr
               </h1>
               <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
                 We are waiting for payment confirmation. Premium activates automatically once verified. For payment issues, contact satlysupport@gmail.com.
+              </p>
+            </div>
+          </div>
+        ) : status === 'refund_required' ? (
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+            <div className="h-12 w-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <CreditCard className="h-6 w-6" />
+            </div>
+            <div>
+              <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+                Discount No Longer Available
+              </span>
+              <h1 className="text-xl sm:text-2xl font-display font-bold text-slate-900 dark:text-white mt-0.5">
+                Payment Received — Refund Pending
+              </h1>
+              <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+                Your discount reservation expired before this payment completed, so Premium was not activated and this payment will be refunded. You have not been charged again. Contact satlysupport@gmail.com with any questions.
               </p>
             </div>
           </div>

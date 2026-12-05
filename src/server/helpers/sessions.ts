@@ -239,6 +239,7 @@ export async function createDbSession(params: {
   emailLoginVerified?: boolean;
   adminGateVerified?: boolean;
   firebaseAuthTime?: number | null;
+  deviceIdHash?: string | null;
 }) {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashSessionToken(rawToken);
@@ -257,6 +258,7 @@ export async function createDbSession(params: {
       adminGateVerified: Boolean(params.adminGateVerified),
       adminGateVerifiedAt: params.adminGateVerified ? now : null,
       firebaseAuthTime: normalizeAuthTime(params.firebaseAuthTime),
+      deviceIdHash: params.deviceIdHash ?? null,
       createdAt: now,
       lastSeenAt: now,
       expiresAt,
@@ -276,6 +278,7 @@ export async function rotateDbSession(params: {
   emailLoginVerified?: boolean;
   adminGateVerified?: boolean;
   firebaseAuthTime?: number | null;
+  deviceIdHash?: string | null;
 }) {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashSessionToken(rawToken);
@@ -283,6 +286,16 @@ export async function rotateDbSession(params: {
   const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
 
   const session = await db.transaction(async (tx) => {
+    // A rotated session keeps the device it was created on unless a new one is given.
+    let deviceIdHash = params.deviceIdHash ?? null;
+    if (params.deviceIdHash === undefined && params.oldSessionId) {
+      const [old] = await tx
+        .select({ deviceIdHash: userSessions.deviceIdHash })
+        .from(userSessions)
+        .where(and(eq(userSessions.id, params.oldSessionId), eq(userSessions.userId, params.userId)))
+        .limit(1);
+      deviceIdHash = old?.deviceIdHash ?? null;
+    }
     if (params.oldSessionId) {
       await tx
         .update(userSessions)
@@ -326,6 +339,7 @@ export async function rotateDbSession(params: {
         adminGateVerified: Boolean(params.adminGateVerified),
         adminGateVerifiedAt: params.adminGateVerified ? now : null,
         firebaseAuthTime: normalizeAuthTime(params.firebaseAuthTime),
+        deviceIdHash,
         createdAt: now,
         lastSeenAt: now,
         expiresAt,

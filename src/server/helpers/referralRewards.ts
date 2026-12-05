@@ -277,8 +277,11 @@ export async function evaluateReferralQualificationForUser(
       };
     }
 
-    // Both inviter (referrer) and invited user receive Pro days!
-    await creditReferralProDays(tx, creditedRow.referrerUserId, policy.rewardDays);
+    // Invited user always receives Pro days; the inviter too unless the reward is held because the
+    // invited account was created on the inviter's own device.
+    if (!creditedRow.referrerRewardHeld) {
+      await creditReferralProDays(tx, creditedRow.referrerUserId, policy.rewardDays);
+    }
     await creditReferralProDays(tx, referredUserId, policy.rewardDays);
 
     return {
