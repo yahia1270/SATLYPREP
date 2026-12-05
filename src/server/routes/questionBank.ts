@@ -2144,6 +2144,12 @@ async function getOrCreateDailyPair() {
   return { todayKey, pair: created, rwSubject, mathSubject };
 }
 
+// Community stats are only shown once enough different students have answered a
+// question. Small samples (e.g. "100% accuracy" from one attempt, or no stats at all)
+// make the site look empty and are statistically meaningless anyway.
+const COMMUNITY_STATS_MIN_ATTEMPTS = 30;
+const COMMUNITY_STATS_MIN_STUDENTS = 15;
+
 async function getQuestionCommunityStats(questionIds: number[]) {
   if (questionIds.length === 0) {
     return new Map<
@@ -2159,6 +2165,7 @@ async function getQuestionCommunityStats(questionIds: number[]) {
     .select({
       questionId: questionAttempts.questionId,
       attemptCount: count(),
+      studentCount: sql<number>`count(distinct ${questionAttempts.userId})`,
       correctCount: sql<number>`coalesce(sum(case when ${questionAttempts.isCorrect} then 1 else 0 end), 0)`,
       avgTimeMs: plausibleTimeAvg(questionAttempts.timeSpentMs),
     })
@@ -2176,7 +2183,11 @@ async function getQuestionCommunityStats(questionIds: number[]) {
 
   for (const r of rows) {
     const attempts = Number(r.attemptCount);
+    const students = Number(r.studentCount);
     const correct = Number(r.correctCount);
+    if (attempts < COMMUNITY_STATS_MIN_ATTEMPTS || students < COMMUNITY_STATS_MIN_STUDENTS) {
+      continue;
+    }
     map.set(r.questionId, {
       avgTimeSec: r.avgTimeMs !== null ? Math.max(1, Math.round(Number(r.avgTimeMs) / 1000)) : null,
       avgAccuracyPct: attempts > 0 ? Math.round((correct / attempts) * 100) : null,

@@ -24,9 +24,11 @@ import {
   isRawTokenRevoked,
   parseCookies,
   revokeSingleSession,
+  selectBearerBoundSession,
   timingSafeCsrfMatch,
   touchDbSession,
 } from '../server/helpers/sessions.ts';
+import { isEmailConfigured } from '../server/services/email.ts';
 
 export interface AuthRequest extends Request {
   firebaseUser?: DecodedIdToken;
@@ -35,6 +37,22 @@ export interface AuthRequest extends Request {
   emailLoginVerified?: boolean;
   adminGateVerified?: boolean;
   dbUser?: NonNullable<Awaited<ReturnType<typeof getUserWithSubscription>>>;
+}
+
+/**
+ * A fresh email/password sign-in on a verified account must confirm a one-time code sent by email
+ * (when email delivery is configured). Single source of truth for /api/auth/session and the
+ * Bearer fallback below.
+ */
+export function requiresEmailLoginOtp(
+  decoded: Pick<DecodedIdToken, 'firebase'>,
+  user: { emailVerified: boolean | null }
+): boolean {
+  return (
+    decoded.firebase?.sign_in_provider === 'password' &&
+    Boolean(user.emailVerified) &&
+    isEmailConfigured()
+  );
 }
 
 const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -332,7 +350,9 @@ async function resolveAuth(
     // Self-heal drift between PostgreSQL role and the Firebase admin claim (cooldown-limited).
     maybeSelfHealAdminClaim(dbUser, decoded);
 
-    // Resolve active unrevoked session for this authenticated user on this device
+    // Use ONLY the session minted by this same Firebase sign-in (auth_time), never a session from
+    // another sign-in or device. Otherwise a token obtained with a stolen password would inherit
+    // that session's email-OTP, 2FA and admin-gate verification.
     const now = new Date();
     const candidateSessions = await db
       .select()
@@ -345,24 +365,26 @@ async function resolveAuth(
         )
       )
       .orderBy(desc(userSessions.id))
-      .limit(5);
+      .limit(20);
 
-    let matchingSession: typeof userSessions.$inferSelect | undefined;
-    if (candidateSessions.length > 0) {
-      if (dbUser.role === 'admin') {
-        matchingSession = candidateSessions.find((s) => isAdminSessionBindingValid(s, req));
-      } else {
-        matchingSession = candidateSessions[0];
-      }
-    }
+    const matchingSession = selectBearerBoundSession(candidateSessions, {
+      userId: dbUser.id,
+      authTime: decoded.auth_time,
+      isAdmin: dbUser.role === 'admin',
+      bindingOk: (s) => isAdminSessionBindingValid(s, req),
+    });
 
     let adminGateVerified = dbUser.role !== 'admin';
-    let twoFactorVerified = !dbUser.twoFactorEnabled;
+    // 2FA state comes only from this sign-in's own session; without one it is unverified.
+    const twoFactorVerified = dbUser.twoFactorEnabled
+      ? Boolean(matchingSession?.twoFactorVerified)
+      : true;
 
-    if (dbUser.role === 'admin' && matchingSession) {
-      if (isAdminGateFresh(matchingSession)) {
+    if (dbUser.role === 'admin') {
+      adminGateVerified = false;
+      if (matchingSession && isAdminGateFresh(matchingSession)) {
         adminGateVerified = true;
-      } else if (matchingSession.adminGateVerified) {
+      } else if (matchingSession?.adminGateVerified) {
         await db
           .update(userSessions)
           .set({ adminGateVerified: false, adminGateVerifiedAt: null })
@@ -371,16 +393,21 @@ async function resolveAuth(
         matchingSession.adminGateVerified = false;
         matchingSession.adminGateVerifiedAt = null;
       }
-      twoFactorVerified = matchingSession.twoFactorVerified;
     }
 
     if (matchingSession) {
       void touchDbSession(matchingSession).catch(() => {});
     }
 
+    // Without its own session, a sign-in that requires the email code is NOT verified: the client
+    // must mint a session via POST /api/auth/session and complete /api/auth/email-login/verify.
+    const emailLoginVerified = matchingSession
+      ? matchingSession.emailLoginVerified
+      : !requiresEmailLoginOtp(decoded, dbUser);
+
     req.dbSession = matchingSession;
     req.twoFactorVerified = twoFactorVerified;
-    req.emailLoginVerified = matchingSession ? matchingSession.emailLoginVerified : true;
+    req.emailLoginVerified = emailLoginVerified;
     req.adminGateVerified = adminGateVerified;
     return { ok: true };
   } catch (error) {
@@ -450,7 +477,8 @@ export const requireAuth = async (
       code: 'EMAIL_NOT_VERIFIED',
     });
   }
-  if (req.dbSession && req.dbSession.emailLoginVerified === false) {
+  // Covers both a cookie session awaiting its code and a Bearer sign-in without its own session.
+  if (req.emailLoginVerified === false) {
     return res.status(403).json({
       error: 'Please enter the verification code sent to your email to finish signing in.',
       code: 'EMAIL_LOGIN_VERIFY_REQUIRED',
