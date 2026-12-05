@@ -1,4 +1,4 @@
-import { and, count, eq, gte, isNull } from 'drizzle-orm';
+import { and, count, eq, gte, isNull, or } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { subscriptions, trialClaims, users } from '../../db/schema.ts';
 import { canonicalizeEmail, isDisposableEmailDomain } from '../../lib/emailCanonical.ts';
@@ -34,7 +34,8 @@ export type TrialIneligibleCode =
   | 'ALREADY_PREMIUM'
   | 'TRIAL_ALREADY_USED'
   | 'DISPOSABLE_EMAIL_NOT_ALLOWED'
-  | 'TRIAL_ALREADY_CLAIMED_FOR_EMAIL';
+  | 'TRIAL_ALREADY_CLAIMED_FOR_EMAIL'
+  | 'TRIAL_HOUSEHOLD_LIMIT';
 
 export interface ServerTrialEligibility {
   eligible: boolean;
@@ -49,10 +50,20 @@ export interface ServerTrialEligibility {
   riskReasons: string[];
 }
 
+/**
+ * Household allowance: trials already claimed from the SAME device AND the SAME network in the
+ * last 30 days. Families/siblings sharing one laptop and Wi-Fi get this many; a shared network
+ * alone (schools, cafes) or a shared device alone (travel, phones) never blocks.
+ */
+export const TRIAL_HOUSEHOLD_LIMIT = 3;
+const HOUSEHOLD_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
 export async function evaluateServerTrialEligibility(params: {
   userId: number;
   ipAddress?: string | null;
   deviceFingerprintHash?: string | null;
+  /** Keyed hash of the server-issued device cookie (see deviceId.ts). */
+  deviceIdHash?: string | null;
   now?: Date;
 }): Promise<ServerTrialEligibility> {
   const now = params.now ?? new Date();
@@ -176,7 +187,35 @@ export async function evaluateServerTrialEligibility(params: {
     };
   }
 
-  // Note: shared IP or device fingerprint NEVER blocks eligibility on its own.
+  // Note: shared IP or device fingerprint NEVER blocks eligibility on its own. Only the
+  // combination of the same device (server cookie or fingerprint) AND the same network counts.
+  const deviceIdHash = params.deviceIdHash ?? null;
+  if (ipHash && (deviceIdHash || fpHash)) {
+    const deviceMatch = or(
+      ...(deviceIdHash ? [eq(trialClaims.deviceIdHash, deviceIdHash)] : []),
+      ...(fpHash ? [eq(trialClaims.deviceFingerprintHash, fpHash)] : [])
+    );
+    const [householdRow] = await db
+      .select({ cnt: count() })
+      .from(trialClaims)
+      .where(
+        and(
+          eq(trialClaims.ipHash, ipHash),
+          deviceMatch,
+          gte(trialClaims.createdAt, new Date(now.getTime() - HOUSEHOLD_WINDOW_MS))
+        )
+      );
+    if (Number(householdRow?.cnt ?? 0) >= TRIAL_HOUSEHOLD_LIMIT) {
+      return {
+        ...baseResult,
+        eligible: false,
+        code: 'TRIAL_HOUSEHOLD_LIMIT',
+        reason:
+          'Free trials on this device and network have reached the household limit. You can subscribe to SatlyPrep Pro, or contact satlysupport@gmail.com if you think this is a mistake.',
+      };
+    }
+  }
+
   return {
     ...baseResult,
     eligible: true,
@@ -187,6 +226,7 @@ export async function activateServerTrialForUser(params: {
   userId: number;
   ipAddress?: string | null;
   deviceFingerprintHash?: string | null;
+  deviceIdHash?: string | null;
   now?: Date;
 }) {
   const now = params.now ?? new Date();
@@ -194,13 +234,19 @@ export async function activateServerTrialForUser(params: {
     userId: params.userId,
     ipAddress: params.ipAddress,
     deviceFingerprintHash: params.deviceFingerprintHash,
+    deviceIdHash: params.deviceIdHash,
     now,
   });
 
   if (!eligibility.eligible) {
     return {
       ok: false as const,
-      status: eligibility.code === 'EMAIL_NOT_VERIFIED' ? 403 : eligibility.code === 'ALREADY_PREMIUM' ? 400 : 409,
+      status:
+        eligibility.code === 'EMAIL_NOT_VERIFIED' || eligibility.code === 'TRIAL_HOUSEHOLD_LIMIT'
+          ? 403
+          : eligibility.code === 'ALREADY_PREMIUM'
+          ? 400
+          : 409,
       code: eligibility.code!,
       error: eligibility.reason || 'Your account is not eligible for a free trial.',
       eligibility,
@@ -244,6 +290,7 @@ export async function activateServerTrialForUser(params: {
           userId: lockedUser.id,
           ipHash,
           deviceFingerprintHash: fpHash,
+          deviceIdHash: params.deviceIdHash ?? null,
           riskScore: eligibility.riskScore,
           riskReasonsJson: eligibility.riskReasons,
           trialStartedAt: startedAt,
