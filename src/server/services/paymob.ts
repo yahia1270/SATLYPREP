@@ -13,6 +13,11 @@ import {
   users,
 } from '../../db/schema.ts';
 import { resolveSubscriptionPlan, type ResolvedSubscriptionPlan } from '../../lib/subscriptionPlans.ts';
+import {
+  finalizeDiscountForPaidOrder,
+  releaseOrderReservation,
+  type DiscountFinalizeOutcome,
+} from '../helpers/discounts.ts';
 import { logSecurityEvent, monitorEmitter } from '../helpers/securityAudit.ts';
 import { checkRepeatedPaymentFailures } from '../helpers/securityMonitor.ts';
 
@@ -679,6 +684,27 @@ async function lockUserSubscription(
     .for('update');
 }
 
+/** payment_events type recorded when a paid order was NOT activated because its discount was invalid. */
+export const DISCOUNT_REJECTED_EVENT_TYPE = 'transaction.discount_rejected';
+
+/**
+ * True when this payment was paid but never activated because its discount reservation was not
+ * valid (status 'refund_required', or a recorded discount rejection). Refunding such a payment must
+ * not revoke Premium the student holds from OTHER payments.
+ */
+export async function wasActivationRejected(
+  txDb: Parameters<Parameters<typeof db.transaction>[0]>[0] | typeof db,
+  payment: { id: number; status: string }
+): Promise<boolean> {
+  if (payment.status === 'refund_required') return true;
+  const [ev] = await txDb
+    .select({ id: paymentEvents.id })
+    .from(paymentEvents)
+    .where(and(eq(paymentEvents.paymentId, payment.id), eq(paymentEvents.eventType, DISCOUNT_REJECTED_EVENT_TYPE)))
+    .limit(1);
+  return Boolean(ev);
+}
+
 export async function processPaymobWebhook(params: {
   body: Record<string, unknown>;
   queryHmac?: string;
@@ -920,6 +946,13 @@ export async function processPaymobWebhook(params: {
           .where(eq(checkoutOrders.id, checkoutOrder.id));
       }
 
+      // A paid order that was never activated (invalid discount, recorded for refund) gave no
+      // Premium, so its refund must not revoke Premium bought with other payments.
+      const [lockedPayment] = matchedPayment
+        ? await txDb.select().from(payments).where(eq(payments.id, matchedPayment.id)).limit(1)
+        : [];
+      const neverActivated = lockedPayment ? await wasActivationRejected(txDb, lockedPayment) : false;
+
       if (matchedPayment) {
         await txDb
           .update(payments)
@@ -927,7 +960,7 @@ export async function processPaymobWebhook(params: {
           .where(eq(payments.id, matchedPayment.id));
       }
 
-      if (resolvedUserId) {
+      if (resolvedUserId && !neverActivated) {
         const [existingSub] = await txDb
           .select()
           .from(subscriptions)
@@ -1381,7 +1414,10 @@ export async function processPaymobWebhook(params: {
   const durationMs = periodEnd.getTime() - activeBaseMs;
 
   class ActivationAborted extends Error {
-    constructor(readonly outcome: 'duplicate' | 'underpaid') {
+    constructor(
+      readonly outcome: 'duplicate' | 'underpaid' | 'discount_rejected',
+      readonly discount?: Extract<DiscountFinalizeOutcome, { kind: 'rejected' }>
+    ) {
       super(outcome);
     }
   }
@@ -1389,6 +1425,7 @@ export async function processPaymobWebhook(params: {
   let activationResult:
     | { status: 'duplicate' }
     | { status: 'underpaid' }
+    | { status: 'discount_rejected'; discount: Extract<DiscountFinalizeOutcome, { kind: 'rejected' }> }
     | { status: 'activated'; paymentId: number | null; subscription: typeof subscriptions.$inferSelect | undefined };
   try {
   activationResult = await db.transaction(async (txDb) => {
@@ -1447,24 +1484,6 @@ export async function processPaymobWebhook(params: {
       }
     }
 
-    const [pendingRedemption] = orderRef
-      ? await txDb
-          .select()
-          .from(discountRedemptions)
-          .where(
-            and(
-              eq(discountRedemptions.merchantOrderId, orderRef),
-              inArray(discountRedemptions.status, ['pending', 'failed'])
-            )
-          )
-          .limit(1)
-      : [];
-
-    if (pendingRedemption && receivedAmountCents < pendingRedemption.finalPriceEgp * 100) {
-      // Throw (not return) so the order claim above is rolled back.
-      throw new ActivationAborted('underpaid');
-    }
-
     // Claim the payment row BEFORE touching the subscription. If another delivery or the
     // reconcile flow already claimed it, roll back everything (including the order claim).
     let claimedPayment: typeof payments.$inferSelect | undefined;
@@ -1485,6 +1504,16 @@ export async function processPaymobWebhook(params: {
         )
         .returning();
       if (!claimedPayment) throw new ActivationAborted('duplicate');
+    }
+
+    // Consume the order's discount reservation now that this payment/order is claimed (runs once per
+    // payment). An expired, released, foreign or already-used reservation never grants the discount:
+    // abort (rolling back the claims above) and record the payment for refund instead (V-13).
+    const discount = await finalizeDiscountForPaidOrder(txDb, { orderRef, userId: resolvedUserId!, now });
+    if (discount.kind === 'rejected') throw new ActivationAborted('discount_rejected', discount);
+    if (discount.kind === 'redeemed' && receivedAmountCents < discount.finalPriceEgp * 100) {
+      // Throw (not return) so the claims above are rolled back.
+      throw new ActivationAborted('underpaid');
     }
 
     // Lock the subscription row and recompute the period from its committed state, so two
@@ -1510,9 +1539,8 @@ export async function processPaymobWebhook(params: {
         );
     const finalPeriodStart = lockedActivePremium ? lockedSub!.currentPeriodStart ?? now : now;
 
-    const finalDescription = pendingRedemption
-      ? `${planDescription} · Code: ${pendingRedemption.codeUsed}`
-      : planDescription;
+    const finalDescription =
+      discount.kind === 'redeemed' ? `${planDescription} · Code: ${discount.codeUsed}` : planDescription;
 
     const nextPaymobSubId =
       boundSubscriptionId || (billingType === 'recurring' ? existingSub?.paymobSubscriptionId || null : null);
@@ -1629,27 +1657,15 @@ export async function processPaymobWebhook(params: {
       });
     }
 
-    if (pendingRedemption) {
-      const [transitioned] = await txDb
-        .update(discountRedemptions)
-        .set({ status: 'redeemed', redeemedAt: now })
-        .where(
-          and(
-            eq(discountRedemptions.id, pendingRedemption.id),
-            inArray(discountRedemptions.status, ['pending', 'failed'])
-          )
-        )
-        .returning({ id: discountRedemptions.id });
-
-      if (transitioned) {
-        await txDb
-          .update(discountCodes)
-          .set({
-            usedCount: sql`${discountCodes.usedCount} + 1`,
-            updatedAt: now,
-          })
-          .where(eq(discountCodes.id, pendingRedemption.discountCodeId));
-      }
+    if (discount.kind === 'redeemed' && discount.lateReallocated) {
+      void logSecurityEvent({
+        eventType: 'DISCOUNT_LATE_PAYMENT_REALLOCATED',
+        severity: 'warning',
+        req: params.req,
+        userId: resolvedUserId,
+        endpoint: params.endpoint,
+        details: { orderRef, redemptionId: discount.redemptionId, discountCodeId: discount.discountCodeId, txId: txId || null },
+      });
     }
 
     return {
@@ -1660,7 +1676,10 @@ export async function processPaymobWebhook(params: {
   });
   } catch (err) {
     if (err instanceof ActivationAborted) {
-      activationResult = { status: err.outcome };
+      activationResult =
+        err.outcome === 'discount_rejected' && err.discount
+          ? { status: 'discount_rejected', discount: err.discount }
+          : { status: err.outcome === 'discount_rejected' ? 'duplicate' : err.outcome };
     } else {
       throw err;
     }
@@ -1676,6 +1695,64 @@ export async function processPaymobWebhook(params: {
     return {
       httpStatus: 400,
       body: { error: 'Payment amount does not match discounted order total.' },
+    };
+  }
+  if (activationResult.status === 'discount_rejected') {
+    const rejection = activationResult.discount;
+    // Nothing was activated. Record the paid-but-not-activated order so it is refunded (never
+    // charged again, never silently granted), and make Paymob retries idempotent via the event id.
+    await db.transaction(async (txDb) => {
+      await lockBoundOrder(txDb);
+      await txDb
+        .insert(paymentEvents)
+        .values({
+          eventId,
+          paymentId: matchedPayment?.id ?? null,
+          eventType: DISCOUNT_REJECTED_EVENT_TYPE,
+          payload: rawBody,
+        })
+        .onConflictDoNothing({ target: paymentEvents.eventId });
+      if (matchedPayment) {
+        await txDb
+          .update(payments)
+          .set({
+            status: 'refund_required',
+            paymobOrderId: paymobOrderId || matchedPayment.paymobOrderId,
+            paymobTransactionId: txId || matchedPayment.paymobTransactionId,
+            externalInvoiceId: txId || matchedPayment.externalInvoiceId,
+            updatedAt: now,
+          })
+          .where(and(eq(payments.id, matchedPayment.id), inArray(payments.status, ['pending', 'failed'])));
+      }
+      if (checkoutOrder) {
+        await txDb
+          .update(checkoutOrders)
+          .set({ status: 'refund_required', paymobTransactionId: txId || null, updatedAt: now })
+          .where(and(eq(checkoutOrders.id, checkoutOrder.id), inArray(checkoutOrders.status, ['pending', 'failed'])));
+      }
+      if (orderRef && rejection.redemptionUserId === resolvedUserId) {
+        await releaseOrderReservation(txDb, orderRef, resolvedUserId);
+      }
+    });
+    void logSecurityEvent({
+      eventType: 'DISCOUNT_PAYMENT_REJECTED_REFUND_REQUIRED',
+      severity: 'alert',
+      req: params.req,
+      userId: resolvedUserId,
+      endpoint: params.endpoint,
+      details: {
+        reason: rejection.reason,
+        orderRef,
+        redemptionId: rejection.redemptionId,
+        discountCodeId: rejection.discountCodeId,
+        paymentId: matchedPayment?.id ?? null,
+        txId: txId || null,
+        amountCents: receivedAmountCents,
+      },
+    });
+    return {
+      httpStatus: 200,
+      body: { received: true, activated: false, refundRequired: true, reason: rejection.reason },
     };
   }
 
@@ -2090,6 +2167,24 @@ export interface PaymentReconciliationResult {
   activated: boolean;
 }
 
+const DISCOUNT_REJECTED_MESSAGE =
+  'Your discount reservation expired before this payment completed, so Premium was not activated. This payment will be refunded; please contact satlysupport@gmail.com if you have questions.';
+
+function discountRejectedReconcileResult(
+  payment: typeof payments.$inferSelect,
+  source: 'paymob_element' | 'paymob_inquiry'
+): PaymentReconciliationResult {
+  return {
+    ok: true,
+    status: 'refund_required',
+    source,
+    message: DISCOUNT_REJECTED_MESSAGE,
+    payment,
+    isPremium: false,
+    activated: false,
+  };
+}
+
 export async function reconcilePaymentWithPaymob(
   paymentId: number,
   req?: Request
@@ -2175,6 +2270,9 @@ export async function reconcilePaymentWithPaymob(
             req,
           });
 
+          if (activated.discountRejected) {
+            return discountRejectedReconcileResult(activated.payment, 'paymob_element');
+          }
           return {
             ok: true,
             status: 'succeeded',
@@ -2263,6 +2361,9 @@ export async function reconcilePaymentWithPaymob(
             req,
           });
 
+          if (activated.discountRejected) {
+            return discountRejectedReconcileResult(activated.payment, 'paymob_inquiry');
+          }
           return {
             ok: true,
             status: 'succeeded',
@@ -2327,7 +2428,91 @@ async function executeAtomicPaymentActivation(params: {
   sourceTag: string;
   rawPayload: Record<string, unknown>;
   req?: Request;
-}): Promise<{ payment: typeof payments.$inferSelect; subscription: typeof subscriptions.$inferSelect }> {
+}): Promise<{
+  payment: typeof payments.$inferSelect;
+  subscription: typeof subscriptions.$inferSelect;
+  /** Set when the payment was NOT activated because its discount reservation was not valid. */
+  discountRejected?: string;
+}> {
+  try {
+    return await activatePaymentTransaction(params);
+  } catch (err) {
+    if (!(err instanceof ReconcileDiscountRejected)) throw err;
+    const rejection = err.discount;
+    const payment = params.payment;
+    const userId = payment.userId!;
+    const now = new Date();
+    const updated = await db.transaction(async (txDb) => {
+      await lockUserSubscription(txDb, userId);
+      const [row] = await txDb
+        .update(payments)
+        .set({
+          status: 'refund_required',
+          paymobOrderId: params.paymobOrderId || payment.paymobOrderId,
+          paymobTransactionId: params.paymobTransactionId || payment.paymobTransactionId,
+          updatedAt: now,
+        })
+        .where(and(eq(payments.id, payment.id), inArray(payments.status, ['pending', 'failed'])))
+        .returning();
+      await txDb
+        .insert(paymentEvents)
+        .values({
+          eventId: `reconcile:${payment.id}:discount_rejected`,
+          paymentId: payment.id,
+          eventType: DISCOUNT_REJECTED_EVENT_TYPE,
+          payload: params.rawPayload,
+        })
+        .onConflictDoNothing({ target: paymentEvents.eventId });
+      if (payment.specialReference) {
+        await txDb
+          .update(checkoutOrders)
+          .set({ status: 'refund_required', updatedAt: now })
+          .where(
+            and(
+              eq(checkoutOrders.merchantOrderId, payment.specialReference),
+              inArray(checkoutOrders.status, ['pending', 'failed'])
+            )
+          );
+        if (rejection.redemptionUserId === userId) {
+          await releaseOrderReservation(txDb, payment.specialReference, userId);
+        }
+      }
+      return row;
+    });
+    void logSecurityEvent({
+      eventType: 'DISCOUNT_PAYMENT_REJECTED_REFUND_REQUIRED',
+      severity: 'alert',
+      req: params.req,
+      userId,
+      endpoint: 'reconcilePaymentWithPaymob',
+      details: {
+        reason: rejection.reason,
+        paymentId: payment.id,
+        redemptionId: rejection.redemptionId,
+        discountCodeId: rejection.discountCodeId,
+        source: params.sourceTag,
+      },
+    });
+    const [current] = await db.select().from(payments).where(eq(payments.id, payment.id)).limit(1);
+    const [sub] = await db.select().from(subscriptions).where(eq(subscriptions.userId, userId)).limit(1);
+    return {
+      payment: updated ?? current ?? payment,
+      subscription: sub as typeof subscriptions.$inferSelect,
+      discountRejected: rejection.reason,
+    };
+  }
+}
+
+class ReconcileDiscountRejected extends Error {
+  constructor(readonly discount: Extract<DiscountFinalizeOutcome, { kind: 'rejected' }>) {
+    super('discount_rejected');
+  }
+}
+
+async function activatePaymentTransaction(params: Parameters<typeof executeAtomicPaymentActivation>[0]): Promise<{
+  payment: typeof payments.$inferSelect;
+  subscription: typeof subscriptions.$inferSelect;
+}> {
   const { receivedAmountCents, receivedCurrency, paymobTransactionId, paymobOrderId } = params;
   if (params.payment.userId === null) {
     throw new Error('Cannot activate a payment whose account was deleted.');
@@ -2425,6 +2610,14 @@ async function executeAtomicPaymentActivation(params: {
         subscription: existingSub as typeof subscriptions.$inferSelect,
       };
     }
+
+    // Same discount rule as the webhook: only a still-valid reservation grants the discounted price.
+    const discount = await finalizeDiscountForPaidOrder(txDb, {
+      orderRef: payment.specialReference,
+      userId: payment.userId,
+      now,
+    });
+    if (discount.kind === 'rejected') throw new ReconcileDiscountRejected(discount);
 
     await txDb
       .insert(paymentEvents)
@@ -2528,24 +2721,15 @@ async function executeAtomicPaymentActivation(params: {
       },
     });
 
-    // Count a promo code redemption that was waiting on this payment (the webhook does the same).
-    if (payment.specialReference) {
-      const [redemption] = await txDb
-        .update(discountRedemptions)
-        .set({ status: 'redeemed', redeemedAt: now })
-        .where(
-          and(
-            eq(discountRedemptions.merchantOrderId, payment.specialReference),
-            inArray(discountRedemptions.status, ['pending', 'failed'])
-          )
-        )
-        .returning({ discountCodeId: discountRedemptions.discountCodeId });
-      if (redemption) {
-        await txDb
-          .update(discountCodes)
-          .set({ usedCount: sql`${discountCodes.usedCount} + 1`, updatedAt: now })
-          .where(eq(discountCodes.id, redemption.discountCodeId));
-      }
+    if (discount.kind === 'redeemed' && discount.lateReallocated) {
+      void logSecurityEvent({
+        eventType: 'DISCOUNT_LATE_PAYMENT_REALLOCATED',
+        severity: 'warning',
+        req: params.req,
+        userId: payment.userId,
+        endpoint: 'reconcilePaymentWithPaymob',
+        details: { paymentId: payment.id, redemptionId: discount.redemptionId, discountCodeId: discount.discountCodeId },
+      });
     }
 
     void logSecurityEvent({

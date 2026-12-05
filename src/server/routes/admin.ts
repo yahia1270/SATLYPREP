@@ -88,6 +88,7 @@ import {
   cancelPaymobRemoteSubscription,
   recordSubscriptionHistoryEntry,
   refundPaymobTransaction,
+  wasActivationRejected,
 } from '../services/paymob.ts';
 import adminSurveysRouter from './adminSurveys.ts';
 import adminNewsRouter from './adminNews.ts';
@@ -4076,50 +4077,54 @@ router.post('/payments/:id/refund', requireAdmin2faForSensitive('issue refunds')
           .returning();
         return refundedOnly;
       }
+      // A payment recorded for refund because its discount was invalid never activated Premium:
+      // refunding it must not revoke Premium bought with the student's other payments (V-13).
+      const neverActivated = await wasActivationRejected(txDb, payment);
       const [refundedRow] = await txDb
         .update(payments)
         .set({ status: 'refunded', updatedAt: now })
         .where(eq(payments.id, paymentId))
         .returning();
+      if (!neverActivated) {
+        const [existingSub] = await txDb
+          .select()
+          .from(subscriptions)
+          .where(eq(subscriptions.userId, paymentUserId))
+          .limit(1);
 
-      const [existingSub] = await txDb
-        .select()
-        .from(subscriptions)
-        .where(eq(subscriptions.userId, paymentUserId))
-        .limit(1);
+        if (existingSub?.paymobSubscriptionId && existingSub.autoRenew) {
+          remoteSubToCancel = existingSub.paymobSubscriptionId;
+        }
 
-      if (existingSub?.paymobSubscriptionId && existingSub.autoRenew) {
-        remoteSubToCancel = existingSub.paymobSubscriptionId;
-      }
+        const [updatedSub] = await txDb
+          .update(subscriptions)
+          .set({
+            plan: 'free',
+            status: 'refunded',
+            autoRenew: false,
+            cancelAtPeriodEnd: false,
+            cancelledAt: now,
+            currentPeriodEnd: now,
+            gracePeriodEndsAt: null,
+            updatedAt: now,
+          })
+          .where(eq(subscriptions.userId, paymentUserId))
+          .returning();
 
-      const [updatedSub] = await txDb
-        .update(subscriptions)
-        .set({
-          plan: 'free',
-          status: 'refunded',
-          autoRenew: false,
-          cancelAtPeriodEnd: false,
-          cancelledAt: now,
-          currentPeriodEnd: now,
-          gracePeriodEndsAt: null,
-          updatedAt: now,
-        })
-        .where(eq(subscriptions.userId, paymentUserId))
-        .returning();
-
-      if (updatedSub) {
-        await recordSubscriptionHistoryEntry(txDb, {
-          userId: paymentUserId,
-          subscriptionId: updatedSub.id,
-          paymentId: payment.id,
-          planId: updatedSub.planId || payment.planId || 'free',
-          billingType: updatedSub.billingType === 'recurring' ? 'recurring' : 'one_time',
-          status: 'refunded',
-          eventType: 'refunded',
-          startsAt: updatedSub.currentPeriodStart,
-          expiresAt: now,
-          details: { actorAdminId: req.dbUser?.id, adminRefund: true },
-        });
+        if (updatedSub) {
+          await recordSubscriptionHistoryEntry(txDb, {
+            userId: paymentUserId,
+            subscriptionId: updatedSub.id,
+            paymentId: payment.id,
+            planId: updatedSub.planId || payment.planId || 'free',
+            billingType: updatedSub.billingType === 'recurring' ? 'recurring' : 'one_time',
+            status: 'refunded',
+            eventType: 'refunded',
+            startsAt: updatedSub.currentPeriodStart,
+            expiresAt: now,
+            details: { actorAdminId: req.dbUser?.id, adminRefund: true },
+          });
+        }
       }
 
       const orderLookup = payment.specialReference || payment.paymobTransactionId || payment.externalInvoiceId;
