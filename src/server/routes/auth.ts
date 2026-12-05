@@ -42,7 +42,7 @@ import {
   getClientIp,
 } from '../middleware/rateLimit.ts';
 import { logAuditedAlert, logSecurityEvent, monitorEmitter } from '../helpers/securityAudit.ts';
-import { recordLoginFailure } from '../helpers/securityMonitor.ts';
+import { recordDirectFirebaseRefusal, recordLoginFailure } from '../helpers/securityMonitor.ts';
 import {
   ADMIN_GATE_LOCKOUT_MS,
   ADMIN_GATE_MAX_FAILURES,
@@ -646,6 +646,8 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
         endpoint: '/api/auth/session',
         details: { code, provider: decoded.firebase?.sign_in_provider || null },
       });
+      // Many of these from one network means someone is signing in through Firebase directly.
+      recordDirectFirebaseRefusal({ ip: getClientIp(req), emit: monitorEmitter({ req }) });
       return res.status(403).json({
         error:
           code === 'REGISTRATION_VERIFICATION_REQUIRED'
