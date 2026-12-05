@@ -36,8 +36,7 @@ Request bodies of admin actions are never logged.
 
 Not emitted yet on main (the code paths arrive with other pending security PRs):
 `direct_firebase_signins` and `AUTH_TICKET_MISSING_OR_INVALID` need the server sign-in tickets from
-P1-2 (PR #62; call `recordDirectFirebaseRefusal` from its refusal path when both are merged);
-`TRIAL_HOUSEHOLD_LIMIT_HIT` and `REFERRAL_REWARD_HELD_SAME_DEVICE` need the device-id rules from P2-2 (PR #64).
+P1-2 (PR #62; call `recordDirectFirebaseRefusal` from its refusal path when both are merged).
 
 ## Limitations
 - Sign-in pattern counters are kept in memory per server instance (reset on restart, not shared

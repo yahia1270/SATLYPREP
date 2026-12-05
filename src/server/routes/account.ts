@@ -679,6 +679,12 @@ router.post('/trial/start', requireAuth, trialActivationLimiter, async (req: Aut
     });
 
     if (!activation.ok) {
+      if (activation.code === 'TRIAL_HOUSEHOLD_LIMIT') {
+        // At most one alert per user per 30 minutes: repeated refusals point at trial farming.
+        monitorEmitter({ req, userId: user.id })('TRIAL_HOUSEHOLD_LIMIT_HIT', 'warning', String(user.id), {
+          endpoint: 'POST /api/account/trial/start',
+        });
+      }
       return res.status(activation.status).json({
         error: activation.error,
         code: activation.code,
