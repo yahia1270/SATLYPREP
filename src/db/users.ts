@@ -4,6 +4,7 @@ import { bannedAccounts, subscriptions, trialClaims, users, studyPlans } from '.
 import { sanitizeInitialDisplayName } from '../lib/usernameValidation.ts';
 import { canonicalizeEmail } from '../lib/emailCanonical.ts';
 import { scheduleAdminClaimSync } from '../server/helpers/adminClaims.ts';
+import { isUserEmailUniqueViolation } from './emailUniqueness.ts';
 
 export const ALWAYS_ADMIN_EMAILS = ['ahmedphamouda@gmail.com'];
 
@@ -47,6 +48,17 @@ export class BannedAccountError extends Error {
     );
     this.name = 'BannedAccountError';
     this.reason = clean;
+  }
+}
+
+/** The email already belongs to another SatlyPrep account (unique index on lower(email)). */
+export class EmailAlreadyRegisteredError extends Error {
+  readonly code = 'EMAIL_ALREADY_REGISTERED';
+  constructor() {
+    super(
+      'An account with this email address already exists. Please sign in with the method you used when you created it.'
+    );
+    this.name = 'EmailAlreadyRegisteredError';
   }
 }
 
@@ -253,7 +265,11 @@ export async function getOrCreateUser(params: {
             updatedAt: new Date(),
           })
           .where(eq(users.id, user.id))
-          .returning();
+          .returning()
+          .catch((err: unknown) => {
+            if (isUserEmailUniqueViolation(err)) throw new EmailAlreadyRegisteredError();
+            throw err;
+          });
         user = updated;
         if (promoteToAdmin && updated) scheduleAdminClaimSync(updated.id, 'auto_promotion');
       }
@@ -315,6 +331,8 @@ export async function getOrCreateUser(params: {
           if (user?.role === 'admin') scheduleAdminClaimSync(user.id, 'first_sign_in');
           break;
         } catch (err) {
+          // Another account already owns this email: retrying cannot help.
+          if (isUserEmailUniqueViolation(err)) throw new EmailAlreadyRegisteredError();
           if (attempt === 2) throw err;
         }
       }
@@ -371,7 +389,7 @@ export async function getOrCreateUser(params: {
 
     return user;
   } catch (error) {
-    if (error instanceof BannedAccountError) {
+    if (error instanceof BannedAccountError || error instanceof EmailAlreadyRegisteredError) {
       throw error;
     }
     console.error('Database query failed in getOrCreateUser:', error);

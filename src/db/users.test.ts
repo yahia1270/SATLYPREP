@@ -114,8 +114,14 @@ test('unverified email never links to an existing account (preserved behaviour)'
   const { getOrCreateUser } = await load();
   const email = `unverified.${run}@outlook.com`;
   const original = await getOrCreateUser({ uid: uid('uv-orig'), email, emailVerified: true });
-  const other = await getOrCreateUser({ uid: uid('uv-new'), email, emailVerified: false });
-  assert.notEqual(other.id, original.id);
+  // Never linked to the existing account; since P2-5 it is refused outright (one account per email).
+  await assert.rejects(
+    getOrCreateUser({ uid: uid('uv-new'), email, emailVerified: false }),
+    (err: Error & { code?: string }) => err.code === 'EMAIL_ALREADY_REGISTERED'
+  );
+  const { db, users, eq: eqOp } = await load().then(async (m) => ({ ...m, eq: (await import('drizzle-orm')).eq }));
+  const [still] = await db.select().from(users).where(eqOp(users.id, original.id));
+  assert.equal(still.uid, `test-${run}-uv-orig`, 'existing account untouched');
 });
 
 test('ban lookup matches the banned address exactly (case-insensitive) and nothing else', { skip }, async () => {

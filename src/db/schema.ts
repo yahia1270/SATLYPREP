@@ -60,6 +60,9 @@ export const users = pgTable('users', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
   index('users_canonical_email_idx').on(table.canonicalEmail),
+  // One account per email, case-insensitive. Created at startup by ensureUserEmailUniqueIndex()
+  // only when existing data has no duplicates (src/db/emailUniqueness.ts).
+  uniqueIndex('users_email_lower_unique_idx').on(sql`lower(${table.email})`),
 ]);
 
 export const userSessions = pgTable(
@@ -79,6 +82,8 @@ export const userSessions = pgTable(
     // Firebase `auth_time` (seconds) of the sign-in that created this session. Lets a cookie-less
     // Bearer request use ONLY the session from its own sign-in, never another device's session.
     firebaseAuthTime: bigint('firebase_auth_time', { mode: 'number' }),
+    // Keyed hash of the server-issued `satly_device` cookie (anti-abuse signal; never the raw id).
+    deviceIdHash: text('device_id_hash'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     lastSeenAt: timestamp('last_seen_at').defaultNow().notNull(),
     expiresAt: timestamp('expires_at').notNull(),
@@ -169,6 +174,8 @@ export const trialClaims = pgTable(
     userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
     ipHash: text('ip_hash'),
     deviceFingerprintHash: text('device_fingerprint_hash'),
+    // Keyed hash of the server-issued `satly_device` cookie.
+    deviceIdHash: text('device_id_hash'),
     riskScore: integer('risk_score').notNull().default(0),
     riskReasonsJson: jsonb('risk_reasons_json').$type<string[]>().notNull().default([]),
     trialStartedAt: timestamp('trial_started_at').notNull(),
@@ -809,6 +816,9 @@ export const referrals = pgTable(
     rewardDaysGranted: integer('reward_days_granted').notNull().default(3),
     requiredQuestionsSnapshot: integer('required_questions_snapshot').notNull().default(25),
     status: text('status').notNull().default('credited'),
+    // True when the invited account was created on the referrer's own device: the new user is
+    // still rewarded, the referrer's reward is held for review.
+    referrerRewardHeld: boolean('referrer_reward_held').notNull().default(false),
     creditedAt: timestamp('credited_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
