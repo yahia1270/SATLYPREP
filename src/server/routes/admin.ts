@@ -62,6 +62,7 @@ import {
   getSolvedQuestionCountMapForUsers,
 } from '../helpers/referralRewards.ts';
 import { logSecurityEvent } from '../helpers/securityAudit.ts';
+import { adminActionAudit } from '../helpers/securityMonitor.ts';
 import {
   getRequire2faForSensitiveActions,
   requireAdmin2faForSensitive,
@@ -102,6 +103,8 @@ const MAX_ADMIN_QUESTION_PAGE_LIMIT = 200;
 
 router.use(requireAuth, requireAdmin, verifiedAdminRateLimit);
 router.use('/desmos-media', createAdminDesmosMediaRouter({ storage: getMediaStorage }));
+// Every state-changing admin request is recorded (route, target, outcome; never bodies).
+router.use(adminActionAudit((p) => void logSecurityEvent(p)));
 router.use('/surveys', adminSurveysRouter);
 router.use('/news', adminNewsRouter);
 router.use('/student-grades', adminStudentGradesRouter);

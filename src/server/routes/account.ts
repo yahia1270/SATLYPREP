@@ -58,7 +58,8 @@ import { evaluateDiscountCodeForPlan } from '../helpers/discounts.ts';
 import { isAdminUser } from '../helpers/dbPermissions.ts';
 import { getHiddenTabs } from '../helpers/uiSettings.ts';
 import { isUserTargetedByNews, isUserTargetedBySurvey } from '../../lib/targeting.ts';
-import { createAuditedRateLimiter } from '../helpers/securityAudit.ts';
+import { createAuditedRateLimiter, monitorEmitter } from '../helpers/securityAudit.ts';
+import { checkTrialVolume } from '../helpers/securityMonitor.ts';
 import { createRateLimiter } from '../middleware/rateLimit.ts';
 import {
   isPaymobConfigured,
@@ -678,11 +679,18 @@ router.post('/trial/start', requireAuth, trialActivationLimiter, async (req: Aut
     });
 
     if (!activation.ok) {
+      if (activation.code === 'TRIAL_HOUSEHOLD_LIMIT') {
+        // At most one alert per user per 30 minutes: repeated refusals point at trial farming.
+        monitorEmitter({ req, userId: user.id })('TRIAL_HOUSEHOLD_LIMIT_HIT', 'warning', String(user.id), {
+          endpoint: 'POST /api/account/trial/start',
+        });
+      }
       return res.status(activation.status).json({
         error: activation.error,
         code: activation.code,
       });
     }
+    void checkTrialVolume(monitorEmitter({ req })).catch(() => {});
 
     if (activation.riskLevel !== 'low') {
       void logSecurityEvent({
