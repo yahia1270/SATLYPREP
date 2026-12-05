@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { db } from './index.ts';
+import { ensureDiscountRedemptionGuards } from './discountGuards.ts';
 
 let schemaPromise: Promise<void> | null = null;
 
@@ -37,6 +38,7 @@ export async function ensureSchemaColumns(): Promise<void> {
           "created_at" timestamp DEFAULT now() NOT NULL
         );
       `);
+      await ensureDiscountRedemptionGuards();
     })().catch((err) => {
       schemaPromise = null;
       throw err;
