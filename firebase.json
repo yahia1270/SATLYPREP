@@ -1,3 +1,7 @@
 {
-  "storage": { "rules": "storage.rules" }
+  "storage": { "rules": "storage.rules" },
+  "firestore": [
+    { "database": "(default)", "rules": "firestore.rules" },
+    { "database": "ai-studio-satly-a22a9750-ad47-4242-9a51-438b13585873", "rules": "firestore.rules" }
+  ]
 }
