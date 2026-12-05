@@ -41,7 +41,8 @@ import {
   createRateLimiter,
   getClientIp,
 } from '../middleware/rateLimit.ts';
-import { logAuditedAlert, logSecurityEvent } from '../helpers/securityAudit.ts';
+import { logAuditedAlert, logSecurityEvent, monitorEmitter } from '../helpers/securityAudit.ts';
+import { recordLoginFailure } from '../helpers/securityMonitor.ts';
 import {
   ADMIN_GATE_LOCKOUT_MS,
   ADMIN_GATE_MAX_FAILURES,
@@ -271,6 +272,8 @@ router.post('/login-attempt', async (req, res) => {
   }
 
   if (parsed.data.action === 'failure') {
+    // Detects credential stuffing / distributed guessing across accounts and networks.
+    recordLoginFailure({ ip, email: normEmail, emit: monitorEmitter({ req }) });
     const failBudget = consumeRateLimit({
       bucket: 'login-fail',
       key: attemptKey,
@@ -1169,6 +1172,13 @@ router.post(
         .set({ twoFactorVerified: false })
         .where(and(eq(userSessions.userId, user.id), ne(userSessions.id, req.dbSession.id)));
 
+      void logSecurityEvent({
+        eventType: 'ADMIN_2FA_ENABLED',
+        severity: 'warning',
+        req,
+        endpoint: 'POST /api/auth/2fa/enable',
+      });
+
       res.json({
         enabled: true,
         backupCodes: plaintextCodes,
@@ -1337,6 +1347,13 @@ router.post(
         })
         .where(eq(users.id, user.id));
 
+      void logSecurityEvent({
+        eventType: 'ADMIN_2FA_DISABLED',
+        severity: 'alert',
+        req,
+        endpoint: 'POST /api/auth/2fa/disable',
+      });
+
       res.json({ disabled: true });
     } catch (error) {
       console.error('Error in POST /api/auth/2fa/disable:', error);
@@ -1381,6 +1398,13 @@ router.post(
           updatedAt: new Date(),
         })
         .where(eq(users.id, user.id));
+
+      void logSecurityEvent({
+        eventType: 'ADMIN_2FA_BACKUP_CODES_REGENERATED',
+        severity: 'warning',
+        req,
+        endpoint: 'POST /api/auth/2fa/backup-codes/regenerate',
+      });
 
       res.json({ backupCodes: plaintextCodes });
     } catch (error) {
