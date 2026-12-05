@@ -24,6 +24,7 @@ import { describeAdminGateConfig, ensureAdminGateConfigured } from './src/server
 import { getDatabaseConnectionInfo, pool } from './src/db/index.ts';
 import { ensurePerformanceIndexes } from './src/db/ensureIndexes.ts';
 import { ensureSchemaColumns } from './src/db/ensureSchema.ts';
+import { ensureUserEmailUniqueIndex } from './src/db/emailUniqueness.ts';
 import {
   apiErrorHandler,
   corsPolicyMiddleware,
@@ -52,6 +53,19 @@ async function startServer() {
       }
     } catch (err) {
       console.error('[SECURITY] Could not verify administrator access code configuration:', err);
+    }
+    // One account per email (unique index on lower(email)); only built when data has no duplicates.
+    try {
+      const emailIndex = await ensureUserEmailUniqueIndex();
+      if (!emailIndex.indexPresent) {
+        console.error(
+          `[SECURITY] ${emailIndex.duplicateGroups} group(s) of accounts share an email address, so the unique email index was not created. Run "npx tsx scripts/audit-duplicate-emails.ts" and resolve them.`
+        );
+      } else if (emailIndex.created) {
+        console.log('[SECURITY] Unique email index created (users_email_lower_unique_idx).');
+      }
+    } catch (err) {
+      console.error('[SECURITY] Could not verify the unique email index:', err);
     }
   } else {
     console.error(
