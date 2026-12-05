@@ -1,9 +1,12 @@
 import crypto from 'crypto';
 import { Router } from 'express';
-import { and, desc, eq, or } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
-import { referralCodes, referrals, users } from '../../db/schema.ts';
+import { referralCodes, referrals, trialClaims, userSessions, users } from '../../db/schema.ts';
+import { canonicalizeEmail } from '../../lib/emailCanonical.ts';
+import { ensureDeviceId, hashDeviceId } from '../helpers/deviceId.ts';
+import { logSecurityEvent } from '../helpers/securityAudit.ts';
 import {
   REFERRAL_MAX_PER_USER,
   REFERRAL_NEW_USER_WINDOW_MS,
@@ -304,6 +307,9 @@ router.post('/claim', requireAuth, async (req: AuthRequest, res) => {
 
     const currentUser = req.dbUser!;
     const normEmail = currentUser.email.trim().toLowerCase();
+    // Gmail ignores dots and +tags: one inbox must count as one person for referrals too.
+    const canonicalEmail = currentUser.canonicalEmail || canonicalizeEmail(normEmail) || normEmail;
+    const claimantDeviceHash = hashDeviceId(ensureDeviceId(req, res));
 
     const result = await db.transaction(async (tx) => {
       const [codeRow] = await tx
@@ -321,6 +327,7 @@ router.post('/claim', requireAuth, async (req: AuthRequest, res) => {
           id: users.id,
           uid: users.uid,
           email: users.email,
+          canonicalEmail: users.canonicalEmail,
           displayName: users.displayName,
           isBanned: users.isBanned,
         })
@@ -333,10 +340,13 @@ router.post('/claim', requireAuth, async (req: AuthRequest, res) => {
         return { status: 404 as const, error: 'This invite link is no longer active.' };
       }
 
+      const referrerCanonical =
+        referrer.canonicalEmail || canonicalizeEmail(referrer.email.trim().toLowerCase());
       if (
         referrer.id === currentUser.id ||
         referrer.uid === currentUser.uid ||
-        referrer.email.trim().toLowerCase() === normEmail
+        referrer.email.trim().toLowerCase() === normEmail ||
+        (Boolean(referrerCanonical) && referrerCanonical === canonicalEmail)
       ) {
         return { status: 400 as const, error: 'You cannot use your own referral invite link.' };
       }
@@ -362,12 +372,48 @@ router.post('/claim', requireAuth, async (req: AuthRequest, res) => {
         .select({ id: referrals.id })
         .from(referrals)
         .where(
-          or(eq(referrals.referredUserId, currentUser.id), eq(referrals.referredEmail, normEmail))
+          or(
+            eq(referrals.referredUserId, currentUser.id),
+            inArray(referrals.referredEmail, Array.from(new Set([normEmail, canonicalEmail])))
+          )
         )
         .limit(1);
 
       if (existingAttribution) {
         return { status: 409 as const, error: 'This account has already claimed a referral invite.' };
+      }
+
+      // Was this account created on the referrer's own device? (server-issued device id; the
+      // network alone is never used: friends and siblings legitimately share Wi-Fi.)
+      const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+      const claimantDevices = new Set<string>(claimantDeviceHash ? [claimantDeviceHash] : []);
+      const claimantSessions = await tx
+        .select({ h: userSessions.deviceIdHash })
+        .from(userSessions)
+        .where(and(eq(userSessions.userId, currentUser.id), isNotNull(userSessions.deviceIdHash)));
+      for (const r of claimantSessions) if (r.h) claimantDevices.add(r.h);
+      let sameDeviceAsReferrer = false;
+      if (claimantDevices.size > 0) {
+        const devices = Array.from(claimantDevices);
+        const [sessionHit] = await tx
+          .select({ id: userSessions.id })
+          .from(userSessions)
+          .where(
+            and(
+              eq(userSessions.userId, referrer.id),
+              inArray(userSessions.deviceIdHash, devices),
+              gte(userSessions.createdAt, since)
+            )
+          )
+          .limit(1);
+        const [trialHit] = sessionHit
+          ? [sessionHit]
+          : await tx
+              .select({ id: trialClaims.id })
+              .from(trialClaims)
+              .where(and(eq(trialClaims.userId, referrer.id), inArray(trialClaims.deviceIdHash, devices)))
+              .limit(1);
+        sameDeviceAsReferrer = Boolean(sessionHit || trialHit);
       }
 
       const solvedCount = await getSolvedQuestionCountForUser(currentUser.id, tx);
@@ -377,18 +423,19 @@ router.post('/claim', requireAuth, async (req: AuthRequest, res) => {
       await tx.insert(referrals).values({
         referrerUserId: referrer.id,
         referredUserId: currentUser.id,
-        referredEmail: normEmail,
+        referredEmail: canonicalEmail,
         referredDisplayName: currentUser.displayName,
         referralCodeUsed: cleanCode,
         rewardDaysGranted: alreadyQualified ? policy.rewardDays : 0,
         requiredQuestionsSnapshot: policy.requiredQuestions,
         status: alreadyQualified ? 'credited' : 'pending',
+        referrerRewardHeld: sameDeviceAsReferrer,
         creditedAt: alreadyQualified ? now : null,
       });
 
       if (alreadyQualified) {
-        // Grant Pro days to BOTH inviter and invited user!
-        await creditReferralProDays(tx, referrer.id, policy.rewardDays);
+        // Grant Pro days to the invited user, and to the inviter unless held (same device).
+        if (!sameDeviceAsReferrer) await creditReferralProDays(tx, referrer.id, policy.rewardDays);
         await creditReferralProDays(tx, currentUser.id, policy.rewardDays);
       }
 
@@ -401,8 +448,21 @@ router.post('/claim', requireAuth, async (req: AuthRequest, res) => {
         requiredQuestions: policy.requiredQuestions,
         questionsSolved: solvedCount,
         referrerDisplayName: referrer.displayName,
+        referrerId: referrer.id,
+        sameDeviceAsReferrer,
       };
     });
+
+    if (result.status === 200 && result.sameDeviceAsReferrer) {
+      void logSecurityEvent({
+        eventType: 'REFERRAL_REWARD_HELD_SAME_DEVICE',
+        severity: 'warning',
+        req,
+        userId: currentUser.id,
+        endpoint: 'POST /api/account/referrals/claim',
+        details: { referrerUserId: result.referrerId },
+      });
+    }
 
     if (result.status !== 200) {
       return res.status(result.status).json({ error: result.error });
