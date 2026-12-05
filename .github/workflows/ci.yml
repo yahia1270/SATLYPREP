@@ -35,6 +35,8 @@ jobs:
       - run: npm ci
       - name: Dependency security gate (npm audit, lockfile drift)
         run: node scripts/check-dependencies.mjs
+      - name: Install Chromium for the browser framing test
+        run: npx playwright install --with-deps chromium
       - run: npx tsc --noEmit
       - name: Create schema in the throw-away database and run the media/exam-lock SQL test
         run: node scripts/ci-sql-integration.mjs
