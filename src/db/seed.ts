@@ -1,8 +1,6 @@
-import bcrypt from 'bcryptjs';
 import { count, eq } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
-  adminGateSettings,
   discountCodes,
   domains,
   newsAnnouncements,
@@ -12,10 +10,8 @@ import {
 } from './schema.ts';
 import { DIGITAL_SAT_CURRICULUM } from './curriculum.ts';
 import { ensureSchemaColumns } from './ensureSchema.ts';
+import { ensureAdminGateConfigured } from '../server/helpers/adminGateConfig.ts';
 import { backfillEmptyExamsIfReady } from '../server/helpers/examBuilder.ts';
-
-const INITIAL_ADMIN_GATE_CODE_HASH =
-  '$2b$10$XbPnGJ0jA7vJAr.u1v3DeuVPyN3TCCCEtvFlMpR8NmkKfiEU0jyfO';
 
 let seedPromise: Promise<void> | null = null;
 
@@ -30,22 +26,8 @@ export async function ensureSeeded(): Promise<void> {
 }
 
 async function ensureAdminGateSeeded(): Promise<void> {
-  const [{ value: gateCount }] = await db
-    .select({ value: count() })
-    .from(adminGateSettings);
-
-  if (Number(gateCount) > 0) return;
-
-  const envCode = process.env.ADMIN_ACCESS_CODE?.trim();
-  const codeHash = envCode ? await bcrypt.hash(envCode, 10) : INITIAL_ADMIN_GATE_CODE_HASH;
-  const alertPhone = process.env.ADMIN_ALERT_PHONE?.trim() || '0114105591';
-  const supportEmail = process.env.SUPPORT_EMAIL?.trim() || 'satlysupport@gmail.com';
-
-  await db.insert(adminGateSettings).values({
-    codeHash,
-    alertPhone,
-    supportEmail,
-  });
+  // No built-in default: the code comes only from ADMIN_ACCESS_CODE (see adminGateConfig.ts).
+  await ensureAdminGateConfigured();
 }
 
 async function ensureDiscountsAndNewsSeeded(): Promise<void> {
