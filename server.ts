@@ -20,6 +20,7 @@ import { studentGradesRouter } from './src/server/routes/studentGrades.ts';
 import { resolveTrustProxyConfig } from './src/server/middleware/rateLimit.ts';
 import { validatePaymobEnv } from './src/server/services/paymob.ts';
 import { initTwoFactorKey } from './src/server/helpers/totp.ts';
+import { isTurnstileConfigured } from './src/server/helpers/turnstile.ts';
 import { describeAdminGateConfig, ensureAdminGateConfigured } from './src/server/helpers/adminGateConfig.ts';
 import { getDatabaseConnectionInfo, pool } from './src/db/index.ts';
 import { ensurePerformanceIndexes } from './src/db/ensureIndexes.ts';
@@ -95,6 +96,11 @@ async function startServer() {
     })();
   }
   await initTwoFactorKey();
+  if (process.env.NODE_ENV === 'production' && !isTurnstileConfigured()) {
+    console.warn(
+      '[SECURITY] Cloudflare Turnstile is not configured (VITE_TURNSTILE_SITE_KEY / TURNSTILE_SECRET_KEY): sign-in and sign-up bot checks are skipped. Rate limits and auth tickets still apply.'
+    );
+  }
   validatePaymobEnv({
     log: true,
     strict: process.env.PAYMOB_STRICT_ENV === 'true',

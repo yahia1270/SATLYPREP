@@ -95,6 +95,28 @@ export const userSessions = pgTable(
   ]
 );
 
+// Single-use, short-lived proof that a sign-in or registration passed the server-side checks
+// (rate limits, Turnstile, ban/disposable/password policy). Required by POST /api/auth/session for
+// password accounts, so calling Firebase Auth directly cannot bypass those checks.
+export const authTickets = pgTable(
+  'auth_tickets',
+  {
+    id: serial('id').primaryKey(),
+    kind: text('kind').notNull(), // 'login' | 'register'
+    ticketHash: text('ticket_hash').notNull(),
+    email: text('email').notNull(),
+    ipAddress: text('ip_address').notNull().default(''),
+    riskScore: integer('risk_score').notNull().default(0),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+    consumedAt: timestamp('consumed_at'),
+  },
+  (table) => [
+    uniqueIndex('auth_tickets_hash_idx').on(table.ticketHash),
+    index('auth_tickets_expires_idx').on(table.expiresAt),
+  ]
+);
+
 export const adminGateSettings = pgTable('admin_gate_settings', {
   id: serial('id').primaryKey(),
   codeHash: text('code_hash').notNull(),

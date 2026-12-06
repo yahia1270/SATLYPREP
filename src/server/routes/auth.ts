@@ -42,7 +42,7 @@ import {
   getClientIp,
 } from '../middleware/rateLimit.ts';
 import { logAuditedAlert, logSecurityEvent, monitorEmitter } from '../helpers/securityAudit.ts';
-import { recordLoginFailure } from '../helpers/securityMonitor.ts';
+import { recordDirectFirebaseRefusal, recordLoginFailure } from '../helpers/securityMonitor.ts';
 import {
   ADMIN_GATE_LOCKOUT_MS,
   ADMIN_GATE_MAX_FAILURES,
@@ -65,6 +65,7 @@ import {
   revokeAllUserSessions,
   revokeSingleSession,
   rotateDbSession,
+  selectBearerBoundSession,
   setCsrfCookie,
   setSessionCookie,
 } from '../helpers/sessions.ts';
@@ -79,6 +80,7 @@ import {
 } from '../helpers/totp.ts';
 import { generateSixDigitOtp, hashOtpCode, verifyOtpCodeHash } from '../helpers/otp.ts';
 import { isLegacyDefaultGateHash, validateAdminAccessCode } from '../helpers/adminGateConfig.ts';
+import { consumeAuthTicket, issueAuthTicket } from '../helpers/authTickets.ts';
 import { ensureDeviceId, hashDeviceId } from '../helpers/deviceId.ts';
 import { isEmailConfigured, sendTransactionalEmail } from '../services/email.ts';
 
@@ -360,19 +362,24 @@ router.post('/login-attempt', async (req, res) => {
     }
   }
 
-  res.json({ allowed: true });
+  // Proof that this sign-in passed the server-side checks; POST /api/auth/session requires it for
+  // fresh password sign-ins, so calling Firebase directly cannot skip the checks above.
+  const loginTicket = await issueAuthTicket({ kind: 'login', email: normEmail, ipAddress: ip });
+  res.json({ allowed: true, loginTicket });
 });
 
 // 2b. Rate-limited registration guard (Turnstile + canonical email / disposable domain + supplementary device risk)
 router.post('/register-attempt', async (req, res) => {
   const schema = z.object({
     email: z.string().trim().email().max(200),
+    password: z.string().max(256),
+    displayName: z.string().max(100).optional(),
     turnstileToken: z.string().max(4096).optional(),
     deviceFingerprintHash: z.string().trim().max(128).optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
-    return res.status(400).json({ error: 'Please enter a valid email address.' });
+    return res.status(400).json({ error: 'Please enter a valid email address and password.' });
   }
 
   const ip = getClientIp(req);
@@ -422,6 +429,17 @@ router.post('/register-attempt', async (req, res) => {
     return res.status(400).json({
       error: 'Temporary or disposable email domains cannot be used to create an account.',
       code: 'DISPOSABLE_EMAIL_NOT_ALLOWED',
+    });
+  }
+
+  const passwordCheck = validateStrongPassword(parsed.data.password, {
+    email: normEmail,
+    displayName: parsed.data.displayName,
+  });
+  if (!passwordCheck.valid) {
+    return res.status(400).json({
+      error: passwordCheck.error || 'Please choose a stronger password.',
+      code: 'WEAK_PASSWORD',
     });
   }
 
@@ -494,10 +512,20 @@ router.post('/register-attempt', async (req, res) => {
     });
   }
 
+  // Proof that this registration passed the server-side checks. POST /api/auth/session refuses to
+  // create an app account for a new email/password Firebase user without it.
+  const registrationTicket = await issueAuthTicket({
+    kind: 'register',
+    email: normEmail,
+    ipAddress: ip,
+    riskScore: risk.riskScore,
+  });
+
   res.json({
     allowed: true,
     riskScore: risk.riskScore,
     riskLevel: risk.riskLevel,
+    registrationTicket,
   });
 });
 
@@ -606,10 +634,52 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
   try {
     const decoded = await adminAuth.verifyIdToken(token);
     const isPasswordProvider = decoded.firebase?.sign_in_provider === 'password';
-    const signupRiskScore =
-      typeof req.body?.signupRiskScore === 'number' && Number.isFinite(req.body.signupRiskScore)
-        ? Math.max(0, Math.min(100, Math.round(req.body.signupRiskScore)))
-        : 0;
+    const signInAtMs = (decoded.auth_time || 0) * 1000;
+    const ticketEmail = decoded.email || '';
+    let consumedTicket: Awaited<ReturnType<typeof consumeAuthTicket>> = null;
+    const refuse = (code: 'REGISTRATION_VERIFICATION_REQUIRED' | 'SIGN_IN_VERIFICATION_REQUIRED') => {
+      void logSecurityEvent({
+        eventType: 'AUTH_TICKET_MISSING_OR_INVALID',
+        severity: 'warning',
+        req,
+        userEmail: ticketEmail || null,
+        endpoint: '/api/auth/session',
+        details: { code, provider: decoded.firebase?.sign_in_provider || null },
+      });
+      // Many of these from one network means someone is signing in through Firebase directly.
+      recordDirectFirebaseRefusal({ ip: getClientIp(req), emit: monitorEmitter({ req }) });
+      return res.status(403).json({
+        error:
+          code === 'REGISTRATION_VERIFICATION_REQUIRED'
+            ? 'Please create your account from the SatlyPrep sign-up form.'
+            : 'Please sign in again from the SatlyPrep sign-in form.',
+        code,
+      });
+    };
+
+    // Email/password accounts can only be created after POST /api/auth/register-attempt
+    // (rate limits, Turnstile, disposable/ban checks, password policy). A Firebase account created
+    // by calling Firebase Auth directly gets no app account.
+    if (isPasswordProvider) {
+      const [existingAppUser] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.uid, decoded.uid))
+        .limit(1);
+      if (!existingAppUser) {
+        consumedTicket = ticketEmail
+          ? await consumeAuthTicket({
+              rawTicket: req.body?.authTicket,
+              kinds: ['register'],
+              email: ticketEmail,
+              signInAtMs,
+            })
+          : null;
+        if (!consumedTicket) return refuse('REGISTRATION_VERIFICATION_REQUIRED');
+      }
+    }
+    // Risk score is computed by the server at register-attempt, never taken from the client.
+    const signupRiskScore = consumedTicket?.riskScore ?? 0;
     await getOrCreateUser({
       uid: decoded.uid,
       email: decoded.email || `${decoded.uid}@users.satly.app`,
@@ -675,9 +745,25 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
     const userAgent = String(req.headers['user-agent'] || '');
     const requiresEmailOtpOnFreshPasswordSignIn = requiresEmailLoginOtp(decoded, dbUser);
     const signInAuthTime = typeof decoded.auth_time === 'number' ? decoded.auth_time : null;
+    // A NEW password sign-in may only open a session with a ticket from POST /login-attempt (or the
+    // registration ticket already consumed above for a brand-new account).
+    const hasFreshSignInTicket = async () =>
+      Boolean(consumedTicket) ||
+      Boolean(
+        ticketEmail &&
+          (await consumeAuthTicket({
+            rawTicket: req.body?.authTicket,
+            kinds: ['login', 'register'],
+            email: ticketEmail,
+            signInAtMs,
+          }))
+      );
     const deviceIdHash = hashDeviceId(ensureDeviceId(req, res));
 
     if (shouldRotateExisting && session) {
+      if (isPasswordProvider && isFreshSignInEvent && !(await hasFreshSignInTicket())) {
+        return refuse('SIGN_IN_VERIFICATION_REQUIRED');
+      }
       const emailLoginVerified = requiresEmailOtpOnFreshPasswordSignIn ? false : true;
       const rotated = await rotateDbSession({
         oldSessionId: session.id,
@@ -705,6 +791,36 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
         });
       }
     } else if (!session) {
+      // Cookie-less reload of a sign-in that already has its own session: reuse it (no new mint).
+      const boundCandidates = signInAuthTime
+        ? await db
+            .select()
+            .from(userSessions)
+            .where(
+              and(
+                eq(userSessions.userId, dbUser.id),
+                isNull(userSessions.revokedAt),
+                gt(userSessions.expiresAt, new Date())
+              )
+            )
+            .orderBy(desc(userSessions.id))
+            .limit(20)
+        : [];
+      const bound = selectBearerBoundSession(boundCandidates, {
+        userId: dbUser.id,
+        authTime: decoded.auth_time,
+        isAdmin: dbUser.role === 'admin',
+        bindingOk: (s) => isAdminSessionBindingValid(s, req),
+      });
+      if (bound) {
+        session = bound;
+        if (!csrfToken) {
+          csrfToken = generateCsrfToken();
+          setCsrfCookie(res, req, csrfToken);
+        }
+      }
+    }
+    if (!session) {
       const emailLoginVerified = requiresEmailOtpOnFreshPasswordSignIn ? false : true;
       // One sign-in = one session. If the same Firebase ID token (same iat) on the same device
       // already minted a session moments ago (e.g. onAuthStateChanged + explicit sign-in call
@@ -714,6 +830,9 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
       let mint = recentSessionMints.get(dedupeKey);
       let mintedFreshNow = false;
       if (!mint) {
+        if (isPasswordProvider && !(await hasFreshSignInTicket())) {
+          return refuse('SIGN_IN_VERIFICATION_REQUIRED');
+        }
         mintedFreshNow = true;
         mint = {
           at: Date.now(),
