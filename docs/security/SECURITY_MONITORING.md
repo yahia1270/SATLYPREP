@@ -26,6 +26,7 @@ Request bodies of admin actions are never logged.
 | `AUTH_TICKET_MISSING_OR_INVALID` | warning | a single such refused sign-in/registration | `/api/auth/session` |
 | `REPEATED_PAYMENT_FAILURES` | warning | ≥3 failed payments for one student in 24 h | Paymob webhook |
 | `PAYMENT_WEBHOOK_ORDER_BINDING_REJECTED`, `PAYMENT_WEBHOOK_INVALID_SIGNATURE`, `PAYMENT_AMOUNT_MISMATCH` | alert | tampered / unmatched / forged payment notifications | Paymob webhook |
+| `PAYMENT_SUBSCRIPTION_WEBHOOK_IGNORED` | warning | a correctly signed Paymob Subscription Module webhook arrived while recurring billing is disabled (it changes nothing; unexpected volume means someone is replaying or recurring was set up in Paymob by mistake). See `RECURRING_BILLING_WEBHOOKS.md` | Paymob webhook |
 | `ABNORMAL_TRIAL_VOLUME` | alert | trials started in the last hour ≥ `TRIAL_ALERT_PER_HOUR` (default 50) | `/api/account/trial/start` |
 | `TRIAL_HOUSEHOLD_LIMIT_HIT` | warning | a trial refused by the household rule | same |
 | `REFERRAL_REWARD_HELD_SAME_DEVICE` | warning | referral claimed on the referrer's own device | `/api/account/referrals/claim` |

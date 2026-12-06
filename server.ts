@@ -6,6 +6,7 @@ import express from 'express';
 import compression from 'compression';
 import path from 'path';
 import { createProtectedFileGuard, mountProductionFrontend } from './src/server/frontend.ts';
+import { buildHealthPayload } from './src/server/health.ts';
 import questionBankRoutes from './src/server/routes/questionBank.ts';
 import rushRoutes from './src/server/routes/rush.ts';
 import examsRoutes from './src/server/routes/exams.ts';
@@ -157,15 +158,8 @@ async function startServer() {
 
   // Health check
   app.get('/api/health', (_req, res) => {
-    const info = getDatabaseConnectionInfo();
-    res.json({
-      status: info.configured ? 'ok' : 'degraded',
-      app: 'SatlyPrep',
-      database: info.provider,
-      databaseHost: info.host,
-      databaseName: info.database,
-      databasePooled: info.pooled,
-    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(buildHealthPayload());
   });
 
   app.use('/api', (_req, res, next) => {

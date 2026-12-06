@@ -18,6 +18,7 @@ import {
 import { getEffectiveSubscription } from './analytics.ts';
 import { evaluateDiscountCodeForPlan, reserveDiscountRedemption } from './discounts.ts';
 import { logSecurityEvent } from './securityAudit.ts';
+import { RECURRING_BILLING_ENABLED } from './recurringBilling.ts';
 import {
   cancelPaymobRemoteSubscription,
   createPaymobUnifiedIntention,
@@ -83,7 +84,7 @@ export async function createPaymentCheckoutForUser(
   const monthlyPriceEgp = await getConfiguredMonthlyPriceEgp();
   const now = new Date();
 
-  if (billingType === 'recurring') {
+  if (billingType === 'recurring' && !RECURRING_BILLING_ENABLED) {
     return {
       ok: false,
       status: 400,
