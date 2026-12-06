@@ -20,6 +20,7 @@ import {
 } from '../helpers/discounts.ts';
 import { logSecurityEvent, monitorEmitter } from '../helpers/securityAudit.ts';
 import { checkRepeatedPaymentFailures } from '../helpers/securityMonitor.ts';
+import { RECURRING_BILLING_ENABLED, redactWebhookPayloadForStorage } from '../helpers/recurringBilling.ts';
 
 export const REQUIRED_PAYMOB_ENV_VARS = [
   'PAYMOB_API_KEY',
@@ -732,7 +733,6 @@ export async function processPaymobWebhook(params: {
       rawBody,
       queryHmac: params.queryHmac,
       hmacSecret,
-      gracePeriodDays: env.gracePeriodDays,
       req: params.req,
       endpoint: params.endpoint,
     });
@@ -930,7 +930,7 @@ export async function processPaymobWebhook(params: {
           eventId,
           paymentId: matchedPayment?.id ?? null,
           eventType: isRefunded ? 'transaction.refunded' : 'transaction.voided',
-          payload: rawBody,
+          payload: redactWebhookPayloadForStorage(rawBody),
         })
         .onConflictDoNothing({ target: paymentEvents.eventId })
         .returning({ id: paymentEvents.id });
@@ -1089,7 +1089,7 @@ export async function processPaymobWebhook(params: {
         eventId,
         paymentId: matchedPayment?.id ?? null,
         eventType: 'transaction.pending',
-        payload: rawBody,
+        payload: redactWebhookPayloadForStorage(rawBody),
       })
       .onConflictDoNothing({ target: paymentEvents.eventId });
     return {
@@ -1109,7 +1109,7 @@ export async function processPaymobWebhook(params: {
           eventId,
           paymentId: matchedPayment?.id ?? null,
           eventType: 'transaction.failed',
-          payload: rawBody,
+          payload: redactWebhookPayloadForStorage(rawBody),
         })
         .onConflictDoNothing({ target: paymentEvents.eventId })
         .returning({ id: paymentEvents.id });
@@ -1437,7 +1437,7 @@ export async function processPaymobWebhook(params: {
         paymentId: matchedPayment?.id ?? null,
         subscriptionId: existingSub?.id ?? null,
         eventType: isRenewal ? 'subscription.renewal_succeeded' : 'transaction.succeeded',
-        payload: rawBody,
+        payload: redactWebhookPayloadForStorage(rawBody),
       })
       .onConflictDoNothing({ target: paymentEvents.eventId })
       .returning({ id: paymentEvents.id });
@@ -1709,7 +1709,7 @@ export async function processPaymobWebhook(params: {
           eventId,
           paymentId: matchedPayment?.id ?? null,
           eventType: DISCOUNT_REJECTED_EVENT_TYPE,
-          payload: rawBody,
+          payload: redactWebhookPayloadForStorage(rawBody),
         })
         .onConflictDoNothing({ target: paymentEvents.eventId });
       if (matchedPayment) {
@@ -1785,7 +1785,6 @@ async function handleSubscriptionModuleWebhook(params: {
   rawBody: Record<string, unknown>;
   queryHmac?: string;
   hmacSecret: string;
-  gracePeriodDays: number;
   req?: Request;
   endpoint: string;
 }): Promise<WebhookProcessResult> {
@@ -1804,7 +1803,7 @@ async function handleSubscriptionModuleWebhook(params: {
       details: {
         hasHmac: Boolean(incomingHmac),
         webhookKind: 'subscription_module',
-        triggerType,
+        triggerType: triggerType.slice(0, 60),
       },
     });
     return {
@@ -1813,346 +1812,33 @@ async function handleSubscriptionModuleWebhook(params: {
     };
   }
 
-  const requestId = String(rawBody.paymob_request_id || '').trim();
-  const eventId = requestId
-    ? `subreq:${requestId}`
-    : `sub:${paymobSubId}:${triggerType}:${String(subData.updated_at || subData.next_billing || '')}`;
-
-  const initialTxId =
-    subData.initial_transaction !== undefined && subData.initial_transaction !== null
-      ? String(subData.initial_transaction).trim()
-      : '';
-  const paymobPlanId =
-    subData.plan_id !== undefined && subData.plan_id !== null ? String(subData.plan_id).trim() : '';
-  const clientInfo =
-    subData.client_info && typeof subData.client_info === 'object'
-      ? (subData.client_info as Record<string, unknown>)
-      : {};
-  const clientEmail = String(clientInfo.email || '').trim().toLowerCase();
-
-  // Locate local subscription via paymobSubscriptionId, initialTransactionId, or user email fallback
-  let [localSub] = paymobSubId
-    ? await db
-        .select()
-        .from(subscriptions)
-        .where(eq(subscriptions.paymobSubscriptionId, paymobSubId))
-        .limit(1)
-    : [];
-
-  if (!localSub && initialTxId) {
-    const [matchedPay] = await db
-      .select({ userId: payments.userId })
-      .from(payments)
-      .where(
-        or(eq(payments.paymobTransactionId, initialTxId), eq(payments.externalInvoiceId, initialTxId))
-      )
-      .limit(1);
-    if (matchedPay?.userId) {
-      [localSub] = await db
-        .select()
-        .from(subscriptions)
-        .where(eq(subscriptions.userId, matchedPay.userId!))
-        .limit(1);
-    }
-  }
-
-  if (!localSub && clientEmail) {
-    const [userByEmail] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(sql`lower(${users.email}) = ${clientEmail}`)
-      .limit(1);
-    if (userByEmail) {
-      [localSub] = await db
-        .select()
-        .from(subscriptions)
-        .where(eq(subscriptions.userId, userByEmail.id))
-        .limit(1);
-    }
-  }
-
-  if (!localSub) {
-    // Store event idempotently so unknown/out-of-order test pings succeed cleanly without fabricating access
-    await db
-      .insert(paymentEvents)
-      .values({
-        eventId,
-        eventType: `subscription.${triggerType}`,
-        payload: rawBody,
-      })
-      .onConflictDoNothing({ target: paymentEvents.eventId });
-    return {
-      httpStatus: 200,
-      body: { received: true, matched: false, triggerType },
-    };
-  }
-
-  const now = new Date();
-  const normalizedTrigger = triggerType.toLowerCase();
-  const frequencyDays = Number(subData.frequency) >= 360 ? 365 : Math.max(1, Number(subData.frequency) || 30);
-  const nextBillingRaw = subData.next_billing ? new Date(String(subData.next_billing)) : null;
-  const validNextBilling =
-    nextBillingRaw && !Number.isNaN(nextBillingRaw.getTime()) ? nextBillingRaw : null;
-
-  const subOutcome = await db.transaction(async (txDb) => {
-    const insertedEvent = await txDb
-      .insert(paymentEvents)
-      .values({
-        eventId,
-        subscriptionId: localSub!.id,
-        eventType: `subscription.${triggerType}`,
-        payload: rawBody,
-      })
-      .onConflictDoNothing({ target: paymentEvents.eventId })
-      .returning({ id: paymentEvents.id });
-
-    if (insertedEvent.length === 0) {
-      return { duplicate: true as const };
-    }
-
-    // Bind Paymob subscription IDs if not already linked
-    if (normalizedTrigger === 'subscription created' || normalizedTrigger === 'created') {
-      const nextPeriodEnd =
-        validNextBilling && validNextBilling.getTime() > now.getTime()
-          ? validNextBilling
-          : localSub!.currentPeriodEnd || new Date(now.getTime() + frequencyDays * 86400_000);
-
-      await txDb
-        .update(subscriptions)
-        .set({
-          plan: 'premium',
-          billingType: 'recurring',
-          status: 'active',
-          provider: 'paymob',
-          paymobSubscriptionId: paymobSubId || localSub!.paymobSubscriptionId,
-          paymobPlanId: paymobPlanId || localSub!.paymobPlanId,
-          externalSubscriptionId: paymobSubId || localSub!.externalSubscriptionId,
-          autoRenew: true,
-          cancelAtPeriodEnd: false,
-          currentPeriodEnd: nextPeriodEnd,
-          gracePeriodEndsAt: null,
-          updatedAt: now,
-        })
-        .where(eq(subscriptions.id, localSub!.id));
-
-      await recordSubscriptionHistoryEntry(txDb, {
-        userId: localSub!.userId,
-        subscriptionId: localSub!.id,
-        planId: localSub!.planId || (frequencyDays >= 360 ? 'recurring_yearly' : 'recurring_monthly'),
-        billingType: 'recurring',
-        status: 'active',
-        eventType: 'activated',
-        startsAt: localSub!.currentPeriodStart || now,
-        expiresAt: nextPeriodEnd,
-        details: { triggerType, paymobSubId, paymobPlanId },
-      });
-      return { duplicate: false as const, action: 'created' };
-    }
-
-    if (normalizedTrigger === 'successful transaction') {
-      const baseMs =
-        localSub!.currentPeriodEnd && new Date(localSub!.currentPeriodEnd).getTime() > now.getTime()
-          ? new Date(localSub!.currentPeriodEnd).getTime()
-          : now.getTime();
-      const nextPeriodEnd =
-        validNextBilling && validNextBilling.getTime() > now.getTime()
-          ? validNextBilling
-          : new Date(baseMs + frequencyDays * 86400_000);
-
-      const renewalAmountCents = Math.max(0, Math.round(Number(subData.amount_cents) || 0));
-      const [renewalPayment] = await txDb
-        .insert(payments)
-        .values({
-          userId: localSub!.userId,
-          subscriptionId: localSub!.id,
-          planId: localSub!.planId || (frequencyDays >= 360 ? 'recurring_yearly' : 'recurring_monthly'),
-          billingType: 'recurring',
-          amountCents: renewalAmountCents,
-          currency: 'EGP',
-          status: 'succeeded',
-          paymentMethod: 'card',
-          description: `SatlyPrep Pro Recurring Renewal (${String(subData.name || 'Auto-Renew')})`,
-          paymobSubscriptionId: paymobSubId || localSub!.paymobSubscriptionId,
-          externalInvoiceId: requestId || `sub-renew-${paymobSubId}-${now.getTime()}`,
-          paidAt: now,
-        })
-        .returning();
-
-      await txDb
-        .update(subscriptions)
-        .set({
-          plan: 'premium',
-          billingType: 'recurring',
-          status: 'active',
-          provider: 'paymob',
-          paymobSubscriptionId: paymobSubId || localSub!.paymobSubscriptionId,
-          paymobPlanId: paymobPlanId || localSub!.paymobPlanId,
-          autoRenew: true,
-          cancelAtPeriodEnd: false,
-          currentPeriodEnd: nextPeriodEnd,
-          gracePeriodEndsAt: null,
-          updatedAt: now,
-        })
-        .where(eq(subscriptions.id, localSub!.id));
-
-      await recordSubscriptionHistoryEntry(txDb, {
-        userId: localSub!.userId,
-        subscriptionId: localSub!.id,
-        paymentId: renewalPayment?.id ?? null,
-        planId: localSub!.planId || (frequencyDays >= 360 ? 'recurring_yearly' : 'recurring_monthly'),
-        billingType: 'recurring',
-        status: 'active',
-        eventType: 'renewed',
-        startsAt: now,
-        expiresAt: nextPeriodEnd,
-        details: { triggerType, paymobSubId, requestId },
-      });
-      return { duplicate: false as const, action: 'renewed' };
-    }
-
-    if (
-      normalizedTrigger === 'failed transaction' ||
-      normalizedTrigger === 'failed overdue transaction'
-    ) {
-      const graceEnd =
-        localSub!.gracePeriodEndsAt && new Date(localSub!.gracePeriodEndsAt).getTime() > now.getTime()
-          ? new Date(localSub!.gracePeriodEndsAt)
-          : new Date(now.getTime() + Math.max(1, params.gracePeriodDays) * 86400_000);
-
-      const failedAmountCents = Math.max(0, Math.round(Number(subData.amount_cents) || 0));
-      const [failedPay] = await txDb
-        .insert(payments)
-        .values({
-          userId: localSub!.userId,
-          subscriptionId: localSub!.id,
-          planId: localSub!.planId || 'recurring_monthly',
-          billingType: 'recurring',
-          amountCents: failedAmountCents,
-          currency: 'EGP',
-          status: 'failed',
-          paymentMethod: 'card',
-          description: `SatlyPrep Pro Recurring Charge Failed`,
-          paymobSubscriptionId: paymobSubId || localSub!.paymobSubscriptionId,
-          externalInvoiceId: requestId || null,
-        })
-        .returning();
-
-      await txDb
-        .update(subscriptions)
-        .set({
-          status: 'past_due',
-          gracePeriodEndsAt: graceEnd,
-          updatedAt: now,
-        })
-        .where(eq(subscriptions.id, localSub!.id));
-
-      await recordSubscriptionHistoryEntry(txDb, {
-        userId: localSub!.userId,
-        subscriptionId: localSub!.id,
-        paymentId: failedPay?.id ?? null,
-        planId: localSub!.planId || 'recurring_monthly',
-        billingType: 'recurring',
-        status: 'past_due',
-        eventType: 'past_due_grace',
-        startsAt: localSub!.currentPeriodStart,
-        expiresAt: graceEnd,
-        details: { triggerType, paymobSubId, graceEnd: graceEnd.toISOString() },
-      });
-      return { duplicate: false as const, action: 'past_due_grace' };
-    }
-
-    if (normalizedTrigger === 'suspended') {
-      await txDb
-        .update(subscriptions)
-        .set({
-          plan: 'free',
-          status: 'suspended',
-          autoRenew: false,
-          cancelAtPeriodEnd: false,
-          gracePeriodEndsAt: null,
-          updatedAt: now,
-        })
-        .where(eq(subscriptions.id, localSub!.id));
-
-      await recordSubscriptionHistoryEntry(txDb, {
-        userId: localSub!.userId,
-        subscriptionId: localSub!.id,
-        planId: localSub!.planId || 'recurring_monthly',
-        billingType: 'recurring',
-        status: 'suspended',
-        eventType: 'suspended',
-        startsAt: localSub!.currentPeriodStart,
-        expiresAt: now,
-        details: { triggerType, paymobSubId },
-      });
-      return { duplicate: false as const, action: 'suspended' };
-    }
-
-    if (normalizedTrigger === 'canceled' || normalizedTrigger === 'cancelled') {
-      await txDb
-        .update(subscriptions)
-        .set({
-          autoRenew: false,
-          cancelAtPeriodEnd: true,
-          cancelledAt: localSub!.cancelledAt || now,
-          updatedAt: now,
-        })
-        .where(eq(subscriptions.id, localSub!.id));
-
-      await recordSubscriptionHistoryEntry(txDb, {
-        userId: localSub!.userId,
-        subscriptionId: localSub!.id,
-        planId: localSub!.planId || 'recurring_monthly',
-        billingType: 'recurring',
-        status: localSub!.status,
-        eventType: 'canceled',
-        startsAt: localSub!.currentPeriodStart,
-        expiresAt: localSub!.currentPeriodEnd,
-        details: { triggerType, paymobSubId },
-      });
-      return { duplicate: false as const, action: 'canceled' };
-    }
-
-    if (normalizedTrigger === 'resumed' || normalizedTrigger === 'updated') {
-      const nextPeriodEnd =
-        validNextBilling && validNextBilling.getTime() > now.getTime()
-          ? validNextBilling
-          : localSub!.currentPeriodEnd;
-      const isActiveState = String(subData.state || '').toLowerCase() === 'active';
-      await txDb
-        .update(subscriptions)
-        .set({
-          ...(isActiveState ? { plan: 'premium', status: 'active', autoRenew: true, cancelAtPeriodEnd: false, gracePeriodEndsAt: null } : {}),
-          ...(nextPeriodEnd ? { currentPeriodEnd: nextPeriodEnd } : {}),
-          paymobSubscriptionId: paymobSubId || localSub!.paymobSubscriptionId,
-          paymobPlanId: paymobPlanId || localSub!.paymobPlanId,
-          updatedAt: now,
-        })
-        .where(eq(subscriptions.id, localSub!.id));
-
-      await recordSubscriptionHistoryEntry(txDb, {
-        userId: localSub!.userId,
-        subscriptionId: localSub!.id,
-        planId: localSub!.planId || 'recurring_monthly',
-        billingType: 'recurring',
-        status: isActiveState ? 'active' : localSub!.status,
-        eventType: normalizedTrigger,
-        startsAt: localSub!.currentPeriodStart,
-        expiresAt: nextPeriodEnd,
-        details: { triggerType, paymobSubId, state: subData.state },
-      });
-      return { duplicate: false as const, action: normalizedTrigger };
-    }
-
-    return { duplicate: false as const, action: 'logged' };
+  // F-01 (final audit 2026-12-07): Paymob's subscription signature covers ONLY the trigger type and
+  // subscription id. Dates, amounts, state, plan, customer email and request id are unsigned, and the
+  // same signature repeats every cycle, so none of it may change entitlement. Recurring billing is
+  // disabled, so a correctly signed event is acknowledged (200, so Paymob stops retrying) and
+  // otherwise ignored: no subscription, payment, history or payment_events row is written, and the
+  // payload (which carries the signature) is not stored. See docs/security/RECURRING_BILLING_WEBHOOKS.md
+  // for what a future handler must verify before RECURRING_BILLING_ENABLED can be turned on.
+  void logSecurityEvent({
+    eventType: 'PAYMENT_SUBSCRIPTION_WEBHOOK_IGNORED',
+    severity: 'warning',
+    req: params.req,
+    endpoint: params.endpoint,
+    details: {
+      reason: RECURRING_BILLING_ENABLED
+        ? 'secure_subscription_handler_not_implemented'
+        : 'recurring_billing_disabled',
+      triggerType: triggerType.slice(0, 60),
+      paymobSubscriptionId: paymobSubId.slice(0, 40),
+    },
   });
-
   return {
     httpStatus: 200,
     body: {
       received: true,
       webhookKind: 'subscription_module',
-      action: subOutcome.action,
+      ignored: true,
+      reason: 'recurring_billing_disabled',
     },
   };
 }
@@ -2460,7 +2146,7 @@ async function executeAtomicPaymentActivation(params: {
           eventId: `reconcile:${payment.id}:discount_rejected`,
           paymentId: payment.id,
           eventType: DISCOUNT_REJECTED_EVENT_TYPE,
-          payload: params.rawPayload,
+          payload: redactWebhookPayloadForStorage(params.rawPayload),
         })
         .onConflictDoNothing({ target: paymentEvents.eventId });
       if (payment.specialReference) {
@@ -2626,7 +2312,7 @@ async function activatePaymentTransaction(params: Parameters<typeof executeAtomi
         paymentId: payment.id,
         subscriptionId: existingSub?.id ?? null,
         eventType: `transaction.reconciled_${params.sourceTag}`,
-        payload: params.rawPayload,
+        payload: redactWebhookPayloadForStorage(params.rawPayload),
       })
       .onConflictDoNothing({ target: paymentEvents.eventId });
 
