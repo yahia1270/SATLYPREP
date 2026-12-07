@@ -475,12 +475,37 @@ export const optionalAuth = async (
   next();
 };
 
+/**
+ * Express 4 does not catch rejected promises from async middleware: a failed session lookup
+ * (e.g. DB pool timeout under load) became an unhandled rejection and the request hung until the
+ * client gave up. Turn it into a fast 503 the client can retry.
+ */
+async function resolveAuthOrUnavailable(
+  req: AuthRequest,
+  res: Response
+): Promise<Awaited<ReturnType<typeof resolveAuth>> | null> {
+  try {
+    return await resolveAuth(req, res);
+  } catch (err) {
+    console.error('[AUTH] Session lookup failed:', err instanceof Error ? err.message : err);
+    if (!res.headersSent) {
+      res.setHeader('Retry-After', '2');
+      res.status(503).json({
+        error: 'Sign-in check is temporarily unavailable. Please try again in a moment.',
+        code: 'AUTH_UNAVAILABLE',
+      });
+    }
+    return null;
+  }
+}
+
 export const requireAuthAllowUnverified = async (
   req: AuthRequest,
   res: Response,
   next: NextFunction
 ) => {
-  const result = await resolveAuth(req, res);
+  const result = await resolveAuthOrUnavailable(req, res);
+  if (!result) return;
   if (!result.ok) {
     return res.status(result.status).json({
       error: result.error,
@@ -496,7 +521,8 @@ export const requireAuth = async (
   res: Response,
   next: NextFunction
 ) => {
-  const result = await resolveAuth(req, res);
+  const result = await resolveAuthOrUnavailable(req, res);
+  if (!result) return;
   if (!result.ok) {
     return res.status(result.status).json({
       error: result.error,
