@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 370" width="640" height="370" font-family="Arial, Helvetica, sans-serif" font-size="13">
+<rect width="640" height="370" fill="#ffffff"/>
+<text x="320.0" y="22" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">Proportion of Seedlings Surviving Their First Summer (%)</text>
+<line x1="70" y1="296.0" x2="620" y2="296.0" stroke="#e5e7eb"/>
+<text x="62" y="300.0" text-anchor="end" fill="#111827">0</text>
+<line x1="70" y1="233.5" x2="620" y2="233.5" stroke="#e5e7eb"/>
+<text x="62" y="237.5" text-anchor="end" fill="#111827">20</text>
+<line x1="70" y1="171.0" x2="620" y2="171.0" stroke="#e5e7eb"/>
+<text x="62" y="175.0" text-anchor="end" fill="#111827">40</text>
+<line x1="70" y1="108.5" x2="620" y2="108.5" stroke="#e5e7eb"/>
+<text x="62" y="112.5" text-anchor="end" fill="#111827">60</text>
+<line x1="70" y1="46.0" x2="620" y2="46.0" stroke="#e5e7eb"/>
+<text x="62" y="50.0" text-anchor="end" fill="#111827">80</text>
+<line x1="70" y1="296" x2="620" y2="296" stroke="#111827" stroke-width="1.5"/>
+<line x1="70" y1="46" x2="70" y2="296" stroke="#111827" stroke-width="1.5"/>
+<text x="207.5" y="314" text-anchor="middle" fill="#111827">Planted in open ground</text>
+<text x="482.5" y="314" text-anchor="middle" fill="#111827">Planted under existing shrubs</text>
+<text x="345.0" y="344" text-anchor="middle" font-style="italic" fill="#374151">Planting method</text>
+<rect x="161.5" y="71.0" width="43.0" height="225.0" fill="#1d4ed8"/>
+<text x="183.0" y="66.0" text-anchor="middle" font-size="12" fill="#111827">72</text>
+<rect x="436.5" y="96.0" width="43.0" height="200.0" fill="#1d4ed8"/>
+<text x="458.0" y="91.0" text-anchor="middle" font-size="12" fill="#111827">64</text>
+<rect x="207.5" y="217.9" width="43.0" height="78.1" fill="#f59e0b"/>
+<text x="229.0" y="212.9" text-anchor="middle" font-size="12" fill="#111827">25</text>
+<rect x="482.5" y="114.8" width="43.0" height="181.2" fill="#f59e0b"/>
+<text x="504.0" y="109.8" text-anchor="middle" font-size="12" fill="#111827">58</text>
+<rect x="70" y="349" width="18" height="14" fill="#1d4ed8"/>
+<text x="104" y="361" fill="#111827">Wet year</text>
+<rect x="360" y="349" width="18" height="14" fill="#f59e0b"/>
+<text x="394" y="361" fill="#111827">Dry year</text>
+</svg>

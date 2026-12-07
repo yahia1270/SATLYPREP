@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 392" width="640" height="392" font-family="Arial, Helvetica, sans-serif" font-size="13">
+<rect width="640" height="392" fill="#ffffff"/>
+<text x="320.0" y="22" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">Percentage of Cookies Eaten by Children After Watching Different</text>
+<text x="320.0" y="44" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">Commercials</text>
+<line x1="70" y1="318.0" x2="620" y2="318.0" stroke="#e5e7eb"/>
+<text x="62" y="322.0" text-anchor="end" fill="#111827">0</text>
+<line x1="70" y1="255.5" x2="620" y2="255.5" stroke="#e5e7eb"/>
+<text x="62" y="259.5" text-anchor="end" fill="#111827">20</text>
+<line x1="70" y1="193.0" x2="620" y2="193.0" stroke="#e5e7eb"/>
+<text x="62" y="197.0" text-anchor="end" fill="#111827">40</text>
+<line x1="70" y1="130.5" x2="620" y2="130.5" stroke="#e5e7eb"/>
+<text x="62" y="134.5" text-anchor="end" fill="#111827">60</text>
+<line x1="70" y1="68.0" x2="620" y2="68.0" stroke="#e5e7eb"/>
+<text x="62" y="72.0" text-anchor="end" fill="#111827">80</text>
+<text x="16" y="193.0" text-anchor="middle" transform="rotate(-90 16 193.0)" fill="#111827">%</text>
+<line x1="70" y1="318" x2="620" y2="318" stroke="#111827" stroke-width="1.5"/>
+<line x1="70" y1="68" x2="70" y2="318" stroke="#111827" stroke-width="1.5"/>
+<text x="207.5" y="336" text-anchor="middle" fill="#111827">Food commercial</text>
+<text x="482.5" y="336" text-anchor="middle" fill="#111827">Toy commercial</text>
+<text x="345.0" y="366" text-anchor="middle" font-style="italic" fill="#374151">Commercial shown</text>
+<rect x="161.5" y="118.0" width="43.0" height="200.0" fill="#1d4ed8"/>
+<text x="183.0" y="113.0" text-anchor="middle" font-size="12" fill="#111827">64%</text>
+<rect x="436.5" y="196.1" width="43.0" height="121.9" fill="#1d4ed8"/>
+<text x="458.0" y="191.1" text-anchor="middle" font-size="12" fill="#111827">39%</text>
+<rect x="207.5" y="96.1" width="43.0" height="221.9" fill="#f59e0b"/>
+<text x="229.0" y="91.1" text-anchor="middle" font-size="12" fill="#111827">71%</text>
+<rect x="482.5" y="105.5" width="43.0" height="212.5" fill="#f59e0b"/>
+<text x="504.0" y="100.5" text-anchor="middle" font-size="12" fill="#111827">68%</text>
+<rect x="70" y="371" width="18" height="14" fill="#1d4ed8"/>
+<text x="104" y="383" fill="#111827">Children who had eaten lunch</text>
+<rect x="360" y="371" width="18" height="14" fill="#f59e0b"/>
+<text x="394" y="383" fill="#111827">Children who had not eaten lunch</text>
+</svg>

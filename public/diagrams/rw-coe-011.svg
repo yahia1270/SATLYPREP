@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 346" width="640" height="346" font-family="Arial, Helvetica, sans-serif" font-size="13">
+<rect width="640" height="346" fill="#ffffff"/>
+<text x="320.0" y="22" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">Favorite Fruit of Surveyed Students</text>
+<line x1="70" y1="296.0" x2="620" y2="296.0" stroke="#e5e7eb"/>
+<text x="62" y="300.0" text-anchor="end" fill="#111827">0</text>
+<line x1="70" y1="233.5" x2="620" y2="233.5" stroke="#e5e7eb"/>
+<text x="62" y="237.5" text-anchor="end" fill="#111827">10</text>
+<line x1="70" y1="171.0" x2="620" y2="171.0" stroke="#e5e7eb"/>
+<text x="62" y="175.0" text-anchor="end" fill="#111827">20</text>
+<line x1="70" y1="108.5" x2="620" y2="108.5" stroke="#e5e7eb"/>
+<text x="62" y="112.5" text-anchor="end" fill="#111827">30</text>
+<line x1="70" y1="46.0" x2="620" y2="46.0" stroke="#e5e7eb"/>
+<text x="62" y="50.0" text-anchor="end" fill="#111827">40</text>
+<line x1="70" y1="296" x2="620" y2="296" stroke="#111827" stroke-width="1.5"/>
+<line x1="70" y1="46" x2="70" y2="296" stroke="#111827" stroke-width="1.5"/>
+<text x="138.8" y="314" text-anchor="middle" fill="#111827">Apples</text>
+<text x="276.2" y="314" text-anchor="middle" fill="#111827">Bananas</text>
+<text x="413.8" y="314" text-anchor="middle" fill="#111827">Grapes</text>
+<text x="551.2" y="314" text-anchor="middle" fill="#111827">Oranges</text>
+<text x="345.0" y="344" text-anchor="middle" font-style="italic" fill="#374151">Fruit</text>
+<rect x="115.8" y="146.0" width="43.0" height="150.0" fill="#1d4ed8"/>
+<text x="137.2" y="141.0" text-anchor="middle" font-size="12" fill="#111827">24</text>
+<rect x="253.2" y="102.2" width="43.0" height="193.8" fill="#1d4ed8"/>
+<text x="274.8" y="97.2" text-anchor="middle" font-size="12" fill="#111827">31</text>
+<rect x="390.8" y="183.5" width="43.0" height="112.5" fill="#1d4ed8"/>
+<text x="412.2" y="178.5" text-anchor="middle" font-size="12" fill="#111827">18</text>
+<rect x="528.2" y="221.0" width="43.0" height="75.0" fill="#1d4ed8"/>
+<text x="549.8" y="216.0" text-anchor="middle" font-size="12" fill="#111827">12</text>
+</svg>

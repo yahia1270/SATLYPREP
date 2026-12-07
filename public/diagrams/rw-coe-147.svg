@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 392" width="640" height="392" font-family="Arial, Helvetica, sans-serif" font-size="13">
+<rect width="640" height="392" fill="#ffffff"/>
+<text x="320.0" y="22" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">Customer Satisfaction Ratings for a Delivery Service (average on a</text>
+<text x="320.0" y="44" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">1–10 scale)</text>
+<line x1="70" y1="318.0" x2="620" y2="318.0" stroke="#e5e7eb"/>
+<text x="62" y="322.0" text-anchor="end" fill="#111827">0</text>
+<line x1="70" y1="268.0" x2="620" y2="268.0" stroke="#e5e7eb"/>
+<text x="62" y="272.0" text-anchor="end" fill="#111827">2</text>
+<line x1="70" y1="218.0" x2="620" y2="218.0" stroke="#e5e7eb"/>
+<text x="62" y="222.0" text-anchor="end" fill="#111827">4</text>
+<line x1="70" y1="168.0" x2="620" y2="168.0" stroke="#e5e7eb"/>
+<text x="62" y="172.0" text-anchor="end" fill="#111827">6</text>
+<line x1="70" y1="118.0" x2="620" y2="118.0" stroke="#e5e7eb"/>
+<text x="62" y="122.0" text-anchor="end" fill="#111827">8</text>
+<line x1="70" y1="68.0" x2="620" y2="68.0" stroke="#e5e7eb"/>
+<text x="62" y="72.0" text-anchor="end" fill="#111827">10</text>
+<line x1="70" y1="318" x2="620" y2="318" stroke="#111827" stroke-width="1.5"/>
+<line x1="70" y1="68" x2="70" y2="318" stroke="#111827" stroke-width="1.5"/>
+<text x="161.7" y="336" text-anchor="middle" fill="#111827">Within 2 hours</text>
+<text x="345.0" y="336" text-anchor="middle" fill="#111827">Within 1 day</text>
+<text x="528.3" y="336" text-anchor="middle" fill="#111827">Within 3 days</text>
+<text x="345.0" y="366" text-anchor="middle" font-style="italic" fill="#374151">Delivery window promised</text>
+<rect x="115.7" y="95.5" width="43.0" height="222.5" fill="#1d4ed8"/>
+<text x="137.2" y="90.5" text-anchor="middle" font-size="12" fill="#111827">8.9</text>
+<rect x="299.0" y="103.0" width="43.0" height="215.0" fill="#1d4ed8"/>
+<text x="320.5" y="98.0" text-anchor="middle" font-size="12" fill="#111827">8.6</text>
+<rect x="482.3" y="108.0" width="43.0" height="210.0" fill="#1d4ed8"/>
+<text x="503.8" y="103.0" text-anchor="middle" font-size="12" fill="#111827">8.4</text>
+<rect x="161.7" y="240.5" width="43.0" height="77.5" fill="#f59e0b"/>
+<text x="183.2" y="235.5" text-anchor="middle" font-size="12" fill="#111827">3.1</text>
+<rect x="345.0" y="148.0" width="43.0" height="170.0" fill="#f59e0b"/>
+<text x="366.5" y="143.0" text-anchor="middle" font-size="12" fill="#111827">6.8</text>
+<rect x="528.3" y="130.5" width="43.0" height="187.5" fill="#f59e0b"/>
+<text x="549.8" y="125.5" text-anchor="middle" font-size="12" fill="#111827">7.5</text>
+<rect x="70" y="371" width="18" height="14" fill="#1d4ed8"/>
+<text x="104" y="383" fill="#111827">Delivered on time</text>
+<rect x="360" y="371" width="18" height="14" fill="#f59e0b"/>
+<text x="394" y="383" fill="#111827">Delivered late</text>
+</svg>
