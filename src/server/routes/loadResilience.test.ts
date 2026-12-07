@@ -298,3 +298,55 @@ test('sign-in: forged tokens from one IP are still capped per IP', { skip }, asy
   }
   assert.equal(lastStatus, 429);
 });
+
+// ---------- Global API limiter (no database) ----------
+
+async function globalLimiterApp() {
+  const express = (await import('express')).default;
+  const { globalApiDdosLimiter } = await import('../middleware/serverSecurity.ts');
+  const app = express();
+  app.set('trust proxy', true);
+  app.use('/api', globalApiDdosLimiter);
+  app.get('/api/ping', (_req, res) => res.json({ ok: true }));
+  const srv = http.createServer(app);
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}/api/ping`;
+  const hit = async (ip: string, cookie?: string) =>
+    (await fetch(url, { headers: { 'X-Forwarded-For': ip, ...(cookie ? { Cookie: cookie } : {}) } })).status;
+  return { srv, hit };
+}
+
+test('global API limiter: 100 signed-in students on one IP are not throttled by each other', async () => {
+  const { GLOBAL_API_PER_CLIENT_PER_MIN } = await import('../middleware/serverSecurity.ts');
+  const { srv, hit } = await globalLimiterApp();
+  try {
+    const ip = '203.0.113.150';
+    const cookies = Array.from({ length: 100 }, () => `satly_session=${crypto.randomBytes(32).toString('hex')}`);
+    // 100 students x 6 requests = 600 from one IP: far above the old 240-per-IP budget.
+    const statuses = await Promise.all(cookies.flatMap((c) => Array.from({ length: 6 }, () => hit(ip, c))));
+    assert.ok(statuses.every((s) => s === 200), `got ${statuses.filter((s) => s !== 200).length} non-200`);
+    // One client is still capped on its own.
+    const one = cookies[0];
+    let last = 200;
+    for (let i = 0; i < GLOBAL_API_PER_CLIENT_PER_MIN; i++) last = await hit(ip, one);
+    assert.equal(last, 429);
+  } finally {
+    await new Promise<void>((r) => srv.close(() => r()));
+  }
+});
+
+test('global API limiter: rotating fake session cookies cannot exceed the per-network cap', async () => {
+  const { GLOBAL_API_PER_NETWORK_PER_MIN } = await import('../middleware/serverSecurity.ts');
+  const { srv, hit } = await globalLimiterApp();
+  try {
+    const ip = '203.0.113.151';
+    let blocked = 0;
+    for (let i = 0; i < GLOBAL_API_PER_NETWORK_PER_MIN + 5; i++) {
+      const status = await hit(ip, `satly_session=${crypto.randomBytes(32).toString('hex')}`);
+      if (status === 429) blocked += 1;
+    }
+    assert.equal(blocked, 5);
+  } finally {
+    await new Promise<void>((r) => srv.close(() => r()));
+  }
+});
