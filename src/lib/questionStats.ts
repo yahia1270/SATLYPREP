@@ -67,8 +67,12 @@ export function analyzeQuestionStats(input: QuestionStatsInput): QuestionStatsRo
 
   if (enough) {
     const isMc = input.questionType !== 'student_produced_response';
-    const popularWrong = top !== null && top.count > input.correct && (topWrongAnswerPct ?? 0) >= WRONG_KEY_TOP_WRONG_MIN_PCT;
-    const belowChance = isMc && accuracyPct < WRONG_KEY_MC_ACCURACY_BELOW_PCT;
+    const popularWrong =
+      top !== null && top.count > input.correct && top.count * 100 >= WRONG_KEY_TOP_WRONG_MIN_PCT * attempts;
+    // Below random guessing; hard questions with strong distractors can legitimately be there.
+    const isHardLabel = input.difficulty === 'hard' || input.difficulty === 'boss';
+    const belowChance =
+      isMc && !isHardLabel && input.correct * 100 < WRONG_KEY_MC_ACCURACY_BELOW_PCT * attempts;
     if (popularWrong || belowChance) flags.push('possible_wrong_key');
 
     const d = input.difficulty;

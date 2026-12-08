@@ -202,6 +202,7 @@ export function QuestionEngineModal({
   const [reportReason, setReportReason] = useState<QuestionReportReason | ''>('');
   const [reportDetails, setReportDetails] = useState('');
   const [reportSaved, setReportSaved] = useState(false);
+  const reportCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [desmosOpen, setDesmosOpen] = useState(false);
   const [referenceOpen, setReferenceOpen] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -418,6 +419,10 @@ export function QuestionEngineModal({
     setErrorMsg(null);
     setReportOpen(false);
     setReportSaved(false);
+    if (reportCloseTimer.current) {
+      clearTimeout(reportCloseTimer.current);
+      reportCloseTimer.current = null;
+    }
     setDesmosGuideOpen(false);
   }, [currentIdx]);
 
@@ -601,7 +606,8 @@ export function QuestionEngineModal({
       setReportSaved(true);
       setReportDetails('');
       setReportReason('');
-      setTimeout(() => {
+      if (reportCloseTimer.current) clearTimeout(reportCloseTimer.current);
+      reportCloseTimer.current = setTimeout(() => {
         setReportOpen(false);
         setReportSaved(false);
       }, 1800);

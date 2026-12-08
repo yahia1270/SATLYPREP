@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BarChart3, Pencil, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import {
@@ -38,23 +38,28 @@ export function AdminQuestionStatsPanel({ onEditQuestion }: { onEditQuestion: (q
   const [subject, setSubject] = useState<'' | 'math' | 'reading-writing'>('');
   const [flag, setFlag] = useState<FlagFilter>('any');
   const [minAttempts, setMinAttempts] = useState(MIN_ATTEMPTS_FOR_FLAGS);
+  // Typed value; applied on blur or Enter so each keystroke doesn't run the stats query.
+  const [minAttemptsText, setMinAttemptsText] = useState(String(MIN_ATTEMPTS_FOR_FLAGS));
+  const requestSeq = useRef(0);
   const [sort, setSort] = useState<'priority' | 'accuracy' | 'attempts'>('priority');
   const [data, setData] = useState<StatsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    const seq = ++requestSeq.current;
     setLoading(true);
     setError(null);
     const params = new URLSearchParams({ minAttempts: String(minAttempts), sort, limit: '200' });
     if (subject) params.set('subject', subject);
     if (flag) params.set('flag', flag);
     try {
-      setData(await apiFetch<StatsResponse>(`/api/admin/question-stats?${params.toString()}`));
+      const res = await apiFetch<StatsResponse>(`/api/admin/question-stats?${params.toString()}`);
+      if (seq === requestSeq.current) setData(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load question stats.');
+      if (seq === requestSeq.current) setError(err instanceof Error ? err.message : 'Failed to load question stats.');
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   }, [apiFetch, subject, flag, minAttempts, sort]);
 
@@ -104,8 +109,12 @@ export function AdminQuestionStatsPanel({ onEditQuestion }: { onEditQuestion: (q
               type="number"
               min={1}
               max={10000}
-              value={minAttempts}
-              onChange={(e) => setMinAttempts(Math.max(1, Number(e.target.value) || 1))}
+              value={minAttemptsText}
+              onChange={(e) => setMinAttemptsText(e.target.value)}
+              onBlur={() => setMinAttempts(Math.min(10000, Math.max(1, Math.floor(Number(minAttemptsText)) || 1)))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              }}
               className={`${selectClass} w-20 font-mono`}
             />
           </label>
@@ -154,7 +163,8 @@ export function AdminQuestionStatsPanel({ onEditQuestion }: { onEditQuestion: (q
                   </td>
                   <td className="py-2 px-3 capitalize">
                     {r.difficulty}
-                    {r.suggestedDifficulty && r.suggestedDifficulty !== r.difficulty && (
+                    {r.suggestedDifficulty &&
+                      r.suggestedDifficulty !== (r.difficulty === 'boss' ? 'hard' : r.difficulty) && (
                       <div className="text-slate-500 normal-case">data says {r.suggestedDifficulty}</div>
                     )}
                   </td>

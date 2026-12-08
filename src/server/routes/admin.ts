@@ -3674,8 +3674,11 @@ router.get('/reports', async (_req: AuthRequest, res) => {
 
     // Attach how students actually do on each reported question, so a report can be checked
     // against the numbers (e.g. "wrong key" + most students pick the same other choice).
-    const reportedIds = Array.from(new Set(rows.map((r) => r.report.questionId)));
-    const stats = await getQuestionStats({ questionIds: reportedIds, limit: 500 });
+    // Only open reports need the numbers; keeps this query small as old reports pile up.
+    const reportedIds = Array.from(
+      new Set(rows.filter((r) => r.report.status === 'open').map((r) => r.report.questionId))
+    );
+    const stats = await getQuestionStats({ questionIds: reportedIds, limit: Math.max(1, reportedIds.length) });
     const statsById = new Map(stats.rows.map((r) => [r.questionId, r]));
     res.json({
       reports: rows.map((r) => {

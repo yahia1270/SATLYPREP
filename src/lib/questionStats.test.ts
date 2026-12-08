@@ -51,6 +51,13 @@ test('multiple choice below random-guess accuracy is flagged even when wrong ans
   assert.ok(r.flags.includes('possible_wrong_key'));
 });
 
+test('a hard question with spread-out wrong answers is not called a wrong key', () => {
+  const r = analyzeQuestionStats(
+    base({ difficulty: 'hard', correct: 3, wrongAnswers: [{ answer: 'B', count: 6 }, { answer: 'C', count: 6 }, { answer: 'D', count: 5 }] })
+  );
+  assert.ok(!r.flags.includes('possible_wrong_key'));
+});
+
 test('grid-in with a popular wrong value is flagged; spread-out wrong values are not', () => {
   const popular = analyzeQuestionStats(
     base({ questionType: 'student_produced_response', correctAnswer: '12', choiceCounts: undefined, correct: 5, wrongAnswers: [{ answer: '-12', count: 12 }] })
