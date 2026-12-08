@@ -13,6 +13,7 @@ import {
 import { BarChart3, Clock, Flame, LogIn, RotateCcw, Target, TrendingUp } from 'lucide-react';
 import { peekStaleGet, useAuth } from '../context/AuthContext.tsx';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
+import { SkillReportPanel } from '../components/SkillReportPanel.tsx';
 
 interface AnalyticsPayload {
   analytics: {
@@ -259,6 +260,8 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
           </div>
         </div>
       </div>
+
+      <SkillReportPanel subject={tab} />
 
       {/* Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

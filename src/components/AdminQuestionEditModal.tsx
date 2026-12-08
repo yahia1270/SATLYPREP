@@ -1,5 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  EXPECTED_TIME_MAX_SEC,
+  EXPECTED_TIME_MIN_SEC,
+  SKILL_TAG_MAX_LENGTH,
+  defaultExpectedTimeSec,
+} from '../lib/skillPacing.ts';
+import {
   QUESTION_APPROVAL_APPROVED,
   QUESTION_APPROVAL_WAITING,
   type QuestionApprovalStatus,
@@ -59,6 +65,8 @@ export interface EditableAdminQuestion {
   correctChoice: string;
   explanation: string;
   hint?: string | null;
+  skillTag?: string | null;
+  expectedTimeSec?: number | null;
   hasDesmosGuide?: boolean;
   desmosImageUrl?: string | null;
   desmosGuideText?: string | null;
@@ -157,6 +165,10 @@ export function AdminQuestionEditModal({
   const [promptText, setPromptText] = useState<string>(initialQuestion?.promptText || '');
   const [explanation, setExplanation] = useState<string>(initialQuestion?.explanation || '');
   const [hint, setHint] = useState<string>(initialQuestion?.hint || '');
+  const [skillTag, setSkillTag] = useState<string>(initialQuestion?.skillTag || '');
+  const [expectedTimeText, setExpectedTimeText] = useState<string>(
+    initialQuestion?.expectedTimeSec ? String(initialQuestion.expectedTimeSec) : ''
+  );
   const [desmosGuideText, setDesmosGuideText] = useState<string>(
     initialQuestion?.desmosGuideText || ''
   );
@@ -244,6 +256,8 @@ export function AdminQuestionEditModal({
           setPromptText(q.promptText);
           setExplanation(q.explanation);
           setHint(q.hint || '');
+          setSkillTag(q.skillTag || '');
+          setExpectedTimeText(q.expectedTimeSec ? String(q.expectedTimeSec) : '');
           setDesmosGuideText(q.desmosGuideText || '');
           setDesmosGuideMediaUrl(q.desmosImageUrl || q.desmosGuideMediaUrl || '');
           setDesmosSignedPreview(q.desmosMediaPreviewUrl ?? null);
@@ -405,6 +419,8 @@ export function AdminQuestionEditModal({
         ...(isSpr ? { acceptedAnswers } : {}),
         explanation: trimmedExplanation,
         hint: hint.trim() || null,
+        skillTag: skillTag.trim() || null,
+        expectedTimeSec: expectedTimeText.trim() || null,
         desmosImageUrl: trimmedDesmosMediaUrl || null,
         desmosGuideText: desmosGuideText.trim() || null,
         desmosGuideMediaUrl: trimmedDesmosMediaUrl || null,
@@ -571,6 +587,55 @@ export function AdminQuestionEditModal({
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-3 gap-3 text-xs">
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="admin-skill-tag"
+                    className="block font-semibold text-slate-600 dark:text-slate-300 mb-1"
+                  >
+                    Skill Tag
+                  </label>
+                  <input
+                    id="admin-skill-tag"
+                    type="text"
+                    maxLength={SKILL_TAG_MAX_LENGTH}
+                    value={skillTag}
+                    onChange={(e) => setSkillTag(e.target.value)}
+                    placeholder="Blank = use the topic name"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    Used for the student weak-area report, e.g. "Count the solutions of a linear equation".
+                  </p>
+                </div>
+                <div>
+                  <label
+                    htmlFor="admin-expected-time"
+                    className="block font-semibold text-slate-600 dark:text-slate-300 mb-1"
+                  >
+                    Expected Time (seconds)
+                  </label>
+                  <input
+                    id="admin-expected-time"
+                    type="number"
+                    inputMode="numeric"
+                    min={EXPECTED_TIME_MIN_SEC}
+                    max={EXPECTED_TIME_MAX_SEC}
+                    step={1}
+                    value={expectedTimeText}
+                    onChange={(e) => setExpectedTimeText(e.target.value)}
+                    placeholder={`Default ${defaultExpectedTimeSec(
+                      curriculum?.subjects.find((s) => s.id === subjectId)?.slug,
+                      difficulty
+                    )}`}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    Blank = SAT pace for this subject and difficulty.
+                  </p>
                 </div>
               </div>
 

@@ -16,6 +16,8 @@ export async function ensureSchemaColumns(): Promise<void> {
       await db.execute(sql`ALTER TABLE "questions" ADD COLUMN IF NOT EXISTS "desmos_guide_text" text;`);
       await db.execute(sql`ALTER TABLE "questions" ADD COLUMN IF NOT EXISTS "desmos_guide_media_url" text;`);
       await db.execute(sql`ALTER TABLE "questions" ADD COLUMN IF NOT EXISTS "desmos_guide_media_type" text;`);
+      await db.execute(sql`ALTER TABLE "questions" ADD COLUMN IF NOT EXISTS "skill_tag" text;`);
+      await db.execute(sql`ALTER TABLE "questions" ADD COLUMN IF NOT EXISTS "expected_time_sec" integer;`);
       await db.execute(
         sql`ALTER TABLE "user_sessions" ADD COLUMN IF NOT EXISTS "firebase_auth_time" bigint;`
       );
