@@ -556,6 +556,8 @@ export const questionAttempts = pgTable(
     index('question_attempts_user_created_idx').on(table.userId, table.createdAt),
     index('question_attempts_session_user_idx').on(table.sessionId, table.userId),
     index('question_attempts_user_question_idx').on(table.userId, table.questionId),
+    // Admin per-question accuracy stats (first attempt per student per question).
+    index('question_attempts_question_user_created_idx').on(table.questionId, table.userId, table.createdAt),
   ]
 );
 

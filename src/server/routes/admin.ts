@@ -96,6 +96,7 @@ import { adminStudentGradesRouter, parseAndValidateImageDataUrl } from './studen
 import { QUESTION_LIST_COLUMNS } from '../helpers/questionColumns.ts';
 import { isSafeDesmosMediaUrl, resolveDesmosMediaKind } from '../../lib/desmosGuide.ts';
 import { sanitizeAccountUser } from './auth.ts';
+import { getQuestionStats } from '../helpers/questionStats.ts';
 import { applySkillTagImport, expectedTimeField, skillTagField } from '../helpers/skillTagImport.ts';
 
 const router = Router();
@@ -3723,10 +3724,64 @@ router.get('/reports', async (_req: AuthRequest, res) => {
       .innerJoin(questions, eq(reportedQuestions.questionId, questions.id))
       .orderBy(desc(reportedQuestions.createdAt));
 
-    res.json({ reports: rows });
+    // Attach how students actually do on each reported question, so a report can be checked
+    // against the numbers (e.g. "wrong key" + most students pick the same other choice).
+    // Only open reports need the numbers; keeps this query small as old reports pile up.
+    const reportedIds = Array.from(
+      new Set(rows.filter((r) => r.report.status === 'open').map((r) => r.report.questionId))
+    );
+    const stats = await getQuestionStats({ questionIds: reportedIds, limit: Math.max(1, reportedIds.length) });
+    const statsById = new Map(stats.rows.map((r) => [r.questionId, r]));
+    res.json({
+      reports: rows.map((r) => {
+        const st = statsById.get(r.report.questionId);
+        return {
+          ...r,
+          stats: st
+            ? {
+                attempts: st.attempts,
+                accuracyPct: st.accuracyPct,
+                topWrongAnswer: st.topWrongAnswer,
+                topWrongAnswerPct: st.topWrongAnswerPct,
+                suggestedDifficulty: st.suggestedDifficulty,
+                flags: st.flags,
+              }
+            : null,
+        };
+      }),
+    });
   } catch (error) {
     console.error('Error loading reports:', error);
     res.status(500).json({ error: 'Failed to load reported questions.' });
+  }
+});
+
+const questionStatsQuerySchema = z.object({
+  subject: z.enum(['math', 'reading-writing']).optional(),
+  flag: z.enum(['any', 'possible_wrong_key', 'harder_than_label', 'easier_than_label', 'open_reports']).optional(),
+  minAttempts: z.coerce.number().int().min(1).max(10_000).optional(),
+  sort: z.enum(['priority', 'accuracy', 'attempts']).optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+});
+
+// Per-question accuracy across students (first attempts, admins excluded) with flags for likely
+// wrong answer keys and mislabeled difficulty.
+router.get('/question-stats', async (req: AuthRequest, res) => {
+  try {
+    const parsed = questionStatsQuerySchema.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid filters.' });
+    const q = parsed.data;
+    const result = await getQuestionStats({
+      subjectSlug: q.subject,
+      flag: q.flag,
+      minAttempts: q.minAttempts ?? 5,
+      sort: q.sort,
+      limit: q.limit ?? 100,
+    });
+    res.json(result);
+  } catch (error) {
+    console.error('Error loading question stats:', error);
+    res.status(500).json({ error: 'Failed to load question stats.' });
   }
 });
 

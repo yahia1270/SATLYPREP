@@ -59,6 +59,9 @@ export async function ensureSchemaColumns(): Promise<void> {
           "created_at" timestamp DEFAULT now() NOT NULL
         );
       `);
+      await db.execute(
+        sql`CREATE INDEX IF NOT EXISTS "question_attempts_question_user_created_idx" ON "question_attempts" ("question_id", "user_id", "created_at");`
+      );
       await ensureDiscountRedemptionGuards();
     })().catch((err) => {
       schemaPromise = null;

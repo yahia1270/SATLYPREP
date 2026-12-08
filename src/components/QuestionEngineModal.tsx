@@ -1,4 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  QUESTION_REPORT_DETAILS_MAX,
+  QUESTION_REPORT_REASONS,
+  type QuestionReportReason,
+} from '../lib/questionReports.ts';
 import { clearEngineSession, loadEngineSession, saveEngineSession } from '../lib/engineSession.ts';
 import { QuestionDiagram } from './QuestionDiagram.tsx';
 import { SprAnswerInput } from './SprAnswerInput.tsx';
@@ -194,9 +199,10 @@ export function QuestionEngineModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [summaryMode, setSummaryMode] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
-  const [reportReason, setReportReason] = useState('Typo or formatting issue');
+  const [reportReason, setReportReason] = useState<QuestionReportReason | ''>('');
   const [reportDetails, setReportDetails] = useState('');
   const [reportSaved, setReportSaved] = useState(false);
+  const reportCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [desmosOpen, setDesmosOpen] = useState(false);
   const [referenceOpen, setReferenceOpen] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -413,6 +419,10 @@ export function QuestionEngineModal({
     setErrorMsg(null);
     setReportOpen(false);
     setReportSaved(false);
+    if (reportCloseTimer.current) {
+      clearTimeout(reportCloseTimer.current);
+      reportCloseTimer.current = null;
+    }
     setDesmosGuideOpen(false);
   }, [currentIdx]);
 
@@ -583,19 +593,28 @@ export function QuestionEngineModal({
     }
   }, [apiFetch, currentQ, refreshAccount]);
 
+  const [reportSending, setReportSending] = useState(false);
   const submitReport = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentQ) return;
+    if (!currentQ || !reportReason || reportSending) return;
+    setReportSending(true);
     try {
       await apiFetch(`/api/question-bank/report/${currentQ.id}`, {
         method: 'POST',
-        body: JSON.stringify({ reason: reportReason, details: reportDetails }),
+        body: JSON.stringify({ reason: reportReason, details: reportDetails.trim() || undefined }),
       });
       setReportSaved(true);
       setReportDetails('');
-      setTimeout(() => setReportOpen(false), 1200);
+      setReportReason('');
+      if (reportCloseTimer.current) clearTimeout(reportCloseTimer.current);
+      reportCloseTimer.current = setTimeout(() => {
+        setReportOpen(false);
+        setReportSaved(false);
+      }, 1800);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to submit report');
+    } finally {
+      setReportSending(false);
     }
   };
 
@@ -950,11 +969,14 @@ export function QuestionEngineModal({
             </button>
           )}
           <button
+            type="button"
             onClick={() => setReportOpen((o) => !o)}
-            title="Report an issue with this question"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Report a problem with this question"
+            aria-expanded={reportOpen}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
           >
-            <Flag className="h-4 w-4" />
+            <Flag className="h-3.5 w-3.5" />
+            <span>Report</span>
           </button>
           {hasDesmosGuide(currentQ) && (
             <button
@@ -977,32 +999,49 @@ export function QuestionEngineModal({
           onSubmit={submitReport}
           className="px-5 py-3 bg-amber-50/70 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-900 flex flex-wrap items-center gap-3 text-xs"
         >
-          <span className="font-semibold text-amber-900 dark:text-amber-200">
-            Report {currentQ.code}:
-          </span>
-          <select
-            value={reportReason}
-            onChange={(e) => setReportReason(e.target.value)}
-            className="px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200"
-          >
-            <option>Typo or formatting issue</option>
-            <option>Answer key or explanation concern</option>
-            <option>Incorrect topic classification</option>
-            <option>Missing diagram or math notation</option>
-          </select>
-          <input
-            type="text"
-            placeholder="Optional details..."
-            value={reportDetails}
-            onChange={(e) => setReportDetails(e.target.value)}
-            className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
-          />
-          <button
-            type="submit"
-            className="px-3 py-1.5 rounded-md bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold"
-          >
-            {reportSaved ? 'Reported!' : 'Submit Report'}
-          </button>
+          {reportSaved ? (
+            <span role="status" className="font-semibold text-emerald-700 dark:text-emerald-300">
+              Thanks! Our team will check {currentQ.code}.
+            </span>
+          ) : (
+            <>
+              <label htmlFor="report-reason" className="font-semibold text-amber-900 dark:text-amber-200">
+                What&apos;s wrong with {currentQ.code}?
+              </label>
+              <select
+                id="report-reason"
+                required
+                value={reportReason}
+                onChange={(e) => setReportReason(e.target.value as QuestionReportReason | '')}
+                className="px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200"
+              >
+                <option value="" disabled>
+                  Choose a reason
+                </option>
+                {QUESTION_REPORT_REASONS.map((r) => (
+                  <option key={r.code} value={r.code}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                aria-label="Details (optional)"
+                placeholder="Details (optional), e.g. which answer you think is right"
+                maxLength={QUESTION_REPORT_DETAILS_MAX}
+                value={reportDetails}
+                onChange={(e) => setReportDetails(e.target.value)}
+                className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+              />
+              <button
+                type="submit"
+                disabled={!reportReason || reportSending}
+                className="px-3 py-1.5 rounded-md bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold disabled:opacity-50"
+              >
+                {reportSending ? 'Sending…' : 'Send report'}
+              </button>
+            </>
+          )}
         </form>
       )}
 
