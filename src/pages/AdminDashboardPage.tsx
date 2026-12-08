@@ -39,6 +39,9 @@ import { getUsernameCooldownStatus } from '../lib/usernameValidation.ts';
 import { AdminSurveysTab } from '../components/AdminSurveysTab.tsx';
 import { AdminStudentGradesPanel } from '../components/AdminStudentGradesPanel.tsx';
 import { AdminNewsTab } from '../components/AdminNewsTab.tsx';
+import { AdminQuestionStatsPanel } from '../components/AdminQuestionStatsPanel.tsx';
+import { questionReportReasonLabel } from '../lib/questionReports.ts';
+import { QUESTION_STATS_FLAG_LABELS, type QuestionStatsFlag } from '../lib/questionStats.ts';
 import {
   AdminQuestionEditModal,
   type CurriculumData,
@@ -210,10 +213,18 @@ function formatAdminRemaining(endIso: string | null): string {
 }
 
 interface AdminReport {
-  report: { id: number; reason: string; details: string | null; status: 'open' | 'reviewed' | 'resolved'; createdAt: string };
+  report: { id: number; questionId: number; reason: string; details: string | null; status: 'open' | 'reviewed' | 'resolved'; createdAt: string };
   userEmail: string;
   questionCode: string;
   questionPrompt: string;
+  stats: {
+    attempts: number;
+    accuracyPct: number;
+    topWrongAnswer: string | null;
+    topWrongAnswerPct: number | null;
+    suggestedDifficulty: 'easy' | 'medium' | 'hard' | null;
+    flags: QuestionStatsFlag[];
+  } | null;
 }
 
 interface AdminDiscountCode {
@@ -5952,12 +5963,34 @@ export function AdminDashboardPage({
                   >
                     <div>
                       <div className="font-semibold text-slate-900 dark:text-white">
-                        {r.questionCode} · {r.report.reason}
+                        {r.questionCode} · {questionReportReasonLabel(r.report.reason)}
                       </div>
                       <div className="text-slate-500 mt-0.5">
                         By {r.userEmail} {r.report.details ? `— "${r.report.details}"` : ''}
                       </div>
+                      <div className="text-slate-500 mt-0.5 tabular-nums">
+                        {r.stats && r.stats.attempts > 0
+                          ? `${r.stats.accuracyPct}% of ${r.stats.attempts} students correct${
+                              r.stats.topWrongAnswer
+                                ? ` · most common wrong answer ${r.stats.topWrongAnswer} (${r.stats.topWrongAnswerPct}%)`
+                                : ''
+                            }`
+                          : 'No student answers yet'}
+                        {r.stats?.flags.includes('possible_wrong_key') && (
+                          <span className="ml-2 rounded-full px-2 py-0.5 font-semibold bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300">
+                            {QUESTION_STATS_FLAG_LABELS.possible_wrong_key}
+                          </span>
+                        )}
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => openEditQuestion(r.report.questionId)}
+                      className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      Edit question
+                    </button>
                     <select
                       value={r.report.status}
                       onChange={async (e) => {
@@ -5978,6 +6011,8 @@ export function AdminDashboardPage({
               </div>
             )}
           </div>
+
+          <AdminQuestionStatsPanel onEditQuestion={(id) => openEditQuestion(id)} />
         </div>
       )}
 

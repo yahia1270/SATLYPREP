@@ -54,6 +54,7 @@ import {
   trackQuestionExtractionVolume,
 } from '../helpers/securityAudit.ts';
 import { plausibleTimeAvg, resolveServerTimedMs } from '../helpers/answerTiming.ts';
+import { QUESTION_REPORT_DETAILS_MAX, QUESTION_REPORT_REASON_CODES } from '../../lib/questionReports.ts';
 
 import {
   QUESTION_DESMOS_GUIDE_COLUMNS,
@@ -1766,7 +1767,19 @@ router.get('/mistakes', requireAuth, reviewReadLimiter, async (req: AuthRequest,
 });
 
 // Report question
-router.post('/report/:questionId', requireAuth, async (req: AuthRequest, res) => {
+const reportLimiter = createAuditedRateLimiter({
+  bucket: 'qb:report',
+  windowMs: 10 * 60_000,
+  maxAttempts: 10,
+  message: 'You have sent several reports recently. Please wait a few minutes before sending another.',
+});
+
+const reportSchema = z.object({
+  reason: z.enum(QUESTION_REPORT_REASON_CODES),
+  details: z.string().trim().max(QUESTION_REPORT_DETAILS_MAX).optional(),
+});
+
+router.post('/report/:questionId', requireAuth, reportLimiter, async (req: AuthRequest, res) => {
   try {
     const userId = req.dbUser!.id;
     const isAdmin = isAdminUser(req.dbUser, req.twoFactorVerified, req.adminGateVerified);
@@ -1774,13 +1787,9 @@ router.post('/report/:questionId', requireAuth, async (req: AuthRequest, res) =>
     if (!questionId) {
       return res.status(400).json({ error: 'Invalid question ID.' });
     }
-    const schema = z.object({
-      reason: z.string().min(2).max(120),
-      details: z.string().max(1000).optional(),
-    });
-    const parsed = schema.safeParse(req.body);
+    const parsed = reportSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Please provide a valid report reason.' });
+      return res.status(400).json({ error: 'Please choose what is wrong with the question.' });
     }
 
     const [question] = await db
@@ -1796,13 +1805,35 @@ router.post('/report/:questionId', requireAuth, async (req: AuthRequest, res) =>
       return res.status(403).json({ error: 'This question is not accessible.' });
     }
 
+    const details = parsed.data.details || null;
+    // One open report per student per question: a second report updates the first instead of
+    // piling up duplicates in the admin queue.
+    const [existing] = await db
+      .select({ id: reportedQuestions.id })
+      .from(reportedQuestions)
+      .where(
+        and(
+          eq(reportedQuestions.userId, userId),
+          eq(reportedQuestions.questionId, questionId),
+          eq(reportedQuestions.status, 'open')
+        )
+      )
+      .limit(1);
+    if (existing) {
+      await db
+        .update(reportedQuestions)
+        .set({ reason: parsed.data.reason, details })
+        .where(eq(reportedQuestions.id, existing.id));
+      return res.json({ reported: true, updated: true });
+    }
+
     await db.insert(reportedQuestions).values({
       userId,
       questionId,
       reason: parsed.data.reason,
-      details: parsed.data.details || null,
+      details,
     });
-    res.json({ reported: true });
+    res.json({ reported: true, updated: false });
   } catch (error) {
     console.error('Error reporting question:', error);
     res.status(500).json({ error: 'Failed to submit report.' });
