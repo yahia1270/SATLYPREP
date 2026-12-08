@@ -195,6 +195,7 @@ export function buildSkillReport(attempts: SkillAttemptInput[]): SkillReport {
   type Acc = {
     subjectSlug: string;
     topicName: string;
+    topics: Set<string>;
     attempts: number;
     correct: number;
     timed: number;
@@ -211,10 +212,11 @@ export function buildSkillReport(attempts: SkillAttemptInput[]): SkillReport {
     const key = `${a.subjectSlug}\u0000${a.skill}`;
     let acc = bySkill.get(key);
     if (!acc) {
-      acc = { subjectSlug: a.subjectSlug, topicName: a.topicName, attempts: 0, correct: 0, timed: 0, timeSum: 0, ratioSum: 0, expectedSum: 0 };
+      acc = { subjectSlug: a.subjectSlug, topicName: a.topicName, topics: new Set(), attempts: 0, correct: 0, timed: 0, timeSum: 0, ratioSum: 0, expectedSum: 0 };
       bySkill.set(key, acc);
     }
     acc.attempts += 1;
+    acc.topics.add(a.topicName);
     acc.expectedSum += a.expectedTimeSec;
     if (a.isCorrect) {
       acc.correct += 1;
@@ -242,7 +244,8 @@ export function buildSkillReport(attempts: SkillAttemptInput[]): SkillReport {
     skills.push({
       skill,
       subjectSlug: acc.subjectSlug,
-      topicName: acc.topicName,
+      // A tag that spans several topics shows no single topic.
+      topicName: acc.topics.size === 1 ? acc.topicName : skill,
       attempts: acc.attempts,
       correct: acc.correct,
       accuracyPct,

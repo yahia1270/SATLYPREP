@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { questionAttempts, questions, subjects, topics } from '../../db/schema.ts';
 import { isPlausibleSolveTime } from './answerTiming.ts';
@@ -37,13 +37,16 @@ export async function getSkillReport(
     .innerJoin(questions, eq(questionAttempts.questionId, questions.id))
     .innerJoin(topics, eq(questions.topicId, topics.id))
     .innerJoin(subjects, eq(questions.subjectId, subjects.id))
-    .where(eq(questionAttempts.userId, userId))
+    .where(
+      subjectSlug
+        ? and(eq(questionAttempts.userId, userId), eq(subjects.slug, subjectSlug))
+        : eq(questionAttempts.userId, userId)
+    )
     .orderBy(desc(questionAttempts.createdAt))
     .limit(SKILL_REPORT_ATTEMPT_WINDOW);
 
   const inputs: SkillAttemptInput[] = [];
   for (const r of rows) {
-    if (subjectSlug && r.subjectSlug !== subjectSlug) continue;
     inputs.push({
       skill: resolveSkillLabel(r.skillTag, r.topicName),
       subjectSlug: r.subjectSlug,

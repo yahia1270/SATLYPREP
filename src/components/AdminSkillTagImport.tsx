@@ -66,6 +66,7 @@ export function AdminSkillTagImport() {
     Papa.parse(file, {
       header: true,
       skipEmptyLines: true,
+      transformHeader: (h) => h.trim(),
       complete: (parsed) => {
         const next = toSkillTagRows(parsed.data as Array<Record<string, unknown>>);
         setRows(next);
