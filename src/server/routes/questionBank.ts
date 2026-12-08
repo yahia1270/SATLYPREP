@@ -57,6 +57,12 @@ import { plausibleTimeAvg, resolveServerTimedMs } from '../helpers/answerTiming.
 import { QUESTION_REPORT_DETAILS_MAX, QUESTION_REPORT_REASON_CODES } from '../../lib/questionReports.ts';
 
 import {
+  getPublishedQuestionCatalog,
+  getQuestionTaxonomy,
+  PRACTICE_CATALOG_COLUMNS,
+  type CatalogQuestion,
+} from '../helpers/questionCatalogCache.ts';
+import {
   QUESTION_DESMOS_GUIDE_COLUMNS,
   QUESTION_LIST_COLUMNS,
 } from '../helpers/questionColumns.ts';
@@ -653,33 +659,27 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
       });
     }
 
+    // Subjects/topics and the published catalog come from a short-lived in-memory cache
+    // (questionCatalogCache.ts): reading ~5,500 rows per start exhausted the DB pool under load.
+    const taxonomy = await getQuestionTaxonomy();
     let subjectId: number | null = null;
     if (input.subjectSlug) {
-      const [subj] = await db
-        .select()
-        .from(subjects)
-        .where(eq(subjects.slug, input.subjectSlug))
-        .limit(1);
+      const subj = taxonomy.subjects.find((s) => s.slug === input.subjectSlug);
       if (!subj) return res.status(404).json({ error: 'Subject not found.' });
       subjectId = subj.id;
     }
 
-    const rawQuestions = await db
-      .select(QUESTION_LIST_COLUMNS)
-      .from(questions)
-      .where(
-        subjectId
-          ? isAdmin
-            ? eq(questions.subjectId, subjectId)
-            : and(
-                eq(questions.subjectId, subjectId),
-                eq(questions.isPublished, true),
-                eq(questions.approvalStatus, 'approved')
-              )
-          : isAdmin
-          ? undefined
-          : and(eq(questions.isPublished, true), eq(questions.approvalStatus, 'approved'))
-      );
+    let rawQuestions: readonly CatalogQuestion[];
+    if (isAdmin) {
+      // Administrators see unpublished and pending questions, always read live.
+      rawQuestions = await db
+        .select(PRACTICE_CATALOG_COLUMNS)
+        .from(questions)
+        .where(subjectId ? eq(questions.subjectId, subjectId) : undefined);
+    } else {
+      const catalog = await getPublishedQuestionCatalog();
+      rawQuestions = subjectId ? catalog.filter((q) => q.subjectId === subjectId) : catalog;
+    }
 
     // Questions of a full-length test the student has in progress are never practiced meanwhile.
     const examLocked = isAdmin ? new Set<number>() : await getExamLockedQuestionIds(userId);
@@ -698,20 +698,42 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
     );
 
     const userAttempts = await db
-      .select()
+      .select({
+        questionId: questionAttempts.questionId,
+        isCorrect: questionAttempts.isCorrect,
+        sessionId: questionAttempts.sessionId,
+      })
       .from(questionAttempts)
       .where(eq(questionAttempts.userId, userId))
       .orderBy(desc(questionAttempts.createdAt));
 
     const userBookmarks = await db
-      .select()
+      .select({ questionId: bookmarks.questionId })
       .from(bookmarks)
       .where(eq(bookmarks.userId, userId));
 
-    const userSessions = await db
-      .select({ id: practiceSessions.id, configJson: practiceSessions.configJson })
-      .from(practiceSessions)
-      .where(eq(practiceSessions.userId, userId));
+    // Only the sessions that hold a question's latest attempt matter for "recovered" status.
+    const latestSessionIds = new Set<number>();
+    {
+      const seenQuestions = new Set<number>();
+      for (const a of userAttempts) {
+        if (seenQuestions.has(a.questionId)) continue;
+        seenQuestions.add(a.questionId);
+        if (a.sessionId != null) latestSessionIds.add(a.sessionId);
+      }
+    }
+    const userSessions =
+      latestSessionIds.size > 0
+        ? await db
+            .select({ id: practiceSessions.id, configJson: practiceSessions.configJson })
+            .from(practiceSessions)
+            .where(
+              and(
+                eq(practiceSessions.userId, userId),
+                inArray(practiceSessions.id, [...latestSessionIds])
+              )
+            )
+        : [];
 
     const recoveredBySession = new Map<number, Set<number>>();
     for (const s of userSessions) {
@@ -942,12 +964,9 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
       .from(answerChoices)
       .where(inArray(answerChoices.questionId, selectedIds));
 
-    const allSubjects = await db.select().from(subjects);
-    const allDomains = await db.select().from(domains);
-    const allTopics = await db.select().from(topics);
-    const subjMap = new Map(allSubjects.map((s) => [s.id, s.name]));
-    const domMap = new Map(allDomains.map((d) => [d.id, d.name]));
-    const topMap = new Map(allTopics.map((t) => [t.id, t.name]));
+    const subjMap = new Map(taxonomy.subjects.map((s) => [s.id, s.name]));
+    const domMap = new Map(taxonomy.domains.map((d) => [d.id, d.name]));
+    const topMap = new Map(taxonomy.topics.map((t) => [t.id, t.name]));
 
     const formattedQuestions = selected.map((q) => {
       const st = attemptStats.get(q.id);

@@ -198,15 +198,17 @@ export function createAuditedRateLimiter(options: {
   windowMs: number;
   maxAttempts: number;
   message?: string;
+  keyFn?: (req: Request) => string;
 }) {
+  const keyFn = options.keyFn ?? userAwareKey;
   return createRateLimiter({
     bucket: options.bucket,
     windowMs: options.windowMs,
     maxAttempts: options.maxAttempts,
-    keyFn: userAwareKey,
+    keyFn,
     message: options.message,
     onLimitReached: (req: Request, status: RateLimitStatus) => {
-      const cooldownKey = `rl:${options.bucket}:${userAwareKey(req)}`;
+      const cooldownKey = `rl:${options.bucket}:${keyFn(req)}`;
       if (isCooldownActive(cooldownKey, 30 * 1000)) return;
       void logSecurityEvent({
         eventType: 'RATE_LIMIT_EXCEEDED',

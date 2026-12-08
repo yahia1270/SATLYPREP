@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { getClientIp } from './rateLimit.ts';
 import { createAuditedRateLimiter, logSecurityEvent } from '../helpers/securityAudit.ts';
@@ -430,12 +431,55 @@ export function wafGuardMiddleware(req: Request, res: Response, next: NextFuncti
   next();
 }
 
-export const globalApiDdosLimiter = createAuditedRateLimiter({
+// The global API limiter runs before authentication, so it used to key on IP alone: a class on
+// one school Wi-Fi or carrier-NAT IP shared 240 requests a minute (~60 students opening the app).
+// Now each browser session gets its own budget, and the network as a whole gets a larger one.
+// A forged or random session cookie only moves a client into another per-client bucket; the
+// per-network cap still bounds what one IP can send.
+export const GLOBAL_API_PER_CLIENT_PER_MIN = 240;
+export const GLOBAL_API_PER_NETWORK_PER_MIN = 3000;
+const GLOBAL_API_MESSAGE =
+  'Too many requests detected from your connection. Please slow down and try again shortly.';
+
+function sessionCookieValue(req: Request): string {
+  const header = req.headers.cookie;
+  if (!header) return '';
+  const m = /(?:^|;\s*)satly_session=([^;]+)/.exec(header);
+  return m ? m[1].trim() : '';
+}
+
+export function globalApiClientKey(req: Request): string {
+  const ip = getClientIp(req);
+  const raw = sessionCookieValue(req);
+  if (raw.length >= 32) {
+    const digest = crypto.createHash('sha256').update(raw).digest('hex').slice(0, 32);
+    return `s:${digest}:${ip}`;
+  }
+  return `ip:${ip}`;
+}
+
+const globalApiPerClientLimiter = createAuditedRateLimiter({
   bucket: 'global-api-ddos',
   windowMs: 60 * 1000,
-  maxAttempts: 240,
-  message: 'Too many requests detected from your connection. Please slow down and try again shortly.',
+  maxAttempts: GLOBAL_API_PER_CLIENT_PER_MIN,
+  message: GLOBAL_API_MESSAGE,
+  keyFn: globalApiClientKey,
 });
+
+const globalApiPerNetworkLimiter = createAuditedRateLimiter({
+  bucket: 'global-api-ddos-network',
+  windowMs: 60 * 1000,
+  maxAttempts: GLOBAL_API_PER_NETWORK_PER_MIN,
+  message: GLOBAL_API_MESSAGE,
+  keyFn: (req) => `ip:${getClientIp(req)}`,
+});
+
+export function globalApiDdosLimiter(req: Request, res: Response, next: NextFunction) {
+  globalApiPerNetworkLimiter(req, res, (err?: unknown) => {
+    if (err) return next(err);
+    return globalApiPerClientLimiter(req, res, next);
+  });
+}
 
 export function apiErrorHandler(
   err: unknown,

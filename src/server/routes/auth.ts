@@ -101,10 +101,19 @@ export function sanitizeAccountUser<T extends Record<string, unknown>>(
   return safe;
 }
 
+// Sign-ins are limited per account (SESSION_MINT_PER_ACCOUNT, checked after the Firebase token is
+// verified) and only loosely per IP. A whole class behind one school Wi-Fi or a mobile carrier NAT
+// shares one IP, and the old 25-per-IP limit refused the 26th student. The per-IP cap still stops
+// one machine from spraying forged tokens.
+export const SESSION_MINT_PER_IP = 300;
+export const LOGIN_ATTEMPT_PER_IP = 300;
+export const SESSION_MINT_PER_ACCOUNT = 20;
+const SESSION_MINT_WINDOW_MS = 15 * 60 * 1000;
+
 const sessionMintLimiter = createRateLimiter({
   bucket: 'auth-session',
-  maxAttempts: 25,
-  windowMs: 15 * 60 * 1000,
+  maxAttempts: SESSION_MINT_PER_IP,
+  windowMs: SESSION_MINT_WINDOW_MS,
   message: 'Too many sign-in attempts. Please wait a few minutes before trying again.',
   onLimitReached: (req, status) => {
     logAuditedAlert(`auth-rl:session:${getClientIp(req)}`, 60_000, {
@@ -241,11 +250,13 @@ router.post('/login-attempt', async (req, res) => {
   const normEmail = parsed.data.email.toLowerCase();
   const attemptKey = `${ip}:${normEmail}`;
 
-  // Enforce overall login endpoint throughput per IP
+  // Overall throughput per IP. Each sign-in makes 2 calls (check + success), and a class on one
+  // school or carrier-NAT IP shares this budget, so it is generous; per-account limits below
+  // (login-fail, login-check, keyed IP + email) and recordLoginFailure stop guessing.
   const ipBudget = consumeRateLimit({
     bucket: 'login-ip',
     key: ip,
-    maxAttempts: 30,
+    maxAttempts: LOGIN_ATTEMPT_PER_IP,
     windowMs: 15 * 60 * 1000,
   });
   if (!ipBudget.allowed) {
@@ -633,6 +644,21 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
 
   try {
     const decoded = await adminAuth.verifyIdToken(token);
+    const accountBudget = consumeRateLimit({
+      bucket: 'auth-session-account',
+      key: decoded.uid,
+      windowMs: SESSION_MINT_WINDOW_MS,
+      maxAttempts: SESSION_MINT_PER_ACCOUNT,
+      increment: true,
+    });
+    if (!accountBudget.allowed) {
+      res.setHeader('Retry-After', String(accountBudget.retryAfterSeconds));
+      return res.status(429).json({
+        error: 'Too many sign-in attempts. Please wait a few minutes before trying again.',
+        code: 'RATE_LIMITED',
+        retryAfterSeconds: accountBudget.retryAfterSeconds,
+      });
+    }
     const isPasswordProvider = decoded.firebase?.sign_in_provider === 'password';
     const signInAtMs = (decoded.auth_time || 0) * 1000;
     const ticketEmail = decoded.email || '';

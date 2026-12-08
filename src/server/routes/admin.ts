@@ -1,4 +1,5 @@
 import { Router, type Response } from 'express';
+import { invalidateQuestionCatalog } from '../helpers/questionCatalogCache.ts';
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
@@ -104,6 +105,14 @@ const router = Router();
 const MAX_ADMIN_QUESTION_PAGE_LIMIT = 200;
 
 router.use(requireAuth, requireAdmin, verifiedAdminRateLimit);
+// Any admin write may change questions or the taxonomy: drop this instance's practice catalog
+// cache once the response is sent (other instances pick it up within CATALOG_TTL_MS).
+router.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.on('finish', () => invalidateQuestionCatalog());
+  }
+  next();
+});
 router.use('/desmos-media', createAdminDesmosMediaRouter({ storage: getMediaStorage }));
 // Every state-changing admin request is recorded (route, target, outcome; never bodies).
 router.use(adminActionAudit((p) => void logSecurityEvent(p)));
