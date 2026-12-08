@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Papa from 'papaparse';
+import { AdminSkillTagImport } from '../components/AdminSkillTagImport.tsx';
 import {
   Ban,
   Calendar,
@@ -1450,6 +1451,12 @@ export function AdminDashboardPage({
       out.desmosImageUrl = String(row.desmos_image_url ?? '').trim();
     }
     delete out.desmos_image_url;
+    if (row.skill_tag !== undefined && row.skillTag === undefined) out.skillTag = row.skill_tag;
+    if (row.expected_time_sec !== undefined && row.expectedTimeSec === undefined) {
+      out.expectedTimeSec = row.expected_time_sec;
+    }
+    delete out.skill_tag;
+    delete out.expected_time_sec;
     const guideTypeRaw = String(row.desmosGuideMediaType ?? '').trim().toLowerCase();
     if (!guideTypeRaw) {
       delete out.desmosGuideMediaType;
@@ -4367,6 +4374,8 @@ export function AdminDashboardPage({
             </span>
             <input type="file" accept=".csv,.json" onChange={handleFileUpload} className="hidden" />
           </label>
+
+          <AdminSkillTagImport />
 
           {importRows.length > 0 && (
             <div className="space-y-3">

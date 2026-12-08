@@ -60,6 +60,7 @@ import { getHiddenTabs } from '../helpers/uiSettings.ts';
 import { isUserTargetedByNews, isUserTargetedBySurvey } from '../../lib/targeting.ts';
 import { createAuditedRateLimiter, monitorEmitter } from '../helpers/securityAudit.ts';
 import { checkTrialVolume } from '../helpers/securityMonitor.ts';
+import { getSkillReport } from '../helpers/skillReport.ts';
 import { createRateLimiter } from '../middleware/rateLimit.ts';
 import {
   isPaymobConfigured,
@@ -509,6 +510,30 @@ router.get('/analytics', requireAuth, async (req: AuthRequest, res) => {
   } catch (error) {
     console.error('Error in GET /api/account/analytics:', error);
     res.status(500).json({ error: 'Failed to load analytics.' });
+  }
+});
+
+const skillReportLimiter = createAuditedRateLimiter({
+  bucket: 'account:skill-report',
+  windowMs: 60_000,
+  maxAttempts: 30,
+  message: 'Too many report requests. Please wait a moment.',
+});
+
+const skillReportQuerySchema = z.object({
+  subject: z.enum(['math', 'reading-writing']).optional(),
+});
+
+// Weak-area and pacing report built from the signed-in student's own attempts.
+router.get('/skill-report', requireAuth, skillReportLimiter, async (req: AuthRequest, res) => {
+  try {
+    const parsed = skillReportQuerySchema.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid subject.' });
+    const report = await getSkillReport(req.dbUser!.id, parsed.data.subject);
+    res.json({ report });
+  } catch (error) {
+    console.error('Error in GET /api/account/skill-report:', error);
+    res.status(500).json({ error: 'Failed to load skill report.' });
   }
 });
 
