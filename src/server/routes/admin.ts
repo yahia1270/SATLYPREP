@@ -97,6 +97,7 @@ import { QUESTION_LIST_COLUMNS } from '../helpers/questionColumns.ts';
 import { isSafeDesmosMediaUrl, resolveDesmosMediaKind } from '../../lib/desmosGuide.ts';
 import { sanitizeAccountUser } from './auth.ts';
 import { getQuestionStats } from '../helpers/questionStats.ts';
+import { applySkillTagImport, expectedTimeField, skillTagField } from '../helpers/skillTagImport.ts';
 
 const router = Router();
 
@@ -698,6 +699,8 @@ async function sendQuestionsExport(req: AuthRequest, res: Response, filters: Que
       'desmosGuideText',
       'desmosGuideMediaUrl',
       'desmosGuideMediaType',
+      'skillTag',
+      'expectedTimeSec',
     ];
 
     const lines = [headers.join(',')];
@@ -735,6 +738,8 @@ async function sendQuestionsExport(req: AuthRequest, res: Response, filters: Que
         q.desmosGuideText ?? '',
         exportedDesmosUrl,
         q.desmosGuideMediaType ?? '',
+        q.skillTag ?? '',
+        q.expectedTimeSec === null || q.expectedTimeSec === undefined ? '' : String(q.expectedTimeSec),
       ];
       lines.push(rowValues.map(escapeCsvCell).join(','));
     }
@@ -855,6 +860,8 @@ const questionPayloadSchema = z.object({
     .nullable()
     .optional(),
   desmosGuideMediaType: z.enum(['image', 'video']).nullable().optional(),
+  skillTag: skillTagField,
+  expectedTimeSec: expectedTimeField,
   isPublished: z.boolean().default(true),
   approvalStatus: z.enum([QUESTION_APPROVAL_APPROVED, QUESTION_APPROVAL_WAITING]).default(QUESTION_APPROVAL_APPROVED),
   isPremium: z.boolean().default(false),
@@ -981,6 +988,8 @@ router.post('/questions', async (req: AuthRequest, res) => {
           desmosGuideMediaType: resolvedDesmosMediaUrl
             ? d.desmosGuideMediaType ?? resolveDesmosMediaKind(resolvedDesmosMediaUrl)
             : null,
+          skillTag: d.skillTag ?? null,
+          expectedTimeSec: d.expectedTimeSec ?? null,
           isPublished: effectivePublished,
           approvalStatus: effectiveApprovalStatus,
           isPremium: d.isPremium,
@@ -1399,6 +1408,9 @@ const bulkImportRowSchema = z.object({
       if (s === 'video') return 'video';
       return val;
     }, z.enum(['image', 'video']).nullable().optional()),
+  // Optional: absent column = leave the stored value alone; blank cell = clear it.
+  skillTag: skillTagField,
+  expectedTimeSec: expectedTimeField,
 });
 
 type BulkImportRowInput = z.infer<typeof bulkImportRowSchema>;
@@ -1749,6 +1761,17 @@ async function analyzeBulkImportRows(
     if (r.desmosGuideText !== undefined) {
       pushIfChanged('desmosGuideText', 'Desmos Guide Text', existing.desmosGuideText, r.desmosGuideText);
     }
+    if (r.skillTag !== undefined) {
+      pushIfChanged('skillTag', 'Skill Tag', existing.skillTag, r.skillTag);
+    }
+    if (r.expectedTimeSec !== undefined) {
+      pushIfChanged(
+        'expectedTimeSec',
+        'Expected Time (s)',
+        existing.expectedTimeSec === null ? null : String(existing.expectedTimeSec),
+        r.expectedTimeSec === null ? null : String(r.expectedTimeSec)
+      );
+    }
     if (r.desmosImageUrl !== undefined || r.desmosGuideMediaUrl !== undefined) {
       pushIfChanged(
         'desmosImageUrl',
@@ -1768,6 +1791,31 @@ async function analyzeBulkImportRows(
     computeQuestionDiffs,
   };
 }
+
+/**
+ * Sets only skill tags and expected times, matched by question code (see applySkillTagImport).
+ * Never touches question content, answers, difficulty or Premium flags.
+ */
+router.post('/questions/skill-tags', async (req: AuthRequest, res) => {
+  try {
+    const result = await applySkillTagImport(req.body?.rows, { dryRun: req.body?.dryRun === true });
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    if (!result.dryRun && result.updated > 0) {
+      await logSecurityEvent({
+        eventType: 'ADMIN_QUESTION_SKILL_TAGS_IMPORT',
+        severity: 'info',
+        req,
+        endpoint: 'POST /api/admin/questions/skill-tags',
+        questionCount: result.updated,
+      });
+    }
+    const { ok: _ok, ...body } = result;
+    res.json(body);
+  } catch (error) {
+    console.error('Error importing skill tags:', error);
+    res.status(500).json({ error: 'Failed to import skill tags.' });
+  }
+});
 
 router.post('/questions/import-preview', async (req: AuthRequest, res) => {
   try {
@@ -1913,6 +1961,8 @@ router.post('/questions/import', async (req: AuthRequest, res) => {
         if (r.desmosGuideText !== undefined) {
           updateValues.desmosGuideText = r.desmosGuideText ? r.desmosGuideText.trim() || null : null;
         }
+        if (r.skillTag !== undefined) updateValues.skillTag = r.skillTag;
+        if (r.expectedTimeSec !== undefined) updateValues.expectedTimeSec = r.expectedTimeSec;
         if (r.desmosImageUrl !== undefined || r.desmosGuideMediaUrl !== undefined) {
           const mediaUrl = (r.desmosImageUrl ?? r.desmosGuideMediaUrl)?.trim() || null;
           updateValues.desmosImageUrl = mediaUrl;
@@ -1996,6 +2046,8 @@ router.post('/questions/import', async (req: AuthRequest, res) => {
                     questionType: r.questionType ?? 'multiple_choice',
                     correctChoice: r.correctChoice!,
                     explanation: r.explanation,
+                    skillTag: r.skillTag ?? null,
+                    expectedTimeSec: r.expectedTimeSec ?? null,
                     isPublished:
                       r.approvalStatus === QUESTION_APPROVAL_WAITING ? false : r.isPublished,
                     approvalStatus: r.approvalStatus ?? QUESTION_APPROVAL_APPROVED,

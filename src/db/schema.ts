@@ -424,6 +424,10 @@ export const questions = pgTable(
   isPublished: boolean('is_published').notNull().default(true),
   approvalStatus: text('approval_status').notNull().default('approved'), // 'approved' | 'waiting_for_approval'
   isPremium: boolean('is_premium').notNull().default(false),
+  // Fine-grained SAT skill (e.g. "Linear equations in one variable"); null = use the topic name.
+  skillTag: text('skill_tag'),
+  // Seconds a well-paced student should spend; null = subject/difficulty default (src/lib/skillPacing.ts).
+  expectedTimeSec: integer('expected_time_sec'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
