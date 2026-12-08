@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 392" width="640" height="392" font-family="Arial, Helvetica, sans-serif" font-size="13">
+<rect width="640" height="392" fill="#ffffff"/>
+<text x="320.0" y="22" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">Energy Use per Household in an Apartment Complex (kilowatt-hours per</text>
+<text x="320.0" y="44" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">month)</text>
+<line x1="70" y1="318.0" x2="620" y2="318.0" stroke="#e5e7eb"/>
+<text x="62" y="322.0" text-anchor="end" fill="#111827">0</text>
+<line x1="70" y1="255.5" x2="620" y2="255.5" stroke="#e5e7eb"/>
+<text x="62" y="259.5" text-anchor="end" fill="#111827">200</text>
+<line x1="70" y1="193.0" x2="620" y2="193.0" stroke="#e5e7eb"/>
+<text x="62" y="197.0" text-anchor="end" fill="#111827">400</text>
+<line x1="70" y1="130.5" x2="620" y2="130.5" stroke="#e5e7eb"/>
+<text x="62" y="134.5" text-anchor="end" fill="#111827">600</text>
+<line x1="70" y1="68.0" x2="620" y2="68.0" stroke="#e5e7eb"/>
+<text x="62" y="72.0" text-anchor="end" fill="#111827">800</text>
+<line x1="70" y1="318" x2="620" y2="318" stroke="#111827" stroke-width="1.5"/>
+<line x1="70" y1="68" x2="70" y2="318" stroke="#111827" stroke-width="1.5"/>
+<text x="161.7" y="336" text-anchor="middle" fill="#111827">A</text>
+<text x="345.0" y="336" text-anchor="middle" fill="#111827">B</text>
+<text x="528.3" y="336" text-anchor="middle" fill="#111827">C</text>
+<text x="345.0" y="366" text-anchor="middle" font-style="italic" fill="#374151">Building</text>
+<rect x="115.7" y="127.4" width="43.0" height="190.6" fill="#1d4ed8"/>
+<text x="137.2" y="122.4" text-anchor="middle" font-size="12" fill="#111827">610</text>
+<rect x="299.0" y="133.6" width="43.0" height="184.4" fill="#1d4ed8"/>
+<text x="320.5" y="128.6" text-anchor="middle" font-size="12" fill="#111827">590</text>
+<rect x="482.3" y="121.1" width="43.0" height="196.9" fill="#1d4ed8"/>
+<text x="503.8" y="116.1" text-anchor="middle" font-size="12" fill="#111827">630</text>
+<rect x="161.7" y="147.7" width="43.0" height="170.3" fill="#f59e0b"/>
+<text x="183.2" y="142.7" text-anchor="middle" font-size="12" fill="#111827">545</text>
+<rect x="345.0" y="155.5" width="43.0" height="162.5" fill="#f59e0b"/>
+<text x="366.5" y="150.5" text-anchor="middle" font-size="12" fill="#111827">520</text>
+<rect x="528.3" y="143.0" width="43.0" height="175.0" fill="#f59e0b"/>
+<text x="549.8" y="138.0" text-anchor="middle" font-size="12" fill="#111827">560</text>
+<rect x="70" y="371" width="18" height="14" fill="#1d4ed8"/>
+<text x="104" y="383" fill="#111827">Before LED retrofit</text>
+<rect x="360" y="371" width="18" height="14" fill="#f59e0b"/>
+<text x="394" y="383" fill="#111827">After LED retrofit</text>
+</svg>

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 394" width="640" height="394" font-family="Arial, Helvetica, sans-serif" font-size="13">
+<rect width="640" height="394" fill="#ffffff"/>
+<text x="320.0" y="22" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">Monthly Visitors to Three National Parks (thousands)</text>
+<line x1="70" y1="296.0" x2="620" y2="296.0" stroke="#e5e7eb"/>
+<text x="62" y="300.0" text-anchor="end" fill="#111827">0</text>
+<line x1="70" y1="246.0" x2="620" y2="246.0" stroke="#e5e7eb"/>
+<text x="62" y="250.0" text-anchor="end" fill="#111827">25</text>
+<line x1="70" y1="196.0" x2="620" y2="196.0" stroke="#e5e7eb"/>
+<text x="62" y="200.0" text-anchor="end" fill="#111827">50</text>
+<line x1="70" y1="146.0" x2="620" y2="146.0" stroke="#e5e7eb"/>
+<text x="62" y="150.0" text-anchor="end" fill="#111827">75</text>
+<line x1="70" y1="96.0" x2="620" y2="96.0" stroke="#e5e7eb"/>
+<text x="62" y="100.0" text-anchor="end" fill="#111827">100</text>
+<line x1="70" y1="46.0" x2="620" y2="46.0" stroke="#e5e7eb"/>
+<text x="62" y="50.0" text-anchor="end" fill="#111827">125</text>
+<line x1="70" y1="296" x2="620" y2="296" stroke="#111827" stroke-width="1.5"/>
+<line x1="70" y1="46" x2="70" y2="296" stroke="#111827" stroke-width="1.5"/>
+<text x="161.7" y="314" text-anchor="middle" fill="#111827">Park A</text>
+<text x="345.0" y="314" text-anchor="middle" fill="#111827">Park B</text>
+<text x="528.3" y="314" text-anchor="middle" fill="#111827">Park C</text>
+<text x="345.0" y="344" text-anchor="middle" font-style="italic" fill="#374151">Park</text>
+<rect x="92.9" y="272.0" width="31.4" height="24.0" fill="#1d4ed8"/>
+<text x="108.6" y="267.0" text-anchor="middle" font-size="12" fill="#111827">12</text>
+<rect x="276.2" y="236.0" width="31.4" height="60.0" fill="#1d4ed8"/>
+<text x="291.9" y="231.0" text-anchor="middle" font-size="12" fill="#111827">30</text>
+<rect x="459.6" y="286.0" width="31.4" height="10.0" fill="#1d4ed8"/>
+<text x="475.3" y="281.0" text-anchor="middle" font-size="12" fill="#111827">5</text>
+<rect x="127.3" y="206.0" width="31.4" height="90.0" fill="#f59e0b"/>
+<text x="143.0" y="201.0" text-anchor="middle" font-size="12" fill="#111827">45</text>
+<rect x="310.6" y="232.0" width="31.4" height="64.0" fill="#f59e0b"/>
+<text x="326.3" y="227.0" text-anchor="middle" font-size="12" fill="#111827">32</text>
+<rect x="494.0" y="176.0" width="31.4" height="120.0" fill="#f59e0b"/>
+<text x="509.6" y="171.0" text-anchor="middle" font-size="12" fill="#111827">60</text>
+<rect x="161.7" y="76.0" width="31.4" height="220.0" fill="#059669"/>
+<text x="177.4" y="71.0" text-anchor="middle" font-size="12" fill="#111827">110</text>
+<rect x="345.0" y="226.0" width="31.4" height="70.0" fill="#059669"/>
+<text x="360.7" y="221.0" text-anchor="middle" font-size="12" fill="#111827">35</text>
+<rect x="528.3" y="106.0" width="31.4" height="190.0" fill="#059669"/>
+<text x="544.0" y="101.0" text-anchor="middle" font-size="12" fill="#111827">95</text>
+<rect x="196.0" y="220.0" width="31.4" height="76.0" fill="#be123c"/>
+<text x="211.7" y="215.0" text-anchor="middle" font-size="12" fill="#111827">38</text>
+<rect x="379.4" y="234.0" width="31.4" height="62.0" fill="#be123c"/>
+<text x="395.1" y="229.0" text-anchor="middle" font-size="12" fill="#111827">31</text>
+<rect x="562.7" y="156.0" width="31.4" height="140.0" fill="#be123c"/>
+<text x="578.4" y="151.0" text-anchor="middle" font-size="12" fill="#111827">70</text>
+<rect x="70" y="349" width="18" height="14" fill="#1d4ed8"/>
+<text x="104" y="361" fill="#111827">January</text>
+<rect x="360" y="349" width="18" height="14" fill="#f59e0b"/>
+<text x="394" y="361" fill="#111827">April</text>
+<rect x="70" y="373" width="18" height="14" fill="#059669"/>
+<text x="104" y="385" fill="#111827">July</text>
+<rect x="360" y="373" width="18" height="14" fill="#be123c"/>
+<text x="394" y="385" fill="#111827">October</text>
+</svg>
