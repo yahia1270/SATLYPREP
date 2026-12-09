@@ -524,6 +524,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (data.code === 'FREE_LIMIT_REACHED' || data.code === 'PREMIUM_REQUIRED') {
           setUpgradePrompt({ message, code: data.code });
         }
+        if (data.code === 'EMAIL_NOT_VERIFIED' && typeof window !== 'undefined') {
+          // Trial / Premium checkout need a verified email: ask App to open the verify dialog.
+          window.dispatchEvent(new CustomEvent('satly:verify-email-required'));
+        }
         if (data.code === 'SESSION_REVOKED') {
           fbSignOut(auth).catch(() => {});
           setFirebaseUser(null);

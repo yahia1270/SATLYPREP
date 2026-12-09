@@ -163,6 +163,7 @@ function SatlyShell() {
   const [endingRushEarly, setEndingRushEarly] = useState(false);
 
   // Email verification banner/modal state
+  const [verifyPromptOpen, setVerifyPromptOpen] = useState(false);
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyMessage, setVerifyMessage] = useState<string | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
@@ -355,9 +356,10 @@ function SatlyShell() {
   };
 
   const isFocusActive = activeRoute === 'rush' && rushFocusMode;
-  const needsEmailVerification = Boolean(
-    firebaseUser && profile && !securityStatus.emailVerified
-  );
+  // Unverified students can use the site; the verify dialog only opens on demand
+  // (free trial / Premium checkout) via the 'satly:verify-email-required' event.
+  const isEmailUnverified = Boolean(firebaseUser && profile && !securityStatus.emailVerified);
+  const needsEmailVerification = isEmailUnverified && verifyPromptOpen;
   const needsEmailLoginVerify = Boolean(
     firebaseUser &&
       profile &&
@@ -379,6 +381,16 @@ function SatlyShell() {
       !needsAdminTwoFactor &&
       securityStatus.requiresAdminGate
   );
+
+  useEffect(() => {
+    const open = () => setVerifyPromptOpen(true);
+    window.addEventListener('satly:verify-email-required', open);
+    return () => window.removeEventListener('satly:verify-email-required', open);
+  }, []);
+
+  useEffect(() => {
+    if (!isEmailUnverified) setVerifyPromptOpen(false);
+  }, [isEmailUnverified]);
 
   const handleCheckVerified = async () => {
     setVerifyBusy(true);
@@ -541,7 +553,7 @@ function SatlyShell() {
 
       {/* Email Verification Gate */}
       {needsEmailVerification && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[80] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
           <div
             role="dialog"
             aria-modal="true"
@@ -560,7 +572,7 @@ function SatlyShell() {
                   Verify Your Email Address
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Required to protect student accounts before studying
+                  Required to start your free trial or buy Premium
                 </p>
               </div>
             </div>
@@ -603,6 +615,14 @@ function SatlyShell() {
                   className="flex-1 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
                 >
                   Resend Email
+                </button>
+                <button
+                  type="button"
+                  disabled={verifyBusy}
+                  onClick={() => setVerifyPromptOpen(false)}
+                  className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  Not now
                 </button>
                 <button
                   type="button"
