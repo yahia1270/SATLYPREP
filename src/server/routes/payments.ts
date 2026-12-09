@@ -3,7 +3,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import { payments } from '../../db/schema.ts';
-import { AuthRequest, requireAuth } from '../../middleware/auth.ts';
+import { AuthRequest, requireAuth, requireVerifiedEmail } from '../../middleware/auth.ts';
 import { computeSubscriptionEntitlement, getEffectiveSubscription } from '../helpers/analytics.ts';
 import { createPaymentCheckoutForUser } from '../helpers/billingService.ts';
 import { isAdminUser, parsePositiveIntId } from '../helpers/dbPermissions.ts';
@@ -35,7 +35,7 @@ const createPaymentSchema = z
   })
   .strict();
 
-router.post('/create', requireAuth, checkoutLimiter, async (req: AuthRequest, res) => {
+router.post('/create', requireAuth, requireVerifiedEmail, checkoutLimiter, async (req: AuthRequest, res) => {
   try {
     const parsed = createPaymentSchema.safeParse(req.body ?? {});
     if (!parsed.success) {

@@ -530,17 +530,31 @@ export const requireAuth = async (
       ...(result.reason !== undefined ? { reason: result.reason } : {}),
     });
   }
-  if (!req.dbUser?.emailVerified) {
-    return res.status(403).json({
-      error: 'Please verify your email address before continuing.',
-      code: 'EMAIL_NOT_VERIFIED',
-    });
-  }
+  // Email verification is NOT required here: unverified students can use the site normally.
+  // It is only required to start the free trial and to buy Premium (see requireVerifiedEmail).
   // Covers both a cookie session awaiting its code and a Bearer sign-in without its own session.
   if (req.emailLoginVerified === false) {
     return res.status(403).json({
       error: 'Please enter the verification code sent to your email to finish signing in.',
       code: 'EMAIL_LOGIN_VERIFY_REQUIRED',
+    });
+  }
+  next();
+};
+
+/**
+ * Use after requireAuth on endpoints that need a verified email: starting the free trial and
+ * creating a Premium checkout. Everything else works for unverified accounts.
+ */
+export const requireVerifiedEmail = (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  if (!req.dbUser?.emailVerified) {
+    return res.status(403).json({
+      error: 'Please verify your email address before continuing.',
+      code: 'EMAIL_NOT_VERIFIED',
     });
   }
   next();

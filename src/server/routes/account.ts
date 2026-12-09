@@ -32,6 +32,7 @@ import {
   optionalAuth,
   requireAuth,
   requireAuthAllowUnverified,
+  requireVerifiedEmail,
 } from '../../middleware/auth.ts';
 import {
   SATLY_CSRF_COOKIE,
@@ -671,7 +672,7 @@ router.get('/trial/eligibility', requireAuthAllowUnverified, async (req: AuthReq
 });
 
 // Self-serve server-side 72-Hour Free Trial activation (requires verified email + Cloudflare Turnstile when configured; NO credit cards or SMS OTP)
-router.post('/trial/start', requireAuth, trialActivationLimiter, async (req: AuthRequest, res) => {
+router.post('/trial/start', requireAuth, requireVerifiedEmail, trialActivationLimiter, async (req: AuthRequest, res) => {
   try {
     const user = req.dbUser!;
     const schema = z.object({
@@ -805,7 +806,7 @@ const checkoutSchema = z.object({
   idempotencyKey: z.string().trim().max(100).optional(),
 });
 
-router.post('/billing/checkout', requireAuth, checkoutLimiter, async (req: AuthRequest, res) => {
+router.post('/billing/checkout', requireAuth, requireVerifiedEmail, checkoutLimiter, async (req: AuthRequest, res) => {
   try {
     const parsedBody = checkoutSchema.safeParse(req.body ?? {});
     if (!parsedBody.success) {

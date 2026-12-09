@@ -58,6 +58,7 @@ export function TrialActivationModal() {
 
     if (!emailVerified) {
       setError('Verify your email address before activating your 72-hour free trial.');
+      window.dispatchEvent(new CustomEvent('satly:verify-email-required'));
       return;
     }
 
