@@ -89,7 +89,7 @@ function TopicAccuracyList({
           <h3 className="text-lg font-display font-bold text-slate-900 dark:text-white">
             {title}
           </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Accuracy by topic</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Correct by topic</p>
         </div>
         <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 pt-1">
           <span className="inline-flex items-center gap-1">
@@ -175,7 +175,7 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
         }
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Failed to load overview');
+        if (active) setError(err instanceof Error ? err.message : 'Couldn’t load this page. Please try again.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -221,7 +221,7 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
       <div className="flex items-center gap-2.5">
         <BookOpen className="h-5 w-5 text-slate-500 dark:text-slate-400" />
         <h1 className="text-2xl font-display font-bold tracking-tight text-slate-900 dark:text-white">
-          Question Bank
+          Practice questions
         </h1>
       </div>
 
@@ -324,7 +324,7 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
           <div className="flex items-center gap-2">
             <BarChart3 className="h-5 w-5 text-slate-500 dark:text-slate-400" />
             <h2 className="text-xl font-display font-bold text-slate-900 dark:text-white">
-              Question Analytics
+              Your stats
             </h2>
           </div>
           <a
@@ -332,14 +332,14 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
             onClick={(e) => navLinkClick(e, () => onNavigate('progress'))}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
           >
-            <span>View all analytics</span>
+            <span>See all</span>
             <ArrowRight className="h-3.5 w-3.5" />
           </a>
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800 overflow-hidden">
           <div className="relative p-5 overflow-hidden">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Questions Attempted</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">Answered</div>
             <div className="text-3xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-1.5">
               {stats.questionsAttempted}
             </div>
@@ -347,7 +347,7 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
           </div>
 
           <div className="relative p-5 overflow-hidden">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Current Accuracy</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">Correct</div>
             <div className="text-3xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-1.5">
               {stats.currentAccuracy !== null ? `${stats.currentAccuracy}%` : '—'}
             </div>
@@ -356,7 +356,7 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
 
           <div className="relative p-5 overflow-hidden flex items-end justify-between">
             <div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">Saved Questions</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">Saved</div>
               <div className="text-3xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-1.5">
                 {stats.savedQuestions}
               </div>
@@ -372,7 +372,7 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
           </div>
 
           <div className="relative p-5 overflow-hidden">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Study Streak</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">Days in a row</div>
             <div className="text-3xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-1.5">
               {stats.studyStreak}
             </div>
@@ -442,8 +442,8 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
         ) : (
           <div className="h-44 flex items-center justify-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 text-center px-6">
             {profile
-              ? 'Solve questions in the Question Bank, FLASH, or Full-Length Tests to plot your activity trend.'
-              : 'Sign in with Google to view your daily correct and incorrect question trend.'}
+              ? 'Answer some questions and your chart will show up here.'
+              : 'Sign in with Google to see your daily right and wrong answers.'}
           </div>
         )}
       </section>

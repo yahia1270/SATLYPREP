@@ -257,7 +257,7 @@ export function AuthModal() {
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              Sign In
+              Sign in
             </button>
             <button
               type="button"
@@ -269,7 +269,7 @@ export function AuthModal() {
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              Create Account
+              Sign up
             </button>
           </div>
         )}
@@ -358,7 +358,7 @@ export function AuthModal() {
               onClick={() => switchMode('signin')}
               className="w-full py-2.5 px-4 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold hover:opacity-90"
             >
-              Back to Sign In
+              Back to sign in
             </button>
           </div>
         ) : (
@@ -366,7 +366,7 @@ export function AuthModal() {
             {mode === 'signup' && (
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                  Student Name
+                  Your name
                 </label>
                 <div className="relative">
                   <UserIcon className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -385,7 +385,7 @@ export function AuthModal() {
 
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                Email Address
+                Email
               </label>
               <div className="relative">
                 <Mail className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -444,7 +444,7 @@ export function AuthModal() {
               <>
                 <div>
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                    Confirm Password
+                    Type password again
                   </label>
                   <div className="relative">
                     <KeyRound className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -464,7 +464,7 @@ export function AuthModal() {
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-2.5">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="font-semibold text-slate-700 dark:text-slate-200">
-                      Password Strength
+                      Password strength
                     </span>
                     <span className="font-semibold text-slate-600 dark:text-slate-300">
                       {passwordCheck.strengthLabel}
@@ -532,7 +532,7 @@ export function AuthModal() {
                 onClick={() => switchMode('signin')}
                 className="w-full py-2 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
               >
-                Back to Sign In
+                Back to sign in
               </button>
             )}
           </form>

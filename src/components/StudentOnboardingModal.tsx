@@ -451,8 +451,8 @@ export function StudentOnboardingModal() {
                   {ex.label} ({ex.status === 'official' ? 'Official' : 'Anticipated'} · Reg. {ex.registrationDeadline})
                 </option>
               ))}
-              <option value="custom">School Day SAT / Other Custom Date</option>
-              <option value="">Not registered yet / Undecided</option>
+              <option value="custom">School day SAT or another date</option>
+              <option value="">Not signed up yet</option>
             </select>
             {examSelection === 'custom' && (
               <input
@@ -471,7 +471,7 @@ export function StudentOnboardingModal() {
                 with that.
               </Reply>
             ) : examSelection === '' ? (
-              <Reply tone="info">No problem. You can add your date later in Account Settings.</Reply>
+              <Reply tone="info">No problem. You can add your date later in Settings.</Reply>
             ) : null}
           </>
         );
@@ -710,7 +710,7 @@ export function StudentOnboardingModal() {
                 htmlFor="survey-study-goal"
                 className="text-xs font-semibold text-slate-600 dark:text-slate-300 block mb-1"
               >
-                Personal goal note <span className="font-normal text-slate-400">(optional)</span>
+                A note about your goal <span className="font-normal text-slate-400">(optional)</span>
               </label>
               <input
                 id="survey-study-goal"

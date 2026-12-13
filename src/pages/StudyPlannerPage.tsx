@@ -72,7 +72,7 @@ export function StudyPlannerPage() {
         }
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Failed to load study plan');
+        if (active) setError(err instanceof Error ? err.message : 'Couldn’t load your study plan. Please try again.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -107,7 +107,7 @@ export function StudyPlannerPage() {
       setStatusMsg('Study plan saved');
       setTimeout(() => setStatusMsg(null), 2000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save study plan');
+      setError(err instanceof Error ? err.message : 'Couldn’t save your study plan. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -152,7 +152,8 @@ export function StudyPlannerPage() {
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center max-w-xl mx-auto mt-8">
         <Calendar className="h-10 w-10 text-blue-600 mx-auto mb-3" />
         <h1 className="text-2xl font-display font-bold text-slate-900 dark:text-white">
-          Sign in to Manage Your Study Planner
+          Sign in to Manage Your Study plan
+
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-400 mt-2 mb-6">
           Organize weekly Digital SAT practice targets across Reading &amp; Writing and Math, synced to your account.
@@ -178,7 +179,8 @@ export function StudyPlannerPage() {
             Weekly Schedule &amp; Goals
           </p>
           <h1 className="text-2xl sm:text-3xl font-display font-bold text-slate-900 dark:text-white mt-1">
-            Study Planner
+            Study plan
+
           </h1>
         </div>
         <div className="flex items-center gap-3">
@@ -189,7 +191,7 @@ export function StudyPlannerPage() {
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold"
           >
             <Save className="h-4 w-4" />
-            <span>{saving ? 'Saving...' : 'Save Settings'}</span>
+            <span>{saving ? 'Saving...' : 'Save'}</span>
           </button>
         </div>
       </div>
@@ -205,7 +207,7 @@ export function StudyPlannerPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="sm:col-span-2">
             <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
-              Plan Title
+              Plan name
             </label>
             <input
               type="text"
@@ -217,7 +219,7 @@ export function StudyPlannerPage() {
 
           <div>
             <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
-              Target Test Date
+              Your SAT date
             </label>
             <input
               type="date"
@@ -229,7 +231,7 @@ export function StudyPlannerPage() {
 
           <div>
             <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
-              Weekly Hours
+              Hours per week
             </label>
             <input
               type="number"
@@ -244,7 +246,7 @@ export function StudyPlannerPage() {
 
         <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-500 dark:text-slate-400 font-medium">Primary Focus:</span>
+            <span className="text-slate-500 dark:text-slate-400 font-medium">Main focus:</span>
             {(['balanced', 'reading-writing', 'math'] as const).map((focus) => (
               <button
                 key={focus}
@@ -274,7 +276,7 @@ export function StudyPlannerPage() {
       {/* Task Checklist */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
         <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
-          Study Checklist
+          To-do list
         </h2>
 
         <form onSubmit={addTask} className="flex flex-wrap gap-2">
@@ -310,7 +312,7 @@ export function StudyPlannerPage() {
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-semibold"
           >
             <Plus className="h-4 w-4" />
-            <span>Add Task</span>
+            <span>Add</span>
           </button>
         </form>
 
@@ -318,7 +320,7 @@ export function StudyPlannerPage() {
           <p className="text-sm text-slate-500">Loading tasks...</p>
         ) : plan.tasksJson.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center text-sm text-slate-500">
-            No study tasks yet. Add your weekly Digital SAT milestones above.
+            Nothing here yet. Add what you want to study this week.
           </div>
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">

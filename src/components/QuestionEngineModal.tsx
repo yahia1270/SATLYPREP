@@ -706,10 +706,10 @@ export function QuestionEngineModal({
             className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
           >
             <ArrowLeft className="h-4 w-4" />
-            <span>Back to Question Bank</span>
+            <span>Back</span>
           </button>
           <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Session Summary
+            How it went
           </span>
         </div>
 
@@ -717,7 +717,7 @@ export function QuestionEngineModal({
           <div className="w-full max-w-4xl mx-auto">
             <div className="mb-6">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Practice Complete
+                All done!
               </p>
               <h2 className="text-2xl sm:text-3xl font-display font-bold text-slate-900 dark:text-white mt-0.5">
                 {title}
@@ -732,7 +732,7 @@ export function QuestionEngineModal({
                 </div>
               </div>
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4">
-                <div className="text-xs text-slate-500 dark:text-slate-400">First-Try Correct</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">Right first time</div>
                 <div className="text-2xl font-display font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
                   {firstTryCorrectCount}
                 </div>
@@ -777,7 +777,7 @@ export function QuestionEngineModal({
                         </span>
                       ) : prog.solved ? (
                         <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1 shrink-0">
-                          <Lightbulb className="h-4 w-4" /> Solved after hint
+                          <Lightbulb className="h-4 w-4" /> Right after a hint
                         </span>
                       ) : (
                         <span className="text-xs font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1 shrink-0">
@@ -856,7 +856,7 @@ export function QuestionEngineModal({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Exit Practice</span>
+            <span className="hidden sm:inline">Stop</span>
           </button>
           <button
             type="button"
@@ -1016,7 +1016,7 @@ export function QuestionEngineModal({
                 className="px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200"
               >
                 <option value="" disabled>
-                  Choose a reason
+                  What’s wrong?
                 </option>
                 {QUESTION_REPORT_REASONS.map((r) => (
                   <option key={r.code} value={r.code}>

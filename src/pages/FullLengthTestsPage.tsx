@@ -337,7 +337,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
         setExamTags(res.tags);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load practice tests');
+      setError(err instanceof Error ? err.message : 'Couldn’t load the tests. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -404,7 +404,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
         setUntimedElapsedSec(res.elapsedSec ?? 0);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to submit module');
+      setError(err instanceof Error ? err.message : 'Couldn’t send this part. Check your internet and try again.');
     } finally {
       setSubmittingModule(false);
     }
@@ -522,7 +522,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
       setWizardExam(null);
       exitExamFullscreen();
       if (!isUpgradeRequiredError(err)) {
-        setError(err instanceof Error ? err.message : 'Unable to start practice test');
+        setError(err instanceof Error ? err.message : 'Couldn’t start the test. Please try again.');
       }
     } finally {
       setStartingExam(false);
@@ -656,7 +656,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
       setResults(report);
       setView('results');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load exam report');
+      setError(err instanceof Error ? err.message : 'Couldn’t load your results. Please try again.');
     }
   };
 
@@ -1364,7 +1364,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
   }> = [
     { id: 'all', label: 'All' },
     { id: 'not_attempted', label: 'Not Attempted' },
-    { id: 'in_progress', label: 'In Progress' },
+    { id: 'in_progress', label: 'Not finished' },
     { id: 'completed', label: 'Completed' },
   ];
 
@@ -1374,7 +1374,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
         <div className="flex items-center gap-2.5">
           <FileCheck2 className="h-5 w-5 text-blue-600 dark:text-blue-400" />
           <h1 className="text-2xl font-display font-bold tracking-tight text-slate-900 dark:text-white">
-            Full-length predicted tests
+            Practice tests
           </h1>
         </div>
       </div>
@@ -1460,24 +1460,24 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
 
       {loading ? (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center text-sm text-slate-500">
-          Loading practice tests...
+          Loading tests...
         </div>
       ) : examsList.length === 0 && !error ? (
         <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-8 text-center space-y-1">
           <div className="text-sm font-display font-bold text-slate-900 dark:text-white">
-            Full-length tests are coming soon
+            Practice tests are coming soon
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            In the meantime, practice with FLASH or the Question Bank to build your skills!
+            For now, try FLASH or practice questions.
           </p>
         </div>
       ) : filteredExams.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center space-y-3">
           <div className="text-sm font-display font-bold text-slate-900 dark:text-white">
-            No tests match the selected filters
+            No tests match these filters
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Try clearing your category, tag, or status filter to view all available practice tests.
+            Clear the filters to see all tests.
           </p>
           <button
             type="button"
@@ -1587,7 +1587,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                               ))}
                               {exam.activeAttemptId && (
                                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-full border border-blue-200 dark:border-blue-800/80 bg-blue-50 dark:bg-blue-950/60 text-[11px] font-semibold text-blue-700 dark:text-blue-300">
-                                  In Progress
+                                  Not finished
                                 </span>
                               )}
                               {exam.isPremium && !exam.activeAttemptId && (
@@ -1626,7 +1626,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                               className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
                             >
                               <Lock className="h-3.5 w-3.5" />
-                              <span>Unlock with SatlyPrep Pro</span>
+                              <span>Get Pro to open</span>
                             </button>
                           ) : exam.activeAttemptId ? (
                             <div className="flex items-center gap-2">
@@ -1642,7 +1642,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                                 onClick={() => startOrResumeExam(exam, false)}
                                 className="flex-1 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
                               >
-                                <span>Resume Test</span>
+                                <span>Continue</span>
                                 <ArrowRight className="h-3.5 w-3.5" />
                               </button>
                             </div>
@@ -1652,7 +1652,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                               onClick={() => setWizardExam(exam)}
                               className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
                             >
-                              <span>Start Test</span>
+                              <span>Start</span>
                               <ArrowRight className="h-3.5 w-3.5" />
                             </button>
                           )}
@@ -1709,7 +1709,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                   {isFullScore ? (
                     <div className="space-y-5">
                       <div className="text-center">
-                        <div className="text-xs text-slate-500 dark:text-slate-400">Total Score</div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">Your score</div>
                         <div className="text-5xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-1">
                           {att.totalEstimatedScore}
                         </div>
@@ -1735,7 +1735,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                   ) : (
                     <div className="space-y-3">
                       <div className="text-center">
-                        <div className="text-xs text-slate-500 dark:text-slate-400">Questions Correct</div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">Right answers</div>
                         <div className="text-5xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-1">
                           {correct}/{totalQ}
                         </div>
@@ -1769,7 +1769,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                     onClick={() => viewAttemptResults(att.id)}
                     className="w-full py-2.5 rounded-xl bg-sky-100/80 hover:bg-sky-200/80 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 text-xs font-semibold transition-colors"
                   >
-                    Score Details
+                    Score details
                   </button>
                 </article>
               );
@@ -1778,8 +1778,8 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
         ) : (
           <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
             {examsList.length === 0
-              ? 'Your full-length test score reports will appear here once tests are available.'
-              : 'Complete a full-length test above to view your question breakdown and estimated score report here.'}
+              ? 'Your test results will show up here.'
+              : 'Finish a test above to see your score and every answer here.'}
           </div>
         )}
       </section>

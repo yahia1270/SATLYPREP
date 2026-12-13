@@ -378,17 +378,17 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
               <span>SatlyPrep Pro · Starting at {price(startingPriceEgp)}</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-slate-900 dark:text-white mt-1 text-balance">
-              Choose Your Pro Pass
+              Pick your Pro plan
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-              Pick a pass that fits your study schedule—just one payment, with no automatic renewals.
+              Pay once. Nothing renews on its own.
             </p>
           </div>
 
           {isPremium && (
             <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/30 px-4 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
               <CheckCircle2 className="h-4 w-4" />
-              <span>SatlyPrep Pro is currently active on your account</span>
+              <span>You already have SatlyPrep Pro</span>
             </div>
           )}
         </div>
@@ -414,7 +414,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Clock className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                <span>Study Passes</span>
+                <span>Plans</span>
               </h2>
               <span className="text-xs text-slate-500 dark:text-slate-400">
                 Pay once · No automatic renewals
@@ -479,16 +479,16 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <Calendar className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                    <span>Pass Until Your SAT Date</span>
+                    <span>Pro until your SAT date</span>
                   </h2>
                   <span className="text-xs text-slate-500 dark:text-slate-400">
-                    Priced to match your exact test date
+                    Price based on your test date
                   </span>
                 </div>
 
                 {approvedExams.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-5 text-xs text-slate-500 dark:text-slate-400">
-                    No upcoming approved SAT exam dates are currently available. Please choose one of the 1, 3, 6, or 12-month passes above.
+                    No SAT dates to pick right now. Choose a 1, 3, 6 or 12 month plan above.
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -514,7 +514,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                               </span>
                               {isUserSavedExam && (
                                 <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
-                                  Your Target Date
+                                  Your SAT date
                                 </span>
                               )}
                             </div>
@@ -531,7 +531,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                                 {price(exam.priceEgp)}
                               </div>
                               <div className="text-[11px] text-slate-400 dark:text-slate-500">
-                                Through exam day
+                                Until test day
                               </div>
                             </div>
                             <span
@@ -556,7 +556,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
         <aside className="lg:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5 lg:sticky lg:top-6">
           <div>
             <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
-              Checkout Summary
+              Your order
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Secure checkout
@@ -565,20 +565,20 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 p-4 space-y-2.5 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-500 dark:text-slate-400">Selected Plan</span>
+              <span className="text-slate-500 dark:text-slate-400">Plan</span>
               <span className="font-semibold text-slate-900 dark:text-white text-right">
                 {selectedPlan.label}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-500 dark:text-slate-400">Billing Type</span>
+              <span className="text-slate-500 dark:text-slate-400">Payment</span>
               <span className="font-semibold text-slate-800 dark:text-slate-200 text-right">
-                One-Time Payment
+                Pay once
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-slate-500 dark:text-slate-400">
-                Access Valid Through
+                Pro until
               </span>
               <span className="font-medium text-slate-800 dark:text-slate-200 tabular-nums">
                 {expiresFormatted}
@@ -587,7 +587,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
             {appliedDiscount && (
               <>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500 dark:text-slate-400">Original Price</span>
+                  <span className="text-slate-500 dark:text-slate-400">Full price</span>
                   <span className="font-mono line-through tabular-nums text-slate-400 dark:text-slate-500">
                     {price(appliedDiscount.originalPriceEgp)}
                   </span>
@@ -632,7 +632,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
               className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300"
             >
               <Tag className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Discount Code</span>
+              <span>Discount code</span>
             </label>
             {appliedDiscount ? (
               <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-2 text-xs">
@@ -683,13 +683,13 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
               <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> Unlimited Question Bank practice &amp; analytics
             </li>
             <li className="flex items-center gap-2">
-              <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> Unlimited FLASH timed sprints
+              <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> Unlimited FLASH timed sets
             </li>
             <li className="flex items-center gap-2">
               <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> Unlimited Saved Questions &amp; Mistake Review
             </li>
             <li className="flex items-center gap-2">
-              <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> All adaptive Full-Length Practice Tests
+              <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" /> Every practice test
             </li>
           </ul>
 
@@ -701,7 +701,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors"
               >
                 <ShieldCheck className="h-4 w-4" />
-                <span>Sign in with Google to Subscribe</span>
+                <span>Sign in with Google to buy</span>
               </button>
             ) : isFreeWithCode ? (
               <button
@@ -747,7 +747,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
               >
                 <Sparkles className="h-4 w-4" />
-                <span>Or Start 3-Day Free Trial First</span>
+                <span>Or try it free for 3 days</span>
               </button>
             )}
           </div>
