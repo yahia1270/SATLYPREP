@@ -28,6 +28,7 @@ import {
   trialClaims,
   trialPhoneClaims,
   users,
+  vocabWords,
 } from '../../db/schema.ts';
 import { ensureSeeded } from '../../db/seed.ts';
 import { backfillMemberNumbers, emailEquals, isPermanentAdminEmail } from '../../db/users.ts';
@@ -188,8 +189,61 @@ router.get('/overview', async (_req: AuthRequest, res) => {
       .from(payments)
       .where(eq(payments.status, 'succeeded'));
 
+    // Read-only extras for the overview header (sign-up trend, content counts, recent revenue).
+    const [{ value: newUsers7d }] = await db
+      .select({ value: count() })
+      .from(users)
+      .where(sql`${users.createdAt} >= now() - interval '7 days'`);
+    const [{ value: newUsers30d }] = await db
+      .select({ value: count() })
+      .from(users)
+      .where(sql`${users.createdAt} >= now() - interval '30 days'`);
+    const [{ value: examCount }] = await db.select({ value: count() }).from(exams);
+    const [{ value: publishedExamCount }] = await db
+      .select({ value: count() })
+      .from(exams)
+      .where(eq(exams.isPublished, true));
+    // Vocab tables are created lazily; a fresh database without them should still load the overview.
+    const [{ value: vocabWordCount }] = await db
+      .select({ value: count() })
+      .from(vocabWords)
+      .catch(() => [{ value: 0 }]);
+    const [rev30Row] = await db
+      .select({ totalCents: sql<number>`coalesce(sum(${payments.amountCents}), 0)` })
+      .from(payments)
+      .where(
+        and(
+          eq(payments.status, 'succeeded'),
+          sql`coalesce(${payments.paidAt}, ${payments.createdAt}) >= now() - interval '30 days'`
+        )
+      );
+    const recentSignupRows = await db
+      .select({
+        id: users.id,
+        memberNumber: users.memberNumber,
+        displayName: users.displayName,
+        email: users.email,
+        createdAt: users.createdAt,
+      })
+      .from(users)
+      .orderBy(desc(users.createdAt), desc(users.id))
+      .limit(6);
+
     res.json({
       totalUsers: Number(userCount),
+      newUsers7d: Number(newUsers7d),
+      newUsers30d: Number(newUsers30d),
+      totalExams: Number(examCount),
+      publishedExams: Number(publishedExamCount),
+      vocabWords: Number(vocabWordCount),
+      revenueLast30dCents: Number(rev30Row?.totalCents ?? 0),
+      recentSignups: recentSignupRows.map((u) => ({
+        id: u.id,
+        memberNumber: u.memberNumber,
+        displayName: u.displayName,
+        email: u.email,
+        createdAt: u.createdAt instanceof Date ? u.createdAt.toISOString() : String(u.createdAt),
+      })),
       premiumSubscribers: Number(premiumCount),
       totalQuestions: Number(questionCount),
       approvedQuestions: Number(approvedQuestionCount),

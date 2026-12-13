@@ -3,12 +3,15 @@ import Papa from 'papaparse';
 import { AdminSkillTagImport } from '../components/AdminSkillTagImport.tsx';
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
+  BookOpen,
   Ban,
   Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ClipboardCheck,
   Clock,
   CreditCard,
   Crown,
@@ -18,21 +21,28 @@ import {
   FileSpreadsheet,
   Gift,
   KeyRound,
+  ListChecks,
   Lock,
   MessageSquare,
+  Megaphone,
   Pencil,
   Plus,
   RotateCcw,
   Save,
   Search,
+  Settings,
   ShieldCheck,
   Shuffle,
   SlidersHorizontal,
   Sparkles,
   Tag,
   Trash2,
+  AlertTriangle,
   Upload,
   UserCheck,
+  UserPlus,
+  Users,
+  TrendingUp,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -100,7 +110,8 @@ type AdminTab =
   | 'pricing'
   | 'news'
   | 'surveys'
-  | 'grades';
+  | 'grades'
+  | 'settings';
 
 interface OverviewStats {
   totalUsers: number;
@@ -113,6 +124,19 @@ interface OverviewStats {
   examAttempts: number;
   rushSessions: number;
   totalRevenueCents: number;
+  newUsers7d?: number;
+  newUsers30d?: number;
+  totalExams?: number;
+  publishedExams?: number;
+  vocabWords?: number;
+  revenueLast30dCents?: number;
+  recentSignups?: Array<{
+    id: number;
+    memberNumber: number | null;
+    displayName: string;
+    email: string;
+    createdAt: string;
+  }>;
 }
 
 interface AdminQuestion {
@@ -2999,43 +3023,91 @@ export function AdminDashboardPage({
         </div>
       </div>
 
-      {/* Sub-navigation */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+      {/* Sub-navigation, grouped by area */}
+      <nav
+        aria-label="Admin sections"
+        className="flex flex-wrap gap-x-6 gap-y-3 border-b border-slate-200 dark:border-slate-800 pb-3"
+      >
         {(
           [
-            { id: 'overview', label: 'Overview' },
+            { label: 'Dashboard', items: [{ id: 'overview', label: 'Overview' }] },
             {
-              id: 'questions',
-              label: `Questions (${overview?.approvedQuestions ?? (tab === 'questions' ? qMeta.total : overview?.totalQuestions ?? 0)})`,
+              label: 'Content',
+              items: [
+                {
+                  id: 'questions',
+                  label: `Questions (${overview?.approvedQuestions ?? (tab === 'questions' ? qMeta.total : overview?.totalQuestions ?? 0)})`,
+                },
+                {
+                  id: 'waiting-approval',
+                  label: 'Waiting for Approval',
+                  badge: overview?.waitingApprovalQuestions ?? (tab === 'waiting-approval' ? qMeta.total : 0),
+                },
+                { id: 'import', label: 'Bulk Import' },
+                { id: 'curriculum', label: 'Curriculum' },
+                { id: 'exams', label: 'Exams & FLASH' },
+                { id: 'vocab', label: 'Vocab Bank' },
+              ],
             },
             {
-              id: 'waiting-approval',
-              label: `Waiting for Approval (${overview?.waitingApprovalQuestions ?? (tab === 'waiting-approval' ? qMeta.total : 0)})`,
+              label: 'Students',
+              items: [
+                {
+                  id: 'users',
+                  label: 'Users & Reports',
+                  badge: reports.filter((r) => r.report.status === 'open').length,
+                },
+                { id: 'grades', label: 'Student Grades' },
+                { id: 'surveys', label: 'Surveys & PDF Briefs' },
+              ],
             },
-            { id: 'import', label: 'Bulk Import' },
-            { id: 'curriculum', label: 'Curriculum' },
-            { id: 'exams', label: 'Exams & FLASH' },
-            { id: 'vocab', label: 'Vocab Bank' },
-            { id: 'users', label: `Users & Reports (${reports.filter((r) => r.report.status === 'open').length})` },
-            { id: 'pricing', label: `Pricing & Codes (${discountCodesList.length})` },
-            { id: 'news', label: 'News & Promos' },
-            { id: 'surveys', label: 'Surveys & PDF Briefs' },
-            { id: 'grades', label: 'Student Grades' },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            onClick={() => switchTab(t.id)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              tab === t.id
-                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            {t.label}
-          </button>
+            {
+              label: 'Business',
+              items: [
+                { id: 'pricing', label: `Pricing & Codes (${discountCodesList.length})` },
+                { id: 'news', label: 'News & Promos' },
+              ],
+            },
+            { label: 'System', items: [{ id: 'settings', label: 'Security & Settings' }] },
+          ] as Array<{ label: string; items: Array<{ id: AdminTab; label: string; badge?: number }> }>
+        ).map((group) => (
+          <div key={group.label} className="min-w-0">
+            <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500 mb-1.5 px-1">
+              {group.label}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {group.items.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => switchTab(t.id)}
+                  aria-current={tab === t.id ? 'page' : undefined}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    tab === t.id
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span>{t.label}</span>
+                  {t.badge !== undefined && (
+                    <span
+                      className={`min-w-[1.25rem] px-1.5 rounded-full text-[10px] font-bold tabular-nums text-center ${
+                        t.badge > 0
+                          ? 'bg-amber-500 text-white'
+                          : tab === t.id
+                            ? 'bg-white/20 dark:bg-slate-900/20'
+                            : 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {t.badge}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
         ))}
-      </div>
+      </nav>
 
       {!securityStatus.twoFactorEnabled && (
         <div
@@ -3074,44 +3146,308 @@ export function AdminDashboardPage({
       )}
 
       {/* TAB: OVERVIEW */}
-      {tab === 'overview' && overview && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            {[
-              { label: 'Total Users', value: overview.totalUsers },
-              { label: 'Premium Subscribers', value: overview.premiumSubscribers },
-              {
-                label: 'Published Questions',
-                value: `${overview.publishedQuestions}/${overview.approvedQuestions ?? overview.totalQuestions}`,
-              },
-              { label: 'Waiting for Approval', value: overview.waitingApprovalQuestions ?? 0 },
-              { label: 'Open Reports', value: overview.openReports },
-              { label: 'Exam Attempts', value: overview.examAttempts },
-              { label: 'FLASH Sessions', value: overview.rushSessions },
-              { label: 'Paymob Revenue', value: `EGP ${(overview.totalRevenueCents / 100).toFixed(2)}` },
-            ].map((stat) => (
-              <div
-                key={stat.label}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5"
+      {tab === 'overview' && overview && (() => {
+        const formatEgp = (cents: number) =>
+          `EGP ${(cents / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+        const proSharePct =
+          overview.totalUsers > 0
+            ? Math.round((overview.premiumSubscribers / overview.totalUsers) * 100)
+            : 0;
+        const waitingCount = overview.waitingApprovalQuestions ?? 0;
+        const approvedTotal = overview.approvedQuestions ?? overview.totalQuestions;
+        const totalExamCount = overview.totalExams ?? exams.length;
+        const publishedExamCount =
+          overview.publishedExams ?? exams.filter((e) => e.isPublished).length;
+        const recentSignups = overview.recentSignups ?? [];
+
+        const headlineStats: Array<{
+          label: string;
+          value: string | number;
+          sub: string | null;
+          icon: React.ComponentType<{ className?: string }>;
+          iconClass: string;
+        }> = [
+          {
+            label: 'Total users',
+            value: overview.totalUsers.toLocaleString('en-US'),
+            sub:
+              overview.newUsers7d !== undefined
+                ? `+${overview.newUsers7d} this week · +${overview.newUsers30d ?? 0} in 30 days`
+                : null,
+            icon: Users,
+            iconClass: 'text-blue-600 dark:text-blue-400',
+          },
+          {
+            label: 'Active Pro subscribers',
+            value: overview.premiumSubscribers.toLocaleString('en-US'),
+            sub: `${proSharePct}% of all users`,
+            icon: Crown,
+            iconClass: 'text-amber-600 dark:text-amber-400',
+          },
+          {
+            label: 'Revenue (all time)',
+            value: formatEgp(overview.totalRevenueCents),
+            sub:
+              overview.revenueLast30dCents !== undefined
+                ? `${formatEgp(overview.revenueLast30dCents)} in the last 30 days`
+                : null,
+            icon: TrendingUp,
+            iconClass: 'text-emerald-600 dark:text-emerald-400',
+          },
+        ];
+
+        const contentStats: Array<{
+          label: string;
+          value: string | number;
+          target?: AdminTab;
+          highlight?: boolean;
+        }> = [
+          { label: 'Exams published', value: `${publishedExamCount}/${totalExamCount}`, target: 'exams' },
+          { label: 'Questions published', value: `${overview.publishedQuestions}/${approvedTotal}`, target: 'questions' },
+          { label: 'Waiting for approval', value: waitingCount, target: 'waiting-approval', highlight: waitingCount > 0 },
+          { label: 'Vocab words', value: overview.vocabWords ?? '—', target: 'vocab' },
+          { label: 'Open reports', value: overview.openReports, target: 'users', highlight: overview.openReports > 0 },
+          { label: 'Exam attempts', value: overview.examAttempts.toLocaleString('en-US') },
+          { label: 'FLASH sessions', value: overview.rushSessions.toLocaleString('en-US') },
+        ];
+
+        const quickLinks: Array<{
+          id: AdminTab;
+          label: string;
+          hint: string;
+          icon: React.ComponentType<{ className?: string }>;
+        }> = [
+          { id: 'import', label: 'Bulk Import', hint: 'Upload exam and question CSVs', icon: Upload },
+          { id: 'exams', label: 'Exams & FLASH', hint: 'Edit, publish and order exams', icon: ClipboardCheck },
+          { id: 'questions', label: 'Questions', hint: 'Search and edit the bank', icon: ListChecks },
+          { id: 'vocab', label: 'Vocab Bank', hint: 'Words, questions and review timing', icon: BookOpen },
+          { id: 'users', label: 'Users & Reports', hint: 'Accounts, plans and reports', icon: Users },
+          { id: 'pricing', label: 'Pricing & Codes', hint: 'Plans and discount codes', icon: CreditCard },
+          { id: 'news', label: 'News & Promos', hint: 'Announcements and banners', icon: Megaphone },
+          { id: 'settings', label: 'Security & Settings', hint: 'Access code, tabs, timeouts', icon: Settings },
+        ];
+
+        const formatJoined = (iso: string) => {
+          const joined = new Date(iso);
+          if (Number.isNaN(joined.getTime())) return '';
+          const startOfToday = new Date();
+          startOfToday.setHours(0, 0, 0, 0);
+          const dayMs = 24 * 60 * 60 * 1000;
+          const daysAgo = Math.floor((startOfToday.getTime() - joined.getTime()) / dayMs) + 1;
+          if (joined.getTime() >= startOfToday.getTime()) return 'Today';
+          if (daysAgo <= 1) return 'Yesterday';
+          if (daysAgo < 7) return `${daysAgo} days ago`;
+          return joined.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        };
+
+        return (
+          <div className="space-y-5">
+            {/* Needs attention */}
+            {waitingCount > 0 || overview.openReports > 0 ? (
+              <div className="rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/20 p-4 flex flex-wrap items-center gap-x-6 gap-y-3">
+                <div className="flex items-center gap-2 text-sm font-semibold text-amber-900 dark:text-amber-200">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>Needs your attention</span>
+                </div>
+                {waitingCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => switchTab('waiting-approval')}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 hover:underline"
+                  >
+                    <span>
+                      {waitingCount} question{waitingCount === 1 ? '' : 's'} waiting for approval
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                {overview.openReports > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => switchTab('users')}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 hover:underline"
+                  >
+                    <span>
+                      {overview.openReports} open question report{overview.openReports === 1 ? '' : 's'}
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/20 px-4 py-3 flex items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>No questions waiting for approval and no open reports.</span>
+              </div>
+            )}
+
+            {/* Headline numbers */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              {headlineStats.map((stat) => {
+                const Icon = stat.icon;
+                return (
+                  <div
+                    key={stat.label}
+                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                      <span>{stat.label}</span>
+                      <Icon className={`h-4 w-4 ${stat.iconClass}`} />
+                    </div>
+                    <div className="text-2xl font-display font-bold tabular-nums mt-1.5 text-slate-900 dark:text-white">
+                      {stat.value}
+                    </div>
+                    {stat.sub && (
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                        {stat.sub}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => switchTab('pricing')}
+                className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-blue-400 dark:hover:border-blue-600 transition-colors"
               >
-                <div className="text-xs text-slate-500 dark:text-slate-400">{stat.label}</div>
-                <div className="text-2xl font-display font-bold tabular-nums mt-1.5">{stat.value}</div>
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span>Monthly base price</span>
+                  <span className="font-semibold text-blue-600 dark:text-blue-400">Edit</span>
+                </div>
+                <div className="text-2xl font-display font-bold tabular-nums mt-1.5 text-slate-900 dark:text-white">
+                  {normalizeMonthlyPriceEgp(rushCfg?.monthlyPriceEgp)} EGP
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  {discountCodesList.length} discount code{discountCodesList.length === 1 ? '' : 's'}
+                </div>
+              </button>
+            </div>
+
+            {/* Content and activity */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+              <h2 className="text-sm font-display font-bold text-slate-900 dark:text-white">
+                Content &amp; activity
+              </h2>
+              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3 mt-3">
+                {contentStats.map((stat) => {
+                  const body = (
+                    <>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">{stat.label}</div>
+                      <div
+                        className={`text-xl font-display font-bold tabular-nums mt-1 ${
+                          stat.highlight
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-slate-900 dark:text-white'
+                        }`}
+                      >
+                        {stat.value}
+                      </div>
+                    </>
+                  );
+                  const target = stat.target;
+                  return target ? (
+                    <button
+                      key={stat.label}
+                      type="button"
+                      onClick={() => switchTab(target)}
+                      className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/30 px-3.5 py-3 hover:border-blue-400 dark:hover:border-blue-600 transition-colors"
+                    >
+                      {body}
+                    </button>
+                  ) : (
+                    <div
+                      key={stat.label}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/30 px-3.5 py-3"
+                    >
+                      {body}
+                    </div>
+                  );
+                })}
               </div>
-            ))}
-            <button
-              type="button"
-              onClick={() => setTab('pricing')}
-              className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-blue-400 dark:hover:border-blue-600 transition-colors"
-            >
-              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                <span>Monthly Base Price</span>
-                <span className="font-semibold text-blue-600 dark:text-blue-400">Edit</span>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              {/* Quick links */}
+              <div className="lg:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+                <h2 className="text-sm font-display font-bold text-slate-900 dark:text-white">
+                  Quick links
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3">
+                  {quickLinks.map((link) => {
+                    const Icon = link.icon;
+                    return (
+                      <button
+                        key={link.id}
+                        type="button"
+                        onClick={() => switchTab(link.id)}
+                        className="group flex items-center gap-3 text-left rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-3 hover:border-blue-400 hover:bg-blue-50/40 dark:hover:border-blue-600 dark:hover:bg-blue-950/20 transition-colors"
+                      >
+                        <span className="h-8 w-8 shrink-0 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                          <Icon className="h-4 w-4 text-slate-700 dark:text-slate-200" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-xs font-bold text-slate-900 dark:text-white">
+                            {link.label}
+                          </span>
+                          <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {link.hint}
+                          </span>
+                        </span>
+                        <ArrowRight className="h-3.5 w-3.5 text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 shrink-0" />
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="text-2xl font-display font-bold tabular-nums mt-1.5 text-slate-900 dark:text-white">
-                {normalizeMonthlyPriceEgp(rushCfg?.monthlyPriceEgp)} EGP
+
+              {/* Recent sign-ups */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <UserPlus className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                    <span>Recent sign-ups</span>
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => switchTab('users')}
+                    className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                  >
+                    All users
+                  </button>
+                </div>
+                {recentSignups.length === 0 ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-3">No sign-ups yet.</p>
+                ) : (
+                  <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+                    {recentSignups.map((u) => (
+                      <li key={u.id} className="py-2 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                            {u.displayName}{' '}
+                            <span className="font-mono font-normal text-slate-400">
+                              #{u.memberNumber ?? u.id}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {u.email}
+                          </div>
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+                          {formatJoined(u.createdAt)}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
-            </button>
+            </div>
           </div>
+        );
+      })()}
+
+      {/* TAB: SECURITY & SETTINGS (moved out of Overview to keep it focused on numbers) */}
+      {tab === 'settings' && (
+        <div className="space-y-4">
 
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
             <div>
