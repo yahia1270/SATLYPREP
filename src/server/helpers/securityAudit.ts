@@ -110,6 +110,63 @@ export function monitorEmitter(ctx: { req?: Request; userId?: number | null } = 
     });
 }
 
+/**
+ * Sign-up / trial abuse events counted on the admin overview ("Sign-up and trial abuse" card).
+ * Keep these names stable: the overview counts rows by event type.
+ */
+export const ABUSE_EVENT_TYPES = {
+  turnstileFailed: 'TURNSTILE_CHECK_FAILED',
+  disposableBlocked: 'SIGNUP_DISPOSABLE_EMAIL_BLOCKED',
+  householdLimitHit: 'TRIAL_HOUSEHOLD_LIMIT_HIT',
+} as const;
+
+/**
+ * Records a refused Turnstile check (missing, failed, replayed or wrong-action token, or Cloudflare
+ * unreachable). The endpoints that call it are rate limited per network, so one row per refusal
+ * stays bounded; a 10-second cooldown per network and code guards against double submits.
+ */
+export function logTurnstileFailure(params: {
+  req: Request;
+  action: 'signin' | 'signup' | 'trial_start';
+  code?: string;
+  endpoint: string;
+  userId?: number | null;
+  userEmail?: string | null;
+}): void {
+  const ip = getClientIp(params.req);
+  logAuditedAlert(`turnstile:${params.action}:${params.code || 'unknown'}:${ip}`, 10_000, {
+    eventType: ABUSE_EVENT_TYPES.turnstileFailed,
+    severity: 'warning',
+    req: params.req,
+    userId: params.userId,
+    userEmail: params.userEmail,
+    endpoint: params.endpoint,
+    details: { action: params.action, code: params.code || 'unknown' },
+  });
+}
+
+/** Records a sign-up refused because the address uses a throwaway email domain. */
+export function logDisposableEmailBlocked(params: {
+  req: Request;
+  email: string;
+  endpoint: string;
+  provider?: string | null;
+}): void {
+  const at = params.email.lastIndexOf('@');
+  void logSecurityEvent({
+    eventType: ABUSE_EVENT_TYPES.disposableBlocked,
+    severity: 'warning',
+    req: params.req,
+    userId: null,
+    userEmail: params.email,
+    endpoint: params.endpoint,
+    details: {
+      domain: at >= 0 ? params.email.slice(at + 1).toLowerCase() : '',
+      provider: params.provider ?? 'password',
+    },
+  });
+}
+
 export function logAuditedAlert(
   cooldownKey: string,
   cooldownMs: number,

@@ -822,7 +822,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         code === 'ACCOUNT_BANNED' ||
         code === 'SESSION_REVOKED' ||
         code === 'SIGN_IN_VERIFICATION_REQUIRED' ||
-        code === 'REGISTRATION_VERIFICATION_REQUIRED'
+        code === 'REGISTRATION_VERIFICATION_REQUIRED' ||
+        code === 'DISPOSABLE_EMAIL_NOT_ALLOWED'
       ) {
         try {
           await fbSignOut(auth);

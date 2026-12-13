@@ -264,3 +264,104 @@ test('Google sign-up and sign-in are unchanged', { skip }, async () => {
   assert.ok(await userByUid(uid));
   assert.equal((await call('/api/me-area', { bearer: tok })).status, 200);
 });
+
+// ---------- Trial abuse: throwaway emails and logged bot-check failures ----------
+
+async function auditRows(eventType: string, email: string) {
+  const { db } = await import('../../db/index.ts');
+  const { securityAuditLogs } = await import('../../db/schema.ts');
+  const { and, eq } = await import('drizzle-orm');
+  // logSecurityEvent is fire-and-forget; give the insert a moment.
+  for (let i = 0; i < 20; i += 1) {
+    const rows = await db
+      .select()
+      .from(securityAuditLogs)
+      .where(and(eq(securityAuditLogs.eventType, eventType), eq(securityAuditLogs.userEmail, email)));
+    if (rows.length > 0) return rows;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return [];
+}
+
+test('sign-up with a throwaway email is refused with a clear message and logged', { skip }, async () => {
+  const email = `bot.${run}@0-mail.com`;
+  const r = await call('/api/auth/register-attempt', { body: { email, password: STRONG_PW }, ip: nextIp() });
+  assert.equal(r.status, 400, JSON.stringify(r.json));
+  assert.equal(r.json.code, 'DISPOSABLE_EMAIL_NOT_ALLOWED');
+  assert.match(String(r.json.error), /Gmail or Outlook/);
+  assert.equal(r.json.registrationTicket, undefined);
+  const rows = await auditRows('SIGNUP_DISPOSABLE_EMAIL_BLOCKED', email);
+  assert.equal(rows.length, 1);
+  assert.equal((rows[0].detailsJson as { domain?: string }).domain, '0-mail.com');
+});
+
+test('a new Google account on a throwaway domain gets no app account; existing ones still sign in', { skip }, async () => {
+  const uid = `test-${run}-google-throwaway`;
+  const email = `g.${run}@mailinator.com`;
+  const refused = await call('/api/auth/session', {
+    bearer: idToken(uid, email, { provider: 'google.com' }),
+    body: { forceNew: true },
+    ip: nextIp(),
+  });
+  assert.equal(refused.status, 403, JSON.stringify(refused.json));
+  assert.equal(refused.json.code, 'DISPOSABLE_EMAIL_NOT_ALLOWED');
+  assert.equal(await userByUid(uid), undefined, 'no app account is created');
+  assert.equal((await auditRows('SIGNUP_DISPOSABLE_EMAIL_BLOCKED', email)).length, 1);
+
+  // An account that already exists on such a domain is left alone.
+  const existingUid = `test-${run}-google-throwaway-old`;
+  const existingEmail = `old.${run}@mailinator.com`;
+  const { getOrCreateUser } = await import('../../db/users.ts');
+  createdUids.push(existingUid);
+  await getOrCreateUser({ uid: existingUid, email: existingEmail, emailVerified: true });
+  const ok = await call('/api/auth/session', {
+    bearer: idToken(existingUid, existingEmail, { provider: 'google.com' }),
+    body: { forceNew: true },
+    ip: nextIp(),
+  });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+});
+
+test('refused Turnstile checks are logged and counted on the admin overview', { skip }, async () => {
+  const acct = await registerViaUi('turnstile-log');
+  process.env.TURNSTILE_SECRET_KEY = 'test-secret';
+  process.env.VITE_TURNSTILE_SITE_KEY = 'test-site';
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes('challenges.cloudflare.com')) {
+      return new Response(JSON.stringify({ success: false }), { status: 200 });
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+  try {
+    const none = await call('/api/auth/login-attempt', { body: { email: acct.email, action: 'check' }, ip: nextIp() });
+    assert.equal(none.json.code, 'TURNSTILE_REQUIRED');
+    const bad = await call('/api/auth/login-attempt', {
+      body: { email: acct.email, action: 'check', turnstileToken: `bad-token-${run}-log` },
+      ip: nextIp(),
+    });
+    assert.equal(bad.json.code, 'TURNSTILE_FAILED');
+    // Wait for both fire-and-forget inserts.
+    let rows = await auditRows('TURNSTILE_CHECK_FAILED', acct.email);
+    for (let i = 0; i < 20 && rows.length < 2; i += 1) {
+      await new Promise((r) => setTimeout(r, 50));
+      rows = await auditRows('TURNSTILE_CHECK_FAILED', acct.email);
+    }
+    const codes = rows.map((r) => (r.detailsJson as { code?: string }).code).sort();
+    assert.deepEqual(codes, ['TURNSTILE_FAILED', 'TURNSTILE_REQUIRED']);
+
+    const { loadTrialAbuseSummary } = await import('../helpers/trialAbuseSummary.ts');
+    const summary = await loadTrialAbuseSummary(7);
+    assert.equal(summary.turnstileEnabled, true);
+    assert.ok(summary.turnstileFailures >= 2);
+    assert.ok(summary.disposableEmailBlocked >= 0);
+    assert.ok(summary.disposableDomainCount > 5000);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.TURNSTILE_SECRET_KEY;
+    delete process.env.VITE_TURNSTILE_SITE_KEY;
+  }
+  const { loadTrialAbuseSummary } = await import('../helpers/trialAbuseSummary.ts');
+  assert.equal((await loadTrialAbuseSummary(7)).turnstileEnabled, false);
+});

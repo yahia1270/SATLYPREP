@@ -28,7 +28,9 @@ Request bodies of admin actions are never logged.
 | `PAYMENT_WEBHOOK_ORDER_BINDING_REJECTED`, `PAYMENT_WEBHOOK_INVALID_SIGNATURE`, `PAYMENT_AMOUNT_MISMATCH` | alert | tampered / unmatched / forged payment notifications | Paymob webhook |
 | `PAYMENT_SUBSCRIPTION_WEBHOOK_IGNORED` | warning | a correctly signed Paymob Subscription Module webhook arrived while recurring billing is disabled (it changes nothing; unexpected volume means someone is replaying or recurring was set up in Paymob by mistake). See `RECURRING_BILLING_WEBHOOKS.md` | Paymob webhook |
 | `ABNORMAL_TRIAL_VOLUME` | alert | trials started in the last hour ≥ `TRIAL_ALERT_PER_HOUR` (default 50) | `/api/account/trial/start` |
-| `TRIAL_HOUSEHOLD_LIMIT_HIT` | warning | a trial refused by the household rule | same |
+| `TRIAL_HOUSEHOLD_LIMIT_HIT` | warning | a trial refused by the household rule (at most once per student per 30 min); counted on the admin overview | same |
+| `SIGNUP_DISPOSABLE_EMAIL_BLOCKED` | warning | a sign-up refused for a throwaway email domain (details: domain, sign-in method); counted on the admin overview | `/api/auth/register-attempt`, `/api/auth/session` |
+| `TURNSTILE_CHECK_FAILED` | warning | a missing, failed, replayed or wrong-action Turnstile token, or Cloudflare unreachable (details: action, code); counted on the admin overview | `/api/auth/login-attempt`, `/api/auth/register-attempt`, `/api/account/trial/start` |
 | `REFERRAL_REWARD_HELD_SAME_DEVICE` | warning | referral claimed on the referrer's own device | `/api/account/referrals/claim` |
 | `ADMIN_ACTION` | info / warning (deletes, roles, bans, subscriptions, refunds, security settings, discounts) | every state-changing admin request: method, route, target id, HTTP status | `/api/admin/*` |
 | `ADMIN_2FA_ENABLED` / `ADMIN_2FA_DISABLED` / `ADMIN_2FA_BACKUP_CODES_REGENERATED` | warning / alert | admin 2FA lifecycle | `/api/auth/2fa/*` |
@@ -38,6 +40,8 @@ Request bodies of admin actions are never logged.
 Not emitted yet on main (the code paths arrive with other pending security PRs):
 `direct_firebase_signins` and `AUTH_TICKET_MISSING_OR_INVALID` need the server sign-in tickets from
 P1-2 (PR #62; call `recordDirectFirebaseRefusal` from its refusal path when both are merged).
+
+See `TRIAL_ABUSE.md` for turning on Turnstile and watching these three events.
 
 ## Limitations
 - Sign-in pattern counters are kept in memory per server instance (reset on restart, not shared

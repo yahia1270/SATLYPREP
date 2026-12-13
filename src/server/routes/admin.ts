@@ -64,6 +64,7 @@ import {
   getSolvedQuestionCountMapForUsers,
 } from '../helpers/referralRewards.ts';
 import { logSecurityEvent } from '../helpers/securityAudit.ts';
+import { loadTrialAbuseSummary } from '../helpers/trialAbuseSummary.ts';
 import { adminActionAudit } from '../helpers/securityMonitor.ts';
 import {
   getRequire2faForSensitiveActions,
@@ -228,8 +229,14 @@ router.get('/overview', async (_req: AuthRequest, res) => {
       .from(users)
       .orderBy(desc(users.createdAt), desc(users.id))
       .limit(6);
+    // Sign-up and trial abuse counts (last 7 days). A failure here must not break the overview.
+    const trialAbuse = await loadTrialAbuseSummary(7).catch((err) => {
+      console.error('Failed to load trial abuse summary:', err);
+      return null;
+    });
 
     res.json({
+      trialAbuse,
       totalUsers: Number(userCount),
       newUsers7d: Number(newUsers7d),
       newUsers30d: Number(newUsers30d),

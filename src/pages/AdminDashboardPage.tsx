@@ -130,6 +130,16 @@ interface OverviewStats {
   publishedExams?: number;
   vocabWords?: number;
   revenueLast30dCents?: number;
+  trialAbuse?: {
+    windowDays: number;
+    trialsStarted: number;
+    householdLimitHits: number;
+    householdLimitStudents: number;
+    disposableEmailBlocked: number;
+    turnstileFailures: number;
+    turnstileEnabled: boolean;
+    disposableDomainCount: number;
+  } | null;
   recentSignups?: Array<{
     id: number;
     memberNumber: number | null;
@@ -3365,6 +3375,74 @@ export function AdminDashboardPage({
                 })}
               </div>
             </div>
+
+            {/* Sign-up and trial abuse (docs/security/TRIAL_ABUSE.md) */}
+            {overview.trialAbuse && (() => {
+              const abuse = overview.trialAbuse;
+              const abuseStats: Array<{ label: string; value: string; hint: string; highlight?: boolean }> = [
+                {
+                  label: 'Trials started',
+                  value: abuse.trialsStarted.toLocaleString('en-US'),
+                  hint: 'Free trials that went through',
+                },
+                {
+                  label: 'Household limit hits',
+                  value: abuse.householdLimitHits.toLocaleString('en-US'),
+                  hint: `${abuse.householdLimitStudents} student${abuse.householdLimitStudents === 1 ? '' : 's'} refused a trial on a shared device and network`,
+                  highlight: abuse.householdLimitHits > 0,
+                },
+                {
+                  label: 'Throwaway emails blocked',
+                  value: abuse.disposableEmailBlocked.toLocaleString('en-US'),
+                  hint: `Sign-ups refused (${abuse.disposableDomainCount.toLocaleString('en-US')} domains on the list)`,
+                },
+                {
+                  label: 'Bot checks failed',
+                  value: abuse.turnstileEnabled ? abuse.turnstileFailures.toLocaleString('en-US') : 'Off',
+                  hint: abuse.turnstileEnabled
+                    ? 'Turnstile checks refused at sign-in, sign-up and trial start'
+                    : 'Turnstile keys are not set, so no bot check runs',
+                  highlight: !abuse.turnstileEnabled,
+                },
+              ];
+              return (
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <ShieldCheck className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                      <span>Sign-up and trial abuse (last {abuse.windowDays} days)</span>
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => switchTab('settings')}
+                      className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      Security logs
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mt-3">
+                    {abuseStats.map((stat) => (
+                      <div
+                        key={stat.label}
+                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/30 px-3.5 py-3"
+                      >
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">{stat.label}</div>
+                        <div
+                          className={`text-xl font-display font-bold tabular-nums mt-1 ${
+                            stat.highlight
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-slate-900 dark:text-white'
+                          }`}
+                        >
+                          {stat.value}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{stat.hint}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               {/* Quick links */}
