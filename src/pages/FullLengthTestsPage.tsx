@@ -53,6 +53,7 @@ import {
   useExamFullscreenPause,
 } from '../hooks/useExamFullscreen.ts';
 import type { HighlightColor } from '../types/annotations.ts';
+import { passageLayout } from '../lib/questionLayout.ts';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 
 import {
@@ -724,6 +725,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
   if (view === 'testing' && activeTest) {
     const q = activeTest.questions[currentIdx];
     const isMath = activeTest.module.section === 'math';
+    const layout = passageLayout({ isMath, passageText: q?.passageText });
     const answeredCount = activeTest.questions.filter((item) => item.selectedChoice !== null).length;
     const currentAnnotation = q
       ? annotationsByQ[q.id] || { highlights: [], noteText: '' }
@@ -861,7 +863,13 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
         </div>
         <div className="border-t border-dashed border-slate-300 dark:border-slate-700" />
 
-        {q.diagramUrl && (isMath || !q.passageText) && <QuestionDiagram url={q.diagramUrl} />}
+        {layout === 'inline' && q.passageText && (
+          <div className="text-[16px] leading-relaxed">
+            <MathText text={q.passageText} />
+          </div>
+        )}
+
+        {q.diagramUrl && layout !== 'split' && <QuestionDiagram url={q.diagramUrl} />}
 
         <div className="text-[16px] leading-relaxed">
           <MathText
@@ -956,10 +964,10 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
       </div>
     );
 
-    const passagePane = q?.passageText ? (
+    const passagePane = q?.passageText && layout === 'split' ? (
       <div className="space-y-4">
         {notesPanel}
-        {q.diagramUrl && !isMath && <QuestionDiagram url={q.diagramUrl} />}
+        {q.diagramUrl && <QuestionDiagram url={q.diagramUrl} />}
         <div className="text-[16px] leading-relaxed">
           <MathText
             text={q.passageText}

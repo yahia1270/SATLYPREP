@@ -52,6 +52,7 @@ import {
 } from './QuestionNavigatorPanel.tsx';
 import { useQuestionAnnotations } from '../hooks/useQuestionAnnotations.ts';
 import type { HighlightColor } from '../types/annotations.ts';
+import { passageLayout } from '../lib/questionLayout.ts';
 
 type ChoiceLabel = 'A' | 'B' | 'C' | 'D';
 
@@ -389,6 +390,10 @@ export function QuestionEngineModal({
     revealed: false,
   };
   const isQuestionFinished = currentProgress.solved || currentProgress.revealed;
+  const qLayout = passageLayout({
+    isMath: currentQ?.subjectName === 'Math',
+    passageText: currentQ?.passageText,
+  });
   const wrongTryCount = Object.keys(currentProgress.wrongHints).length;
 
   const currentAnnotation = currentQ
@@ -1065,7 +1070,7 @@ export function QuestionEngineModal({
           {notesOpen && currentQ.subjectName !== 'Math' && (
             <div
               className={`mb-5 ${
-                currentQ.passageText ? 'max-w-6xl mx-auto' : 'max-w-3xl mx-auto'
+                qLayout === 'split' ? 'max-w-6xl mx-auto' : 'max-w-3xl mx-auto'
               }`}
             >
               <QuestionNotesPanel
@@ -1082,12 +1087,12 @@ export function QuestionEngineModal({
 
           <div
             className={`grid gap-6 ${
-              currentQ.passageText
+              qLayout === 'split'
                 ? 'max-w-6xl mx-auto lg:grid-cols-2 lg:gap-10'
                 : 'max-w-3xl mx-auto'
             }`}
           >
-            {currentQ.passageText && (
+            {qLayout === 'split' && currentQ.passageText && (
               <div className="rounded-xl border border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B] p-5 text-[15px] leading-relaxed text-slate-800 dark:text-slate-200">
                 <MathText
                   text={currentQ.passageText}
@@ -1104,6 +1109,11 @@ export function QuestionEngineModal({
             )}
 
             <div>
+              {qLayout === 'inline' && currentQ.passageText && (
+                <div className="text-base leading-relaxed text-slate-900 dark:text-slate-100 mb-4">
+                  <MathText text={currentQ.passageText} />
+                </div>
+              )}
               {currentQ.diagramUrl && <QuestionDiagram url={currentQ.diagramUrl} className="mb-4" />}
 
               <div className="text-base font-medium leading-relaxed text-slate-900 dark:text-slate-100 mb-5">
