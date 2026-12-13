@@ -101,7 +101,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
         if (active) setData(res);
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Failed to load analytics');
+        if (active) setError(err instanceof Error ? err.message : 'Couldn’t load your progress. Please try again.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -116,7 +116,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center max-w-xl mx-auto mt-8">
         <BarChart3 className="h-10 w-10 text-blue-600 mx-auto mb-3" />
         <h1 className="text-2xl font-display font-bold text-slate-900 dark:text-white">
-          Sign in to View My Progress
+          Sign in to see your progress
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-400 mt-2 mb-6">
           SatlyPrep tracks your unique Question Bank completion, attempt accuracy, FLASH speed, and adaptive Full-Length Test performance separately for Math and Reading &amp; Writing.
@@ -145,13 +145,13 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Analytics &amp; Skill Mastery
+            How you’re doing
           </p>
           <h1 className="text-2xl sm:text-3xl font-display font-bold text-slate-900 dark:text-white mt-1">
             My Progress
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Unique completion measures distinct questions solved; accuracy reflects submitted attempts only.
+            “Done” counts each question once. “Correct” counts every answer you sent.
           </p>
         </div>
 
@@ -160,7 +160,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
         >
           <RotateCcw className="h-4 w-4" />
-          <span>Mistake Review</span>
+          <span>Review mistakes</span>
         </button>
       </div>
 
@@ -168,7 +168,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
       <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
         {(
           [
-            { id: 'overall', label: 'Overall Performance' },
+            { id: 'overall', label: 'All' },
             { id: 'reading-writing', label: 'Reading & Writing' },
             { id: 'math', label: 'Math' },
           ] as const
@@ -196,7 +196,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
       {/* Top KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Unique Completed</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">Done</div>
           <div className="text-2xl font-display font-bold tabular-nums mt-1.5">
             {loading ? '—' : `${a?.uniqueCompleted ?? 0}/${a?.totalAvailable ?? 0}`}
           </div>
@@ -227,16 +227,16 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Math Accuracy</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">Math correct</div>
           <div className={`text-2xl font-display font-bold tabular-nums mt-1.5 ${accuracyColorClass(a?.mathAccuracy ?? null)}`}>
             {a?.mathAccuracy !== null && a?.mathAccuracy !== undefined ? `${a.mathAccuracy}%` : '—'}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Math Section</div>
+          <div className="text-[11px] text-slate-400 mt-0.5">Math</div>
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Avg Pace</span>
+            <span>Time per question</span>
             <Clock className="h-3.5 w-3.5 text-purple-500" />
           </div>
           <div className="text-2xl font-display font-bold tabular-nums mt-1.5">
@@ -249,7 +249,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Study Streak</span>
+            <span>Days in a row</span>
             <Flame className="h-3.5 w-3.5 text-orange-500" />
           </div>
           <div className="text-2xl font-display font-bold tabular-nums mt-1.5">
@@ -270,9 +270,9 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <TrendingUp className="h-4 w-4 text-blue-600" />
-              <span>Daily Accuracy Trend</span>
+              <span>Correct each day</span>
             </h2>
-            <span className="text-xs text-slate-400">Last 14 active days</span>
+            <span className="text-xs text-slate-400">Your last 14 study days</span>
           </div>
 
           {a && a.dailyHistory.length > 0 ? (
@@ -313,7 +313,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
             </div>
           ) : (
             <div className="h-64 flex items-center justify-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-sm text-slate-500 dark:text-slate-400 px-6 text-center">
-              Submit answers in Question Bank, Rush, or Full-Length Tests to plot your daily accuracy history.
+              Answer some questions and your chart will show up here.
             </div>
           )}
         </section>
@@ -322,9 +322,9 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
         <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
-              Accuracy by SAT Domain
+              Correct by area
             </h2>
-            <span className="text-xs text-slate-400">Digital SAT content domains</span>
+            <span className="text-xs text-slate-400">The main parts of the SAT</span>
           </div>
 
           {domainChartData.some((d) => d.attempts > 0) ? (
@@ -347,7 +347,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
             </div>
           ) : (
             <div className="h-64 flex items-center justify-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-sm text-slate-500 dark:text-slate-400 px-6 text-center">
-              Domain accuracy bars will appear after you submit questions across domains.
+              These bars show up after you answer questions.
             </div>
           )}
         </section>
@@ -357,7 +357,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <section className="lg:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
           <h2 className="text-base font-display font-bold text-slate-900 dark:text-white mb-4">
-            Difficulty Breakdown
+            By level
           </h2>
           <div className="space-y-3">
             {(a?.difficultyBreakdown || []).map((diff) => (
@@ -394,16 +394,16 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
         <section className="lg:col-span-8 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
           <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800">
             <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
-              Domain Breakdown
+              By area
             </h2>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-                  <th className="py-3 px-6 font-medium">Domain</th>
-                  <th className="py-3 px-4 font-medium text-right">Unique Progress</th>
-                  <th className="py-3 px-4 font-medium text-right">Attempts</th>
+                  <th className="py-3 px-6 font-medium">Area</th>
+                  <th className="py-3 px-4 font-medium text-right">Done</th>
+                  <th className="py-3 px-4 font-medium text-right">Tries</th>
                   <th className="py-3 px-6 font-medium text-right">Accuracy</th>
                 </tr>
               </thead>
@@ -445,8 +445,8 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
                 <th className="py-3 px-6 font-medium">Topic</th>
-                <th className="py-3 px-4 font-medium text-right">Unique Solved</th>
-                <th className="py-3 px-4 font-medium text-right">Attempts</th>
+                <th className="py-3 px-4 font-medium text-right">Done</th>
+                <th className="py-3 px-4 font-medium text-right">Tries</th>
                 <th className="py-3 px-6 font-medium text-right">Accuracy</th>
               </tr>
             </thead>

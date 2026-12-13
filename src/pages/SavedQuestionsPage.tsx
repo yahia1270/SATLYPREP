@@ -236,7 +236,7 @@ export function SavedQuestionsPage() {
       setMistakes(mkRes.mistakes);
       if (mkRes.pagination) setMkPagination(mkRes.pagination);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load saved questions');
+      setError(err instanceof Error ? err.message : 'Couldn’t load your saved questions. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -270,7 +270,7 @@ export function SavedQuestionsPage() {
       setBookmarks((prev) => prev.filter((b) => b.questionId !== questionId));
       refreshAccount();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to remove bookmark');
+      setError(err instanceof Error ? err.message : 'Couldn’t remove it. Please try again.');
     }
   };
 
@@ -335,7 +335,7 @@ export function SavedQuestionsPage() {
       });
     } catch (err) {
       if (!isUpgradeRequiredError(err)) {
-        setError(err instanceof Error ? err.message : 'Could not launch practice session');
+        setError(err instanceof Error ? err.message : 'Couldn’t start practice. Please try again.');
       }
     }
   };
@@ -345,10 +345,10 @@ export function SavedQuestionsPage() {
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center max-w-xl mx-auto mt-8">
         <Bookmark className="h-10 w-10 text-amber-500 mx-auto mb-3" />
         <h1 className="text-2xl font-display font-bold text-slate-900 dark:text-white">
-          Sign in to View Saved Questions &amp; Mistakes
+          Sign in to see saved questions and mistakes
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-400 mt-2 mb-6">
-          Bookmark challenging questions during Question Bank sessions and review every missed item in one dedicated workspace.
+          Save hard questions while you practice, and see every question you got wrong in one place.
         </p>
         <button
           onClick={signInWithGoogle}
@@ -366,10 +366,11 @@ export function SavedQuestionsPage() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Review &amp; Targeted Retries
+            Review
           </p>
           <h1 className="text-2xl sm:text-3xl font-display font-bold text-slate-900 dark:text-white mt-1">
-            Saved Questions &amp; Mistake Review
+            Saved questions and mistakes
+
           </h1>
         </div>
 
@@ -380,7 +381,7 @@ export function SavedQuestionsPage() {
                 startPracticeFromIds(
                   'saved',
                   filteredBookmarks.map((b) => b.questionId),
-                  'Saved Questions Practice'
+                  'Saved questions'
                 )
               }
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"
@@ -395,7 +396,7 @@ export function SavedQuestionsPage() {
                 startPracticeFromIds(
                   'mistakes',
                   filteredMistakes.map((m) => m.questionId),
-                  'Mistake Review Retry'
+                  'Retry my mistakes'
                 )
               }
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold"
@@ -418,7 +419,7 @@ export function SavedQuestionsPage() {
                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
-            Saved Questions ({bmPagination.total || bookmarks.length})
+            Saved ({bmPagination.total || bookmarks.length})
           </button>
           <button
             onClick={() => setActiveTab('mistakes')}
@@ -428,7 +429,7 @@ export function SavedQuestionsPage() {
                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
-            Mistake Review ({mkPagination.total || mistakes.length})
+            Mistakes ({mkPagination.total || mistakes.length})
           </button>
         </div>
 
@@ -449,7 +450,7 @@ export function SavedQuestionsPage() {
             onChange={(e) => setSubjectFilter(e.target.value as typeof subjectFilter)}
             className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm"
           >
-            <option value="all">All Subjects</option>
+            <option value="all">All subjects</option>
             <option value="reading-writing">Reading &amp; Writing</option>
             <option value="math">Math</option>
           </select>
@@ -458,7 +459,7 @@ export function SavedQuestionsPage() {
             onChange={(e) => setDifficultyFilter(e.target.value as typeof difficultyFilter)}
             className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm"
           >
-            <option value="all">All Difficulty</option>
+            <option value="all">All levels</option>
             <option value="easy">Easy</option>
             <option value="medium">Medium</option>
             <option value="hard">Hard</option>
@@ -479,7 +480,7 @@ export function SavedQuestionsPage() {
         filteredBookmarks.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-10 text-center">
             <p className="text-sm text-slate-600 dark:text-slate-400">
-              No saved questions match your current filters. Use the Save button inside any Question Bank session to bookmark items here.
+              No saved questions here yet. Tap Save on any practice question to keep it here.
             </p>
           </div>
         ) : (
@@ -514,7 +515,7 @@ export function SavedQuestionsPage() {
                           {b.difficulty}
                         </span>
                         {hasNote && (
-                          <span className="text-amber-600 dark:text-amber-400 font-medium"> · Has Note</span>
+                          <span className="text-amber-600 dark:text-amber-400 font-medium"> · Has a note</span>
                         )}
                       </p>
                       <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
@@ -545,13 +546,13 @@ export function SavedQuestionsPage() {
                         }`}
                       >
                         <StickyNote className="h-3.5 w-3.5" />
-                        <span>{hasNote ? 'Note' : 'Add Note'}</span>
+                        <span>{hasNote ? 'Note' : 'Add note'}</span>
                       </button>
                       <button
                         onClick={() => toggleExpand(b.questionId)}
                         className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                       >
-                        <span>{isOpen ? 'Hide' : 'Explanation'}</span>
+                        <span>{isOpen ? 'Hide' : 'See answer'}</span>
                         {isOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                       </button>
                       <button
@@ -639,7 +640,7 @@ export function SavedQuestionsPage() {
       ) : filteredMistakes.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-10 text-center">
           <p className="text-sm text-slate-600 dark:text-slate-400">
-            No missed questions found. Any question answered incorrectly in Question Bank, FLASH, or Exams will appear here for targeted review.
+            No mistakes yet. Any question you get wrong in practice, FLASH or tests will show up here.
           </p>
         </div>
       ) : (
@@ -681,7 +682,7 @@ export function SavedQuestionsPage() {
                         <span className="text-emerald-600 dark:text-emerald-400 font-medium"> · Solved on retry</span>
                       )}
                       {hasNote && (
-                        <span className="text-amber-600 dark:text-amber-400 font-medium"> · Has Note</span>
+                        <span className="text-amber-600 dark:text-amber-400 font-medium"> · Has a note</span>
                       )}
                     </p>
                     <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
@@ -712,13 +713,13 @@ export function SavedQuestionsPage() {
                       }`}
                     >
                       <StickyNote className="h-3.5 w-3.5" />
-                      <span>{hasNote ? 'Note' : 'Add Note'}</span>
+                      <span>{hasNote ? 'Note' : 'Add note'}</span>
                     </button>
                     <button
                       onClick={() => toggleExpand(m.questionId)}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                     >
-                      <span>{isOpen ? 'Hide' : 'Review Answer'}</span>
+                      <span>{isOpen ? 'Hide' : 'See answer'}</span>
                       {isOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                     </button>
                   </div>

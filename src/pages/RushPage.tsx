@@ -403,7 +403,7 @@ export function RushPage({
       const res = await apiFetch<RushOverview>('/api/rush/overview');
       setOverview(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load FLASH overview');
+      setError(err instanceof Error ? err.message : 'Couldn’t load FLASH. Please try again.');
     }
   }, [apiFetch]);
 
@@ -451,7 +451,7 @@ export function RushPage({
         loadOverview();
         refreshAccount();
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to finalize FLASH session');
+        setError(err instanceof Error ? err.message : 'Couldn’t finish this FLASH set. Please try again.');
         setMode('setup');
       }
     },
@@ -577,7 +577,7 @@ export function RushPage({
           }
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to submit FLASH answer');
+        setError(err instanceof Error ? err.message : 'Couldn’t send your answer. Please try again.');
       } finally {
         submittingRef.current = false;
       }
@@ -661,7 +661,7 @@ export function RushPage({
     } catch (err) {
       setConfigOpen(false);
       if (!isUpgradeRequiredError(err)) {
-        setError(err instanceof Error ? err.message : 'Unable to start FLASH session');
+        setError(err instanceof Error ? err.message : 'Couldn’t start FLASH. Please try again.');
       }
     } finally {
       setStarting(false);
@@ -703,7 +703,7 @@ export function RushPage({
       submittingRef.current = false;
       setMode('running');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to resume FLASH session');
+      setError(err instanceof Error ? err.message : 'Couldn’t continue this FLASH set. Please try again.');
     } finally {
       setStarting(false);
     }
@@ -717,7 +717,7 @@ export function RushPage({
       setHideReviewAnswer(false);
       setMode('results');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load FLASH session');
+      setError(err instanceof Error ? err.message : 'Couldn’t load this FLASH set. Please try again.');
     }
   };
 
@@ -826,7 +826,7 @@ export function RushPage({
                 <div
                   title={
                     isExceeded
-                      ? 'Time exceeded — 0 stars for this question (you can still finish answering)'
+                      ? 'Time’s up. No stars for this one, but you can still answer it.'
                       : `${liveStars} star${liveStars === 1 ? '' : 's'} available at current speed`
                   }
                   className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60"
@@ -864,7 +864,7 @@ export function RushPage({
             ) : (
               isExceeded && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400 text-xs font-semibold">
-                  Time exceeded
+                  Time’s up
                 </span>
               )
             )}
@@ -872,7 +872,7 @@ export function RushPage({
               onClick={() => activeSessionId && finishRush(activeSessionId)}
               className="text-xs font-semibold text-slate-500 hover:text-rose-600 dark:text-slate-400"
             >
-              End Early
+              Stop now
             </button>
           </div>
         </div>
@@ -899,8 +899,8 @@ export function RushPage({
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
               <span>
                 {isExceeded
-                  ? `Time exceeded — 0 stars left (${targetSourceLabel} · ${perQTarget}s), keep solving to submit`
-                  : `Answering now earns ${liveStars} ★ · Target ${perQTarget}s (${targetSourceLabel})`}
+                  ? `Time’s up (${perQTarget}s). No stars left, but keep going to answer it.`
+                  : `Answer now for ${liveStars} ★ · Goal: ${perQTarget}s (${targetSourceLabel})`}
               </span>
               <span>
                 ★★★ ≤{Math.floor(perQTarget / 3)}s · ★★ ≤{Math.floor((perQTarget * 2) / 3)}s · ★ ≤{perQTarget}s
@@ -1120,7 +1120,7 @@ export function RushPage({
                           True — Correct!{' '}
                           {focusMode
                             ? questionFeedback.exceededTime
-                              ? '(Time exceeded)'
+                              ? '(Time’s up)'
                               : ''
                             : questionFeedback.exceededTime
                             ? '(Over time limit · 0 ★)'
@@ -1132,7 +1132,7 @@ export function RushPage({
                         <XCircle className="h-4 w-4" />
                         <span>
                           False — Incorrect (Correct Answer: {questionFeedback.correctChoice})
-                          {focusMode && questionFeedback.exceededTime ? ' · Time exceeded' : ''}
+                          {focusMode && questionFeedback.exceededTime ? ' · Time’s up' : ''}
                         </span>
                       </>
                     )}
@@ -1177,7 +1177,7 @@ export function RushPage({
                   className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors"
                 >
                   <span>
-                    {currentIdx + 1 < rushQuestions.length ? 'Next Question' : 'View Final Results'}
+                    {currentIdx + 1 < rushQuestions.length ? 'Next' : 'See results'}
                   </span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
@@ -1190,8 +1190,8 @@ export function RushPage({
                   {feedbackMode === 'instant'
                     ? 'Check Answer'
                     : currentIdx + 1 < rushQuestions.length
-                    ? 'Submit & Next'
-                    : 'Submit & Finish'}
+                    ? 'Check & next'
+                    : 'Check & finish'}
                 </button>
               )}
             </div>
@@ -1216,7 +1216,7 @@ export function RushPage({
               <span>Back to FLASH</span>
             </button>
             <h1 className="text-2xl font-display font-bold text-slate-900 dark:text-white">
-              FLASH Session Results
+              Your FLASH results
             </h1>
           </div>
 
@@ -1234,7 +1234,7 @@ export function RushPage({
         {/* Summary Metrics */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Stars Earned</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">Stars</div>
             <div className="flex items-center gap-1.5 text-2xl font-display font-bold tabular-nums mt-1 text-amber-500">
               <Star className="h-5 w-5 fill-amber-400 text-amber-400" />
               <span>
@@ -1257,7 +1257,7 @@ export function RushPage({
           </div>
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Avg Response Time</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">Time per question</div>
             <div className="text-2xl font-display font-bold tabular-nums mt-1">
               {results.metrics.avgResponseTimeSec}s
             </div>
@@ -1267,7 +1267,7 @@ export function RushPage({
           </div>
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Fastest / Slowest</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">Fastest / slowest</div>
             <div className="text-lg font-display font-bold tabular-nums mt-1.5">
               {results.metrics.fastestCorrectSec !== null
                 ? `${results.metrics.fastestCorrectSec}s`
@@ -1280,7 +1280,7 @@ export function RushPage({
         {/* Weakest Topics */}
         {results.metrics.weakestTopics.length > 0 && (
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-            <h2 className="text-sm font-display font-bold mb-3">Weakest Topics in This FLASH Session</h2>
+            <h2 className="text-sm font-display font-bold mb-3">Topics to work on</h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {results.metrics.weakestTopics.map((wt) => (
                 <div
@@ -1310,7 +1310,7 @@ export function RushPage({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <ListChecks className="h-4 w-4 text-slate-500 dark:text-slate-400" />
-                  <span>Question review</span>
+                  <span>Your answers</span>
                 </h2>
                 {results.review.length > 0 && (
                   <span className="text-xs text-slate-500 dark:text-slate-400">
@@ -1321,7 +1321,7 @@ export function RushPage({
 
               {results.review.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 px-5 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                  No questions were answered before ending this FLASH session.
+                  You didn’t answer any questions in this set.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -1568,7 +1568,7 @@ export function RushPage({
 
                       {hideReviewAnswer ? (
                         <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 px-4 py-3 text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between gap-3">
-                          <span>Answer highlights and explanation are hidden.</span>
+                          <span>The answer is hidden.</span>
                           <button
                             type="button"
                             onClick={() => setHideReviewAnswer(false)}
@@ -1630,7 +1630,7 @@ export function RushPage({
           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
         >
           <Zap className="h-3.5 w-3.5 text-amber-500" />
-          <span>Custom / Mixed FLASH</span>
+          <span>Mixed FLASH</span>
         </button>
       </div>
 
@@ -1644,7 +1644,7 @@ export function RushPage({
             What is FLASH?
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-            FLASH helps you build speed with Timed Questions. Pick your subject, topics, and question count, then beat the timer to earn up to 3 stars on every question (and don&apos;t worry—running out of time won&apos;t end your session).
+            FLASH is timed practice to help you get faster. Pick a subject and how many questions. Beat the timer to earn up to 3 stars per question. If time runs out, you just keep going.
           </p>
         </div>
       </div>
@@ -1714,7 +1714,7 @@ export function RushPage({
       <section className="space-y-3">
         <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
           <Clock className="h-4 w-4" />
-          <h2 className="text-sm font-display font-semibold">In Progress</h2>
+          <h2 className="text-sm font-display font-semibold">Not finished</h2>
         </div>
 
         {inProgress.length > 0 ? (
@@ -1727,7 +1727,7 @@ export function RushPage({
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-sm">
                     <span className="font-semibold text-slate-900 dark:text-white">
-                      Resume session
+                      Continue
                     </span>
                     <span className="text-xs text-slate-500 dark:text-slate-400">
                       · In progress · {formatRelativeTime(s.startedAt)}
@@ -1767,7 +1767,7 @@ export function RushPage({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
             <History className="h-4 w-4" />
-            <h2 className="text-sm font-display font-semibold">Recent Sessions</h2>
+            <h2 className="text-sm font-display font-semibold">Past sets</h2>
           </div>
           {overview?.bestAccuracyPct !== null && overview?.bestAccuracyPct !== undefined && (
             <div className="flex items-center gap-4 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -1828,7 +1828,7 @@ export function RushPage({
           </div>
         ) : (
           <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 px-5 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-            Finish a FLASH session to see your speed, stars, and accuracy here.
+            Finish a FLASH set to see your speed and stars here.
           </div>
         )}
       </section>
@@ -1841,7 +1841,7 @@ export function RushPage({
               <div className="flex items-center gap-2">
                 <Zap className="h-5 w-5 text-amber-500" />
                 <h2 className="text-lg font-display font-bold text-slate-900 dark:text-white">
-                  Configure FLASH Session
+                  Set up FLASH
                 </h2>
               </div>
               <button
@@ -1898,7 +1898,7 @@ export function RushPage({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Domain
+                    Area
                   </label>
                   <select
                     value={domainId}
@@ -1908,7 +1908,7 @@ export function RushPage({
                     }}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
                   >
-                    <option value="all">All Domains</option>
+                    <option value="all">All areas</option>
                     {subjectMeta.domains.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name}
@@ -1928,7 +1928,7 @@ export function RushPage({
                     }
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
                   >
-                    <option value="all">All Topics</option>
+                    <option value="all">All topics</option>
                     {domainTopics.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.name}
@@ -1941,7 +1941,7 @@ export function RushPage({
 
             <div>
               <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">
-                Number of Questions
+                How many questions
               </label>
               <div className="flex flex-wrap items-center gap-2">
                 {[10, 20, 30].map((n) => (
@@ -1992,7 +1992,7 @@ export function RushPage({
 
             <div>
               <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">
-                Answer Feedback Mode
+                When to see answers
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
@@ -2006,10 +2006,10 @@ export function RushPage({
                 >
                   <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                    <span>Tell Me True / False</span>
+                    <span>After each question</span>
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                    Immediately shows if each answer is True or False before moving on.
+                    See right away if you got it right.
                   </p>
                 </button>
 
@@ -2024,10 +2024,10 @@ export function RushPage({
                 >
                   <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                     <Zap className="h-3.5 w-3.5 text-amber-500" />
-                    <span>Result at the End</span>
+                    <span>At the end</span>
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                    Advance straight to the next question and review all answers at the end.
+                    Keep going and check all answers when you finish.
                   </p>
                 </button>
               </div>

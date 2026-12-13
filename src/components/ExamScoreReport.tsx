@@ -187,7 +187,7 @@ export function ExamScoreReport({
           onClick={onBack}
           className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white mb-2"
         >
-          <ArrowLeft className="h-3.5 w-3.5" /> Back to Practice Tests
+          <ArrowLeft className="h-3.5 w-3.5" /> Back to tests
         </button>
         <h1 className="text-2xl font-display font-bold text-slate-900 dark:text-white">
           {results.exam.title}
@@ -210,7 +210,7 @@ export function ExamScoreReport({
               {isFullScore ? (
                 <>
                   <div className="text-center">
-                    <div className="text-sm text-slate-500 dark:text-slate-400">Total Score</div>
+                    <div className="text-sm text-slate-500 dark:text-slate-400">Your score</div>
                     <div className="text-6xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-1">
                       {attempt.totalEstimatedScore}
                     </div>
@@ -235,7 +235,7 @@ export function ExamScoreReport({
                 </>
               ) : (
                 <div className="text-center py-4">
-                  <div className="text-sm text-slate-500 dark:text-slate-400">Questions Correct</div>
+                  <div className="text-sm text-slate-500 dark:text-slate-400">Right answers</div>
                   <div className="text-6xl font-display font-bold tabular-nums mt-1">
                     {summary.totalCorrect}/{totalQ}
                   </div>
@@ -288,15 +288,15 @@ export function ExamScoreReport({
       <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500 dark:text-slate-400">
         <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-[#10B981]" /> Correct</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-[#EF4444]" /> Incorrect</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded border border-slate-300 dark:border-slate-600" /> Omitted</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded border border-slate-300 dark:border-slate-600" /> Skipped</span>
         <span className="inline-flex items-center gap-1.5"><Flag className="h-3 w-3 text-[#F59E0B]" /> Marked for review</span>
-        <span>Click any square to review that question.</span>
+        <span>Tap a square to see that question.</span>
       </div>
 
       {/* Domain & difficulty analytics */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-          <h2 className="text-sm font-display font-bold">Domain Performance</h2>
+          <h2 className="text-sm font-display font-bold">How you did by area</h2>
           <div className="space-y-3">
             {[...results.sections.readingWriting.domains, ...results.sections.math.domains].map((d) => (
               <div key={d.domainName} className="space-y-1">
@@ -427,7 +427,7 @@ function ModuleGrid({ group, onOpen }: { group: ModuleGroup; onOpen: (item: Exam
         {group.items.map((item) => {
           const o = outcomeOf(item);
           const label = `Question ${item.questionOrder}: ${
-            o === 'correct' ? 'Correct' : o === 'incorrect' ? 'Incorrect' : 'Omitted'
+            o === 'correct' ? 'Correct' : o === 'incorrect' ? 'Incorrect' : 'Skipped'
           }${item.isMarkedForReview ? ' · marked for review' : ''}`;
           return (
             <li key={item.questionId} className="relative group h-6 w-6">
@@ -452,7 +452,7 @@ function ModuleGrid({ group, onOpen }: { group: ModuleGroup; onOpen: (item: Exam
                 className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-20 whitespace-nowrap rounded-lg bg-slate-900 text-white px-2.5 py-1.5 text-[11px] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
               >
                 <span className="block font-semibold">{label}</span>
-                <span className="text-slate-300">Click to review</span>
+                <span className="text-slate-300">Tap to see</span>
               </span>
             </li>
           );
@@ -600,7 +600,7 @@ function QuestionReviewModal({
       </span>
     ) : (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 text-xs font-semibold">
-        <Circle className="h-3.5 w-3.5" /> Omitted
+        <Circle className="h-3.5 w-3.5" /> Skipped
       </span>
     );
 

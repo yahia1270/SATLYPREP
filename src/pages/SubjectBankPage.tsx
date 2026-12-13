@@ -137,7 +137,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
       setBank(res);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load subject bank');
+      setError(err instanceof Error ? err.message : 'Couldn’t load the questions. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -252,7 +252,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
       });
     } catch (err) {
       if (!isUpgradeRequiredError(err)) {
-        setError(err instanceof Error ? err.message : 'Unable to start practice session');
+        setError(err instanceof Error ? err.message : 'Couldn’t start practice. Please try again.');
       }
     } finally {
       setStarting(false);
@@ -330,7 +330,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
             className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white mb-2"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>{reviewMode ? 'Back to Review Bank' : 'Back to Question Bank'}</span>
+            <span>{reviewMode ? 'Back to Review Bank' : 'Back'}</span>
           </button>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-slate-900 dark:text-white">
@@ -375,7 +375,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
               }`}
             >
               <Calculator className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              <span>Graphing Calculator</span>
+              <span>Calculator</span>
             </button>
           )}
           {subjectSlug === 'math' && (
@@ -388,7 +388,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
               className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               <MoreVertical className="h-4 w-4" />
-              <span>More Options</span>
+              <span>More</span>
             </button>
           {moreMenuOpen && (
             <div className="absolute right-0 mt-2 w-56 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg py-1.5 z-30">
@@ -403,7 +403,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
                 }}
                 className="w-full text-left px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                Practice Incorrect Questions
+                Practice my wrong answers
               </button>
               <button
                 onClick={() => {
@@ -416,7 +416,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
                 }}
                 className="w-full text-left px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                Practice Bookmarked Questions
+                Practice my saved questions
               </button>
               <button
                 onClick={() => {
@@ -439,7 +439,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
                 }}
                 className="w-full text-left px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border-t border-slate-100 dark:border-slate-800 mt-1 pt-2"
               >
-                Reset All Filters &amp; Selection
+                Clear all filters
               </button>
             </div>
           )}
@@ -464,7 +464,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 p-4">
         <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 mb-3">
           <SlidersHorizontal className="h-3.5 w-3.5" />
-          <span>Filter &amp; Sort Questions</span>
+          <span>Filter and sort</span>
           {bank && (
             <span className="ml-auto font-normal text-slate-500 dark:text-slate-400 tabular-nums">
               {bank.filteredAvailableCount} matching questions available
@@ -508,9 +508,9 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
             >
               <option value="all">All</option>
               <option value="completed">Completed</option>
-              <option value="uncompleted">Uncompleted</option>
-              <option value="incorrect">Incorrect</option>
-              <option value="bookmarked">Bookmarked</option>
+              <option value="uncompleted">Not done yet</option>
+              <option value="incorrect">Got wrong</option>
+              <option value="bookmarked">Saved</option>
             </select>
           </div>
 
@@ -524,17 +524,17 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
               className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium"
             >
               <option value="random">Random</option>
-              <option value="recent">Recently Added</option>
-              <option value="least_practiced">Least Practiced</option>
-              <option value="most_practiced">Most Practiced</option>
-              <option value="lowest_accuracy">Lowest Accuracy</option>
-              <option value="highest_accuracy">Highest Accuracy</option>
+              <option value="recent">Newest</option>
+              <option value="least_practiced">Done least</option>
+              <option value="most_practiced">Done most</option>
+              <option value="lowest_accuracy">Hardest for me</option>
+              <option value="highest_accuracy">Easiest for me</option>
             </select>
           </div>
 
           <div>
             <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
-              Domain
+              Area
             </label>
             <select
               value={domainIdFilter}
@@ -545,7 +545,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
               }}
               className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium"
             >
-              <option value="all">All Domains</option>
+              <option value="all">All areas</option>
               {bank?.domains.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.name}
@@ -565,7 +565,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
               }
               className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium"
             >
-              <option value="all">All Topics</option>
+              <option value="all">All topics</option>
               {filteredTopicsForDropdown.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
@@ -576,18 +576,18 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
 
           <div>
             <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
-              Question Type
+              Answer type
             </label>
             <select
               value={questionTypeFilter}
               onChange={(e) => setQuestionTypeFilter(e.target.value as typeof questionTypeFilter)}
               className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium"
             >
-              <option value="all">All Types</option>
-              <option value="multiple_choice">Multiple Choice</option>
+              <option value="all">All types</option>
+              <option value="multiple_choice">Pick an answer</option>
               {(questionTypeFilter === 'student_produced_response' ||
                 (bank?.filterOptionCounts?.questionType.student_produced_response ?? 0) > 0) && (
-                <option value="student_produced_response">Student-Produced Response</option>
+                <option value="student_produced_response">Type your answer</option>
               )}
             </select>
           </div>
@@ -606,15 +606,15 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
           <div>
             <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400 text-xs font-semibold mb-2">
               <Sparkles className="h-4 w-4" />
-              <span>Adaptive Mode</span>
+              <span>Made for you</span>
             </div>
             <h2 className="text-lg font-display font-bold text-slate-900 dark:text-white">
-              Dynamic Practice
+              Smart practice
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
               {subjectSlug === 'reading-writing'
-                ? 'Untimed personalized Reading & Writing practice that adapts to your current level, prioritizes weak topics, and reintroduces missed items.'
-                : 'Untimed adaptive Math practice that targets weak skills, calibrates difficulty, and tracks speed and accuracy.'}
+                ? 'No timer. Questions match your level, focus on your weak topics, and bring back ones you missed.'
+                : 'No timer. Questions match your level and focus on your weak topics.'}
             </p>
           </div>
           <div className="mt-5">
@@ -623,14 +623,14 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
               onClick={() =>
                 launchPractice({
                   mode: 'dynamic',
-                  title: `${subjectTitle} — Dynamic Practice`,
+                  title: `${subjectTitle} — Smart practice`,
                   quantity: 10,
                 })
               }
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-sm font-semibold transition-colors"
             >
               <Play className="h-4 w-4" />
-              <span>Start Practice</span>
+              <span>Start</span>
             </button>
           </div>
         </div>
@@ -639,7 +639,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
           <div>
             <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300 text-xs font-semibold mb-2">
               <Layers className="h-4 w-4" />
-              <span>Comprehensive Mix</span>
+              <span>Everything</span>
               {bank && (
                 <span className="font-mono tabular-nums text-slate-400 dark:text-slate-500">
                   · All {bank.filteredAvailableCount} questions
@@ -647,10 +647,10 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
               )}
             </div>
             <h2 className="text-lg font-display font-bold text-slate-900 dark:text-white">
-              Practice All Topics
+              All topics
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
-              Open all available {subjectTitle} questions across all four Digital SAT content domains with mixed difficulties and detailed explanations.
+              Every {subjectTitle} question, all topics and levels mixed, with full answers.
             </p>
           </div>
           <div className="mt-5">
@@ -665,7 +665,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 disabled:opacity-40 text-white text-sm font-semibold transition-colors"
             >
               <Play className="h-4 w-4" />
-              <span>Start Practice</span>
+              <span>Start</span>
             </button>
           </div>
         </div>
@@ -873,7 +873,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
               }}
               className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-semibold whitespace-nowrap"
             >
-              Start Custom Practice
+              Practice these topics
             </button>
           </div>
         </div>
@@ -885,7 +885,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
           <div className="modal-panel w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-xl space-y-5">
             <div>
               <h3 className="text-lg font-display font-bold text-slate-900 dark:text-white">
-                Configure Custom Practice
+                Set up your practice
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
                 {selectedTopicIds.length} topics selected · {availableInSelection} questions
@@ -972,7 +972,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                Question Order
+                Order
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {(['random', 'sequential'] as const).map((ord) => (
@@ -1013,7 +1013,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
                 }
                 className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
               >
-                {starting ? 'Starting...' : 'Begin Session'}
+                {starting ? 'Starting...' : 'Start'}
               </button>
             </div>
           </div>
