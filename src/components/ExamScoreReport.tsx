@@ -18,6 +18,7 @@ import { MathText } from './MathText.tsx';
 import { QuestionDiagram } from './QuestionDiagram.tsx';
 import { StepByStepExplanation } from './StepByStepExplanation.tsx';
 import { formatAcceptedAnswers, isSprQuestionType } from '../lib/studentProducedResponse.ts';
+import { passageLayout } from '../lib/questionLayout.ts';
 
 export interface ExamResultItem {
   moduleId?: number;
@@ -604,6 +605,11 @@ function QuestionReviewModal({
       </span>
     );
 
+  // Math stays in one column like the real test; only Reading & Writing gets the side pane.
+  const isMathItem = item.section === 'math';
+  const hasSidePane =
+    !isMathItem && (passageLayout({ isMath: false, passageText: item.passageText }) === 'split' || Boolean(item.diagramUrl));
+
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
@@ -660,7 +666,7 @@ function QuestionReviewModal({
         </header>
 
         <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 overflow-y-auto lg:overflow-hidden">
-          {(item.passageText || item.diagramUrl) && (
+          {hasSidePane && (
             <div className="lg:overflow-y-auto px-4 sm:px-8 py-6 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 space-y-4 font-serif text-[15px] leading-relaxed text-slate-800 dark:text-slate-200">
               {item.diagramUrl && <QuestionDiagram url={item.diagramUrl} />}
               {item.passageText && <MathText text={item.passageText} />}
@@ -668,9 +674,15 @@ function QuestionReviewModal({
           )}
           <div
             className={`lg:overflow-y-auto px-4 sm:px-8 py-6 space-y-4 ${
-              item.passageText || item.diagramUrl ? '' : 'lg:col-span-2 max-w-3xl w-full mx-auto'
+              hasSidePane ? '' : 'lg:col-span-2 max-w-3xl w-full mx-auto'
             }`}
           >
+            {isMathItem && item.passageText && item.passageText.trim() && (
+              <div className="font-serif text-[15px] leading-relaxed text-slate-900 dark:text-slate-100">
+                <MathText text={item.passageText} />
+              </div>
+            )}
+            {isMathItem && item.diagramUrl && <QuestionDiagram url={item.diagramUrl} />}
             <div className="font-serif text-[15px] leading-relaxed text-slate-900 dark:text-slate-100">
               <MathText text={item.promptText} />
             </div>
