@@ -55,11 +55,20 @@ import {
 import type { HighlightColor } from '../types/annotations.ts';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 
+import {
+  DEFAULT_EXAM_CATEGORIES,
+  DEFAULT_EXAM_CATEGORY,
+  resolveExamCategory,
+  sanitizeExamTags,
+} from '../lib/examCategories.ts';
+
 interface ExamSummary {
   id: number;
   slug: string;
   title: string;
   description: string;
+  category?: string;
+  tags?: string[];
   estimatedDifficulty: string;
   totalQuestions: number;
   totalDurationMinutes: number;
@@ -131,6 +140,13 @@ interface ActiveModuleState {
 export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRoute) => void }) {
   const { apiFetch, profile, signInWithGoogle } = useAuth();
   const [examsList, setExamsList] = useState<ExamSummary[]>([]);
+  const [examCategories, setExamCategories] = useState<string[]>([...DEFAULT_EXAM_CATEGORIES]);
+  const [examTags, setExamTags] = useState<string[]>([]);
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'not_attempted' | 'in_progress' | 'completed'
+  >('all');
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -290,16 +306,36 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
     ) : null;
 
   const loadExams = useCallback(async () => {
-    const cached = peekStaleGet<{ exams: ExamSummary[] }>('/api/exams');
-    if (cached) {
+    const cached = peekStaleGet<{
+      exams: ExamSummary[];
+      categories?: string[];
+      tags?: string[];
+    }>('/api/exams');
+    if (cached && Array.isArray(cached.exams)) {
       setExamsList(cached.exams);
+      if (Array.isArray(cached.categories)) {
+        setExamCategories(cached.categories);
+      }
+      if (Array.isArray(cached.tags)) {
+        setExamTags(cached.tags);
+      }
       setLoading(false);
     } else {
       setLoading(true);
     }
     try {
-      const res = await apiFetch<{ exams: ExamSummary[] }>('/api/exams');
-      setExamsList(res.exams);
+      const res = await apiFetch<{
+        exams: ExamSummary[];
+        categories?: string[];
+        tags?: string[];
+      }>('/api/exams');
+      setExamsList(Array.isArray(res?.exams) ? res.exams : []);
+      if (Array.isArray(res?.categories)) {
+        setExamCategories(res.categories);
+      }
+      if (Array.isArray(res?.tags)) {
+        setExamTags(res.tags);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load practice tests');
     } finally {
@@ -1292,83 +1328,129 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
     );
   }
 
-  // Library Homepage (matching reference structure + SATLY colors)
-  const featuredExam = examsList[0] || null;
-  const remainingExams = examsList.slice(1);
+  // Library Homepage (3-column card grid matching reference layout + SATLY colors)
+  const getExamAttemptStatus = (exam: ExamSummary): 'not_attempted' | 'in_progress' | 'completed' => {
+    if (exam.activeAttemptId) return 'in_progress';
+    if ((exam.completedAttempts || []).length > 0) return 'completed';
+    return 'not_attempted';
+  };
+
+  const filteredExams = examsList.filter((exam) => {
+    const status = getExamAttemptStatus(exam);
+    if (statusFilter !== 'all' && status !== statusFilter) return false;
+    if (categoryFilter) {
+      const resolvedCat = resolveExamCategory(exam.category, examCategories);
+      if (resolvedCat.toLowerCase() !== categoryFilter.toLowerCase()) return false;
+    }
+    if (tagFilter) {
+      const tagsForExam = sanitizeExamTags(exam.tags, examTags);
+      if (!tagsForExam.some((t) => t.toLowerCase() === tagFilter.toLowerCase())) return false;
+    }
+    return true;
+  });
+
   const allCompletedAttempts = examsList
     .flatMap((exam) =>
-      exam.completedAttempts.map((att) => ({
+      (exam.completedAttempts || []).map((att) => ({
         examTitle: exam.title,
         ...att,
       }))
     )
     .sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime());
 
-  const renderExamAction = (exam: ExamSummary) => {
-    if (exam.locked) {
-      return (
-        <button
-          onClick={() => onNavigate('subscribe')}
-          className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold hover:opacity-90 transition-opacity shrink-0"
-        >
-          <Lock className="h-3.5 w-3.5" />
-          <span>Unlock</span>
-        </button>
-      );
-    }
-    if (exam.activeAttemptId) {
-      return (
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={() => setWizardExam(exam)}
-            className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white px-2 py-1"
-          >
-            Restart
-          </button>
-          <button
-            onClick={() => startOrResumeExam(exam, false)}
-            className="inline-flex items-center gap-1 px-4 py-1.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
-          >
-            <span>Resume</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      );
-    }
-    return (
-      <button
-        onClick={() => setWizardExam(exam)}
-        className="inline-flex items-center gap-1 px-4 py-1.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors shrink-0"
-      >
-        <span>Start</span>
-        <ArrowRight className="h-3.5 w-3.5" />
-      </button>
-    );
-  };
+  const statusTabs: Array<{
+    id: 'all' | 'not_attempted' | 'in_progress' | 'completed';
+    label: string;
+  }> = [
+    { id: 'all', label: 'All' },
+    { id: 'not_attempted', label: 'Not Attempted' },
+    { id: 'in_progress', label: 'In Progress' },
+    { id: 'completed', label: 'Completed' },
+  ];
 
   return (
-    <div className="space-y-7 max-w-5xl mx-auto">
-      <div className="flex items-center gap-2.5">
-        <FileCheck2 className="h-5 w-5 text-slate-500 dark:text-slate-400" />
-        <h1 className="text-2xl font-display font-bold tracking-tight text-slate-900 dark:text-white">
-          Full-length predicted tests
-        </h1>
+    <div className="space-y-6 max-w-6xl mx-auto">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <FileCheck2 className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+          <h1 className="text-2xl font-display font-bold tracking-tight text-slate-900 dark:text-white">
+            Full-length predicted tests
+          </h1>
+        </div>
       </div>
 
-      {/* Info Callout Banner */}
-      <div className="rounded-2xl border border-sky-200 dark:border-sky-900/70 bg-sky-50/70 dark:bg-sky-950/30 px-5 py-4 flex items-start gap-3.5">
-        <div className="h-8 w-8 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0 mt-0.5">
-          <FileCheck2 className="h-4 w-4" />
+      {/* Filter Bar: Status filters on left, Category filters on right */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter tests by status">
+          {statusTabs.map((tab) => {
+            const active = statusFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`px-4 py-2 rounded-full text-xs font-semibold border transition-colors ${
+                  active
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
-        <div>
-          <h2 className="text-sm font-display font-bold text-slate-900 dark:text-white">
-            About SatlyPrep&apos;s full-length tests
-          </h2>
-          <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-            Experience the real Digital SAT format with 4 adaptive modules across Reading &amp; Writing and Math—just like test day, Module 2 adjusts to your Module 1 score.
-          </p>
-        </div>
+
+        {examCategories.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter tests by category">
+            {examCategories.map((category) => {
+              const active =
+                categoryFilter !== null && categoryFilter.toLowerCase() === category.toLowerCase();
+              return (
+                <button
+                  key={category}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setCategoryFilter(active ? null : category)}
+                  className={`px-4 py-2 rounded-full text-xs font-semibold border transition-colors ${
+                    active
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                  }`}
+                >
+                  {category}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
+
+      {examTags.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter tests by tag">
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 mr-1">
+            Tags:
+          </span>
+          {examTags.map((tag) => {
+            const active = tagFilter !== null && tagFilter.toLowerCase() === tag.toLowerCase();
+            return (
+              <button
+                key={tag}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setTagFilter(active ? null : tag)}
+                className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                  active
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                }`}
+              >
+                {tag}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {error && (
         <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 p-4 text-sm text-rose-700 dark:text-rose-300">
@@ -1380,67 +1462,208 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center text-sm text-slate-500">
           Loading practice tests...
         </div>
+      ) : examsList.length === 0 && !error ? (
+        <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-8 text-center space-y-1">
+          <div className="text-sm font-display font-bold text-slate-900 dark:text-white">
+            Full-length tests are coming soon
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            In the meantime, practice with FLASH or the Question Bank to build your skills!
+          </p>
+        </div>
+      ) : filteredExams.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center space-y-3">
+          <div className="text-sm font-display font-bold text-slate-900 dark:text-white">
+            No tests match the selected filters
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Try clearing your category, tag, or status filter to view all available practice tests.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setStatusFilter('all');
+              setCategoryFilter(null);
+              setTagFilter(null);
+            }}
+            className="inline-flex items-center justify-center px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
+          >
+            Show all tests
+          </button>
+        </div>
       ) : (
-        <div className="space-y-4">
-          {examsList.length === 0 && !error && (
-            <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-8 text-center space-y-1">
-              <div className="text-sm font-display font-bold text-slate-900 dark:text-white">
-                Full-length tests are coming soon
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                In the meantime, practice with FLASH or the Question Bank to build your skills!
-              </p>
-            </div>
-          )}
-          {featuredExam && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-5 py-4 flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <div className="text-sm font-display font-bold text-slate-900 dark:text-white truncate">
-                  {featuredExam.title}
-                </div>
-                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                  <span className="text-purple-600 dark:text-purple-400 font-medium">
-                    Adaptive SAT
-                  </span>
-                  <span>·</span>
-                  <span className="text-rose-600 dark:text-rose-400 font-medium">
-                    {featuredExam.estimatedDifficulty}
-                  </span>
-                  <span>·</span>
-                  <span>
-                    {featuredExam.totalQuestions} Qs · {featuredExam.totalDurationMinutes} min
-                  </span>
-                  {featuredExam.isPremium && <span>· Premium</span>}
-                </div>
-              </div>
-              {renderExamAction(featuredExam)}
-            </div>
-          )}
+        <div className="space-y-8">
+          {(() => {
+            const groupedMap = new Map<string, ExamSummary[]>();
+            for (const cat of examCategories) {
+              groupedMap.set(cat.toLowerCase(), []);
+            }
+            const extraOrder: string[] = [];
+            const extraMap = new Map<string, ExamSummary[]>();
 
-          {remainingExams.length > 0 && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
-              {remainingExams.map((exam) => (
-                <div
-                  key={exam.id}
-                  className="px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
-                >
-                  <div className="flex flex-wrap items-center gap-3 min-w-0">
-                    <span className="text-sm font-medium text-slate-900 dark:text-white truncate">
-                      {exam.title}
-                    </span>
-                    <span className="text-xs text-rose-600 dark:text-rose-400 font-medium">
-                      {exam.estimatedDifficulty}
-                    </span>
-                    <span className="text-xs text-slate-400 tabular-nums hidden sm:inline">
-                      {exam.totalQuestions} Qs · {exam.totalDurationMinutes} min
-                      {exam.isPremium ? ' · Premium' : ''}
-                    </span>
-                  </div>
-                  {renderExamAction(exam)}
+            for (const exam of filteredExams) {
+              const resolved = resolveExamCategory(exam.category, examCategories) || DEFAULT_EXAM_CATEGORY;
+              const key = resolved.toLowerCase();
+              const bucket = groupedMap.get(key);
+              if (bucket) {
+                bucket.push(exam);
+              } else {
+                if (!extraMap.has(key)) {
+                  extraMap.set(key, []);
+                  extraOrder.push(resolved);
+                }
+                extraMap.get(key)!.push(exam);
+              }
+            }
+
+            const sections: Array<{ label: string; exams: ExamSummary[] }> = [];
+            for (const cat of examCategories) {
+              const list = groupedMap.get(cat.toLowerCase()) || [];
+              if (list.length > 0) sections.push({ label: cat, exams: list });
+            }
+            for (const label of extraOrder) {
+              const list = extraMap.get(label.toLowerCase()) || [];
+              if (list.length > 0) sections.push({ label, exams: list });
+            }
+
+            return sections.map((section) => (
+              <section key={section.label} className="space-y-4">
+                <div className="flex items-center gap-3">
+                  <h2 className="text-lg font-display font-bold text-slate-900 dark:text-white tracking-tight">
+                    {section.label}
+                  </h2>
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                    {section.exams.length} {section.exams.length === 1 ? 'test' : 'tests'}
+                  </span>
+                  <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
                 </div>
-              ))}
-            </div>
-          )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {section.exams.map((exam) => {
+                    const sortedCompleted = [...(exam.completedAttempts || [])].sort(
+                      (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
+                    );
+                    const latestCompleted = sortedCompleted[0] || null;
+                    const resolvedCategory = resolveExamCategory(exam.category, examCategories);
+                    const assignedTags = sanitizeExamTags(exam.tags, examTags);
+                    const showBadges =
+                      assignedTags.length > 0 ||
+                      Boolean(exam.activeAttemptId) ||
+                      (exam.isPremium && !exam.activeAttemptId);
+                    const lastScoreLabel = latestCompleted
+                      ? latestCompleted.totalEstimatedScore !== null
+                        ? String(latestCompleted.totalEstimatedScore)
+                        : `${latestCompleted.correctCount ?? 0}/${
+                            latestCompleted.totalQuestions ?? exam.totalQuestions
+                          }`
+                      : exam.activeAttemptId
+                        ? 'In progress'
+                        : 'Not taken';
+
+                    return (
+                      <article
+                        key={exam.id}
+                        className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col justify-between gap-4 transition-colors hover:border-slate-300 dark:hover:border-slate-700"
+                      >
+                        <div className="space-y-3.5">
+                          <div className="flex items-start justify-between gap-3">
+                            <h3 className="text-base font-display font-bold text-slate-900 dark:text-white leading-snug">
+                              {exam.title}
+                            </h3>
+                            <span className="shrink-0 inline-flex items-center px-2.5 py-1 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                              {resolvedCategory || DEFAULT_EXAM_CATEGORY}
+                            </span>
+                          </div>
+
+                          {showBadges && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {assignedTags.map((tag) => (
+                                <span
+                                  key={tag}
+                                  className="inline-flex items-center px-2.5 py-0.5 rounded-full border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/50 text-[11px] font-medium text-slate-600 dark:text-slate-300"
+                                >
+                                  {tag}
+                                </span>
+                              ))}
+                              {exam.activeAttemptId && (
+                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full border border-blue-200 dark:border-blue-800/80 bg-blue-50 dark:bg-blue-950/60 text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+                                  In Progress
+                                </span>
+                              )}
+                              {exam.isPremium && !exam.activeAttemptId && (
+                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/50 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                                  Pro
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-100 dark:border-slate-800/80 px-3.5 py-3">
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Your last score
+                            </div>
+                            <div className="text-base font-display font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                              {lastScoreLabel}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mt-auto space-y-2 pt-1">
+                          {latestCompleted && (
+                            <button
+                              type="button"
+                              onClick={() => viewAttemptResults(latestCompleted.id)}
+                              className="w-full py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-semibold transition-colors"
+                            >
+                              View results
+                            </button>
+                          )}
+
+                          {exam.locked ? (
+                            <button
+                              type="button"
+                              onClick={() => onNavigate('subscribe')}
+                              className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              <Lock className="h-3.5 w-3.5" />
+                              <span>Unlock with SatlyPrep Pro</span>
+                            </button>
+                          ) : exam.activeAttemptId ? (
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setWizardExam(exam)}
+                                className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                              >
+                                Restart
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => startOrResumeExam(exam, false)}
+                                className="flex-1 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                              >
+                                <span>Resume Test</span>
+                                <ArrowRight className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setWizardExam(exam)}
+                              className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              <span>Start Test</span>
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            ));
+          })()}
         </div>
       )}
 

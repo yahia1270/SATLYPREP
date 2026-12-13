@@ -1,5 +1,6 @@
 export type HideableTabId =
   | 'question-bank'
+  | 'vocabulary'
   | 'rush'
   | 'tests'
   | 'progress'
@@ -25,6 +26,11 @@ export const HIDEABLE_TABS: readonly HideableTabMeta[] = [
     id: 'question-bank',
     label: 'Question Bank',
     description: 'Hides Question Bank, Reading & Writing, and Math practice banks.',
+  },
+  {
+    id: 'vocabulary',
+    label: 'Vocabulary',
+    description: 'Hides the SAT Vocabulary Learning System tab for all users.',
   },
   {
     id: 'rush',
@@ -90,6 +96,9 @@ export function isRouteHidden(route: string, hiddenTabs: readonly string[]): boo
   if (!hiddenTabs || hiddenTabs.length === 0) return false;
   if (route === 'question-bank-rw' || route === 'question-bank-math') {
     return hiddenTabs.includes('question-bank');
+  }
+  if (route === 'vocabulary' || route.startsWith('vocabulary/')) {
+    return hiddenTabs.includes('vocabulary');
   }
   return hiddenTabs.includes(route);
 }

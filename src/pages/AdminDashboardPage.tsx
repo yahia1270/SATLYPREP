@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Papa from 'papaparse';
 import { AdminSkillTagImport } from '../components/AdminSkillTagImport.tsx';
 import {
+  ArrowDown,
+  ArrowUp,
   Ban,
   Calendar,
   CheckCircle2,
@@ -40,6 +42,7 @@ import { getUsernameCooldownStatus } from '../lib/usernameValidation.ts';
 import { AdminSurveysTab } from '../components/AdminSurveysTab.tsx';
 import { AdminStudentGradesPanel } from '../components/AdminStudentGradesPanel.tsx';
 import { AdminNewsTab } from '../components/AdminNewsTab.tsx';
+import { AdminVocabBankTab } from '../components/AdminVocabBankTab.tsx';
 import { AdminQuestionStatsPanel } from '../components/AdminQuestionStatsPanel.tsx';
 import { questionReportReasonLabel } from '../lib/questionReports.ts';
 import { QUESTION_STATS_FLAG_LABELS, type QuestionStatsFlag } from '../lib/questionStats.ts';
@@ -65,6 +68,20 @@ import {
 } from '../lib/subscriptionPlans.ts';
 import { HIDEABLE_TABS, type HideableTabId } from '../lib/uiSettings.ts';
 import {
+  DEFAULT_VOCAB_SRS_INTERVALS,
+  formatSrsIntervalLabel,
+  type VocabSrsIntervals,
+} from '../lib/vocab.ts';
+import {
+  DEFAULT_EXAM_CATEGORIES,
+  DEFAULT_EXAM_CATEGORY,
+  MAX_EXAM_TAG_LENGTH,
+  inferExamCategoryFromTitle,
+  sanitizeExamTags,
+  sortExamCategoriesDesc,
+  sortExamsByYearDesc,
+} from '../lib/examCategories.ts';
+import {
   QUESTION_APPROVAL_APPROVED,
   QUESTION_APPROVAL_WAITING,
   normalizeApprovalStatus,
@@ -78,6 +95,7 @@ type AdminTab =
   | 'import'
   | 'curriculum'
   | 'exams'
+  | 'vocab'
   | 'users'
   | 'pricing'
   | 'news'
@@ -129,6 +147,9 @@ interface AdminExam {
   id: number;
   title: string;
   description: string;
+  category?: string;
+  tags?: string[];
+  sortOrder?: number;
   estimatedDifficulty: string;
   isPublished: boolean;
   isPremium: boolean;
@@ -292,7 +313,12 @@ export function AdminDashboardPage({
     lockAdminSession,
   } = useAuth();
   const [adminHiddenTabs, setAdminHiddenTabs] = useState<HideableTabId[]>(() => hiddenTabs);
+  const [peerComparisonEnabled, setPeerComparisonEnabled] = useState(false);
   const [savingHiddenTabs, setSavingHiddenTabs] = useState(false);
+  const [vocabSrsIntervals, setVocabSrsIntervals] = useState<VocabSrsIntervals>(
+    DEFAULT_VOCAB_SRS_INTERVALS
+  );
+  const [savingVocabSrs, setSavingVocabSrs] = useState(false);
   const [tab, setTab] = useState<AdminTab>('overview');
   const tabRef = useRef<AdminTab>(tab);
   tabRef.current = tab;
@@ -458,10 +484,25 @@ export function AdminDashboardPage({
   } | null>(null);
   const [autoFillingExamId, setAutoFillingExamId] = useState<number | null>(null);
   const [deletingExamId, setDeletingExamId] = useState<number | null>(null);
+  const [exportingExamId, setExportingExamId] = useState<number | null>(null);
+  const [reorderingExams, setReorderingExams] = useState(false);
+  const [examCategories, setExamCategories] = useState<string[]>([...DEFAULT_EXAM_CATEGORIES]);
+  const [newCategoryInput, setNewCategoryInput] = useState('');
+  const [editingCategoryName, setEditingCategoryName] = useState<string | null>(null);
+  const [editingCategoryValue, setEditingCategoryValue] = useState('');
+  const [categoryBusy, setCategoryBusy] = useState(false);
+  const [examTags, setExamTags] = useState<string[]>([]);
+  const [newTagInput, setNewTagInput] = useState('');
+  const [editingTagName, setEditingTagName] = useState<string | null>(null);
+  const [editingTagValue, setEditingTagValue] = useState('');
+  const [tagBusy, setTagBusy] = useState(false);
+  const [updatingExamTagsId, setUpdatingExamTagsId] = useState<number | null>(null);
   const [examImportRows, setExamImportRows] = useState<Array<Record<string, unknown>>>([]);
   const [examImportFileName, setExamImportFileName] = useState('');
   const [examImportTitle, setExamImportTitle] = useState('');
   const [examImportDesc, setExamImportDesc] = useState('');
+  const [examImportCategory, setExamImportCategory] = useState(DEFAULT_EXAM_CATEGORY);
+  const [examImportTags, setExamImportTags] = useState<string[]>([]);
   const [examImportPrefix, setExamImportPrefix] = useState('');
   const [examImportPremium, setExamImportPremium] = useState(false);
   const [examImportPublish, setExamImportPublish] = useState(false);
@@ -553,6 +594,8 @@ export function AdminDashboardPage({
   // New Exam state
   const [newExamTitle, setNewExamTitle] = useState('');
   const [newExamDesc, setNewExamDesc] = useState('');
+  const [newExamCategory, setNewExamCategory] = useState(DEFAULT_EXAM_CATEGORY);
+  const [newExamTags, setNewExamTags] = useState<string[]>([]);
   const [newExamPremium, setNewExamPremium] = useState(true);
 
   // Timed Premium Grant Modal state
@@ -612,6 +655,33 @@ export function AdminDashboardPage({
         ? `"${label}" is now visible to all users.`
         : `"${label}" is now hidden for all users.`
     );
+  };
+
+  const handleTogglePeerComparison = async () => {
+    const nextValue = !peerComparisonEnabled;
+    setSavingHiddenTabs(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{
+        hiddenTabs: HideableTabId[];
+        peerComparisonEnabled: boolean;
+      }>('/api/admin/ui-settings', {
+        method: 'PATCH',
+        body: JSON.stringify({ peerComparisonEnabled: nextValue }),
+      });
+      setPeerComparisonEnabled(Boolean(res.peerComparisonEnabled));
+      showNotice(
+        res.peerComparisonEnabled
+          ? 'Score Comparison bell curve is now active for students.'
+          : 'Score Comparison bell curve is now hidden from students.'
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to update score comparison setting.'
+      );
+    } finally {
+      setSavingHiddenTabs(false);
+    }
   };
 
   const loadQuestionsPage = useCallback(
@@ -693,7 +763,7 @@ export function AdminDashboardPage({
       if (qSearchRef.current.trim()) qParams.set('search', qSearchRef.current.trim());
       if (qQualityRef.current !== 'all') qParams.set('quality', qQualityRef.current);
 
-      const [ov, cur, qs, ex, rs, us, rp, dc, sec, pay, ags, uiCfg] = await Promise.all([
+      const [ov, cur, qs, ex, rs, us, rp, dc, sec, pay, ags, uiCfg, srsCfg] = await Promise.all([
         apiFetch<OverviewStats>('/api/admin/overview'),
         apiFetch<CurriculumData>('/api/admin/curriculum'),
         apiFetch<{
@@ -703,7 +773,7 @@ export function AdminDashboardPage({
           limit: number;
           totalPages: number;
         }>(`/api/admin/questions?${qParams.toString()}`),
-        apiFetch<{ exams: AdminExam[] }>('/api/admin/exams'),
+        apiFetch<{ exams: AdminExam[]; categories?: string[]; tags?: string[] }>('/api/admin/exams'),
         apiFetch<{ settings: typeof rushCfg }>('/api/admin/rush-settings'),
         apiFetch<{ users: AdminUser[]; bannedAccounts?: BannedAccount[] }>('/api/admin/users'),
         apiFetch<{ reports: AdminReport[] }>('/api/admin/reports'),
@@ -738,10 +808,22 @@ export function AdminDashboardPage({
           updatedAt: string | null;
           updatedByEmail: string | null;
         }>('/api/auth/admin-gate/status').catch(() => null),
-        apiFetch<{ hiddenTabs: HideableTabId[] }>('/api/admin/ui-settings').catch(() => null),
+        apiFetch<{
+          hiddenTabs: HideableTabId[];
+          peerComparisonEnabled?: boolean;
+        }>('/api/admin/ui-settings').catch(() => null),
+        apiFetch<{ srsIntervals: VocabSrsIntervals }>('/api/vocab/admin/srs-settings').catch(
+          () => null
+        ),
       ]);
-      if (uiCfg && Array.isArray(uiCfg.hiddenTabs)) {
-        setAdminHiddenTabs(uiCfg.hiddenTabs);
+      if (uiCfg) {
+        if (Array.isArray(uiCfg.hiddenTabs)) {
+          setAdminHiddenTabs(uiCfg.hiddenTabs);
+        }
+        setPeerComparisonEnabled(Boolean(uiCfg.peerComparisonEnabled));
+      }
+      if (srsCfg?.srsIntervals) {
+        setVocabSrsIntervals(srsCfg.srsIntervals);
       }
       setOverview(ov);
       setCurriculum(cur);
@@ -753,6 +835,12 @@ export function AdminDashboardPage({
         totalPages: qs.totalPages,
       });
       setExams(ex.exams);
+      if (Array.isArray(ex.categories)) {
+        setExamCategories(ex.categories);
+      }
+      if (Array.isArray(ex.tags)) {
+        setExamTags(ex.tags);
+      }
       setRushCfg(rs.settings);
       setMonthlyPriceInput(
         String(normalizeMonthlyPriceEgp(rs.settings?.monthlyPriceEgp))
@@ -1083,6 +1171,8 @@ export function AdminDashboardPage({
       const payload = {
         title: examImportTitle.trim(),
         description: examImportDesc.trim(),
+        category: examImportCategory,
+        tags: examImportTags,
         isPremium: examImportPremium,
         isPublished: examImportPublish,
         codePrefix: examImportPrefix.trim() || undefined,
@@ -1107,6 +1197,7 @@ export function AdminDashboardPage({
         setExamImportFileName('');
         setExamImportTitle('');
         setExamImportDesc('');
+        setExamImportTags([]);
         setExamImportPrefix('');
         await loadAllAdmin();
       }
@@ -1173,6 +1264,282 @@ export function AdminDashboardPage({
       setError(err instanceof Error ? err.message : 'Failed to delete the test.');
     } finally {
       setDeletingExamId(null);
+    }
+  };
+
+  const handleAddExamCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newCategoryInput.trim();
+    if (!trimmed) return;
+    setCategoryBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ categories: string[] }>('/api/admin/exam-categories', {
+        method: 'POST',
+        body: JSON.stringify({ name: trimmed }),
+      });
+      setExamCategories(res.categories);
+      setNewCategoryInput('');
+      showNotice(`Added test category "${trimmed}".`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add category.');
+    } finally {
+      setCategoryBusy(false);
+    }
+  };
+
+  const handleSaveRenameCategory = async (oldName: string) => {
+    const nextName = editingCategoryValue.trim();
+    if (!nextName) return;
+    if (nextName === oldName) {
+      setEditingCategoryName(null);
+      return;
+    }
+    setCategoryBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ categories: string[] }>('/api/admin/exam-categories', {
+        method: 'PATCH',
+        body: JSON.stringify({ oldName, newName: nextName }),
+      });
+      setExamCategories(res.categories);
+      setEditingCategoryName(null);
+      showNotice(`Renamed category "${oldName}" to "${nextName}".`);
+      await loadAllAdmin();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to rename category.');
+    } finally {
+      setCategoryBusy(false);
+    }
+  };
+
+  const handleRemoveExamCategory = async (name: string) => {
+    if (!window.confirm(`Remove category "${name}"? Any tests in it will be reassigned.`)) {
+      return;
+    }
+    setCategoryBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ categories: string[]; fallbackCategory: string }>(
+        '/api/admin/exam-categories',
+        {
+          method: 'DELETE',
+          body: JSON.stringify({ name }),
+        }
+      );
+      setExamCategories(res.categories);
+      if (editingCategoryName === name) setEditingCategoryName(null);
+      showNotice(`Removed category "${name}".`);
+      await loadAllAdmin();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to remove category.');
+    } finally {
+      setCategoryBusy(false);
+    }
+  };
+
+  const handleSaveCategoryOrder = async (nextOrder: string[], noticeMsg: string) => {
+    setCategoryBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ categories: string[] }>('/api/admin/exam-categories', {
+        method: 'PATCH',
+        body: JSON.stringify({ categories: nextOrder }),
+      });
+      setExamCategories(res.categories);
+      showNotice(noticeMsg);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update category order.');
+    } finally {
+      setCategoryBusy(false);
+    }
+  };
+
+  const handleMoveExamCategory = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (categoryBusy || target < 0 || target >= examCategories.length) return;
+    const next = [...examCategories];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    void handleSaveCategoryOrder(next, `Moved category "${moved}" to position #${target + 1}.`);
+  };
+
+  const handleSortCategoriesByYearDesc = () => {
+    if (categoryBusy) return;
+    const next = sortExamCategoriesDesc(examCategories);
+    void handleSaveCategoryOrder(next, 'Sorted categories by year (high to low).');
+  };
+
+  const handleAddExamTag = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newTagInput.trim();
+    if (!trimmed) return;
+    setTagBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ tags: string[] }>('/api/admin/exam-tags', {
+        method: 'POST',
+        body: JSON.stringify({ name: trimmed }),
+      });
+      setExamTags(res.tags);
+      setNewTagInput('');
+      showNotice(`Added test tag "${trimmed}".`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add tag.');
+    } finally {
+      setTagBusy(false);
+    }
+  };
+
+  const handleSaveRenameTag = async (oldName: string) => {
+    const nextName = editingTagValue.trim();
+    if (!nextName) return;
+    if (nextName === oldName) {
+      setEditingTagName(null);
+      return;
+    }
+    setTagBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ tags: string[] }>('/api/admin/exam-tags', {
+        method: 'PATCH',
+        body: JSON.stringify({ oldName, newName: nextName }),
+      });
+      setExamTags(res.tags);
+      setEditingTagName(null);
+      showNotice(`Renamed tag "${oldName}" to "${nextName}".`);
+      await loadAllAdmin();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to rename tag.');
+    } finally {
+      setTagBusy(false);
+    }
+  };
+
+  const handleRemoveExamTag = async (name: string) => {
+    if (!window.confirm(`Remove tag "${name}"? It will be unassigned from all quizzes.`)) {
+      return;
+    }
+    setTagBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ tags: string[] }>('/api/admin/exam-tags', {
+        method: 'DELETE',
+        body: JSON.stringify({ name }),
+      });
+      setExamTags(res.tags);
+      if (editingTagName === name) setEditingTagName(null);
+      setNewExamTags((prev) => prev.filter((t) => t.toLowerCase() !== name.toLowerCase()));
+      setExamImportTags((prev) => prev.filter((t) => t.toLowerCase() !== name.toLowerCase()));
+      showNotice(`Removed tag "${name}".`);
+      await loadAllAdmin();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to remove tag.');
+    } finally {
+      setTagBusy(false);
+    }
+  };
+
+  const toggleExamTagAssignment = async (ex: AdminExam, tag: string) => {
+    const current = sanitizeExamTags(ex.tags, examTags);
+    const exists = current.some((t) => t.toLowerCase() === tag.toLowerCase());
+    const nextTags = exists
+      ? current.filter((t) => t.toLowerCase() !== tag.toLowerCase())
+      : [...current, tag];
+    setUpdatingExamTagsId(ex.id);
+    setError(null);
+    try {
+      await apiFetch(`/api/admin/exams/${ex.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ tags: nextTags }),
+      });
+      setExams((prev) =>
+        prev.map((item) => (item.id === ex.id ? { ...item, tags: nextTags } : item))
+      );
+      showNotice(
+        exists ? `Removed tag "${tag}" from "${ex.title}".` : `Assigned tag "${tag}" to "${ex.title}".`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update quiz tags.');
+    } finally {
+      setUpdatingExamTagsId(null);
+    }
+  };
+
+  const moveExamToIndex = async (fromIndex: number, toIndex: number) => {
+    if (
+      reorderingExams ||
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= exams.length ||
+      toIndex >= exams.length
+    ) {
+      return;
+    }
+    const previous = exams;
+    const next = [...exams];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    setExams(next);
+    setReorderingExams(true);
+    setError(null);
+    try {
+      await apiFetch('/api/admin/exams/reorder', {
+        method: 'PATCH',
+        body: JSON.stringify({ examIds: next.map((item) => item.id) }),
+      });
+      showNotice(`Moved "${moved.title}" to position #${toIndex + 1}.`);
+    } catch (err) {
+      setExams(previous);
+      setError(err instanceof Error ? err.message : 'Failed to update test order.');
+    } finally {
+      setReorderingExams(false);
+    }
+  };
+
+  const handleSortExamsByYearDesc = async () => {
+    if (reorderingExams || exams.length < 2) return;
+    const previous = exams;
+    const next = sortExamsByYearDesc(exams, examCategories);
+    setExams(next);
+    setReorderingExams(true);
+    setError(null);
+    try {
+      await apiFetch('/api/admin/exams/reorder', {
+        method: 'PATCH',
+        body: JSON.stringify({ examIds: next.map((item) => item.id) }),
+      });
+      showNotice('Sorted tests by year (high to low).');
+    } catch (err) {
+      setExams(previous);
+      setError(err instanceof Error ? err.message : 'Failed to sort tests by year.');
+    } finally {
+      setReorderingExams(false);
+    }
+  };
+
+  const exportExamCsv = async (ex: AdminExam) => {
+    setExportingExamId(ex.id);
+    setError(null);
+    try {
+      const res = await apiFetch<{ csv: string; count: number; filename: string }>(
+        `/api/admin/exams/${ex.id}/export`
+      );
+      const blob = new Blob([res.csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = res.filename || `satlyprep_test_${ex.id}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showNotice(`Exported ${res.count} questions from "${ex.title}" to CSV.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to export test CSV.');
+    } finally {
+      setExportingExamId(null);
     }
   };
 
@@ -2648,6 +3015,7 @@ export function AdminDashboardPage({
             { id: 'import', label: 'Bulk Import' },
             { id: 'curriculum', label: 'Curriculum' },
             { id: 'exams', label: 'Exams & FLASH' },
+            { id: 'vocab', label: 'Vocab Bank' },
             { id: 'users', label: `Users & Reports (${reports.filter((r) => r.report.status === 'open').length})` },
             { id: 'pricing', label: `Pricing & Codes (${discountCodesList.length})` },
             { id: 'news', label: 'News & Promos' },
@@ -2940,6 +3308,58 @@ export function AdminDashboardPage({
                   </div>
                 );
               })}
+
+              <div
+                className={`rounded-xl border p-3.5 flex flex-col justify-between gap-3 transition-colors ${
+                  !peerComparisonEnabled
+                    ? 'border-amber-300 dark:border-amber-800/80 bg-amber-50/60 dark:bg-amber-950/20'
+                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/30'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white">
+                      Score Comparison Curve
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                        !peerComparisonEnabled
+                          ? 'bg-amber-200/80 text-amber-900 dark:bg-amber-900/60 dark:text-amber-200'
+                          : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      }`}
+                    >
+                      {peerComparisonEnabled ? 'Active' : 'Hidden'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                    Activate the bell-curve percentile comparison on Full-Length Test score reports once enough students have completed tests.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={savingHiddenTabs}
+                  aria-pressed={peerComparisonEnabled}
+                  onClick={() => void handleTogglePeerComparison()}
+                  className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors disabled:opacity-50 ${
+                    !peerComparisonEnabled
+                      ? 'border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {peerComparisonEnabled ? (
+                    <>
+                      <EyeOff className="h-3.5 w-3.5" />
+                      <span>Hide from Students</span>
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>Activate for Students</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -3800,6 +4220,11 @@ export function AdminDashboardPage({
       {/* TAB: SURVEYS & PDF BRIEFS */}
       {tab === 'surveys' && (
         <AdminSurveysTab onNotice={showNotice} onError={setError} />
+      )}
+
+      {/* TAB: VOCAB BANK */}
+      {tab === 'vocab' && (
+        <AdminVocabBankTab onNotice={showNotice} onError={setError} />
       )}
 
       {/* TAB: STUDENT GRADES */}
@@ -4923,6 +5348,267 @@ export function AdminDashboardPage({
       {/* TAB: EXAMS & RUSH */}
       {tab === 'exams' && (
         <div className="space-y-6">
+          {/* Manage Test Categories */}
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-display font-bold flex items-center gap-2">
+                  <Tag className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  <span>Test Categories</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Tests appear grouped in this order on the Tests page (default: highest year to lowest). Add, rename, reorder, or remove categories here.
+                </p>
+              </div>
+              {examCategories.length > 1 && (
+                <button
+                  type="button"
+                  disabled={categoryBusy}
+                  onClick={handleSortCategoriesByYearDesc}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                >
+                  <ArrowDown className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>Sort Years (High → Low)</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {examCategories.length === 0 ? (
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  No categories configured yet. Add one below.
+                </span>
+              ) : (
+                examCategories.map((cat, catIdx) => {
+                  const isEditing = editingCategoryName === cat;
+                  if (isEditing) {
+                    return (
+                      <div
+                        key={cat}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-blue-400 bg-blue-50/70 dark:bg-blue-950/40 dark:border-blue-700"
+                      >
+                        <input
+                          type="text"
+                          value={editingCategoryValue}
+                          maxLength={40}
+                          onChange={(e) => setEditingCategoryValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void handleSaveRenameCategory(cat);
+                            } else if (e.key === 'Escape') {
+                              setEditingCategoryName(null);
+                            }
+                          }}
+                          className="w-32 px-2 py-0.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium"
+                        />
+                        <button
+                          type="button"
+                          disabled={categoryBusy || !editingCategoryValue.trim()}
+                          onClick={() => handleSaveRenameCategory(cat)}
+                          className="px-2 py-0.5 rounded-md bg-blue-600 text-white text-[11px] font-semibold disabled:opacity-50"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingCategoryName(null)}
+                          aria-label="Cancel rename"
+                          className="p-0.5 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div
+                      key={cat}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-semibold text-slate-800 dark:text-slate-200"
+                    >
+                      <span>{cat}</span>
+                      <button
+                        type="button"
+                        disabled={categoryBusy || catIdx === 0}
+                        onClick={() => handleMoveExamCategory(catIdx, -1)}
+                        title={`Move "${cat}" earlier`}
+                        aria-label={`Move category "${cat}" left`}
+                        className="p-0.5 rounded text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-30"
+                      >
+                        <ArrowUp className="h-3 w-3 -rotate-90" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={categoryBusy || catIdx === examCategories.length - 1}
+                        onClick={() => handleMoveExamCategory(catIdx, 1)}
+                        title={`Move "${cat}" later`}
+                        aria-label={`Move category "${cat}" right`}
+                        className="p-0.5 rounded text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-30"
+                      >
+                        <ArrowDown className="h-3 w-3 -rotate-90" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={categoryBusy}
+                        onClick={() => {
+                          setEditingCategoryName(cat);
+                          setEditingCategoryValue(cat);
+                        }}
+                        title={`Edit "${cat}"`}
+                        className="p-0.5 rounded text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-50"
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={categoryBusy}
+                        onClick={() => handleRemoveExamCategory(cat)}
+                        title={`Remove "${cat}"`}
+                        className="p-0.5 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <form onSubmit={handleAddExamCategory} className="flex flex-wrap items-center gap-2 pt-1">
+              <input
+                type="text"
+                maxLength={40}
+                placeholder="New category name (e.g., 2027, Official Mock)"
+                value={newCategoryInput}
+                onChange={(e) => setNewCategoryInput(e.target.value)}
+                className="flex-1 min-w-[220px] max-w-sm px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={categoryBusy || !newCategoryInput.trim()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add Category</span>
+              </button>
+            </form>
+          </section>
+
+          {/* Manage Test Tags */}
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-display font-bold flex items-center gap-2">
+                  <Tag className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  <span>Test Tags</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Create custom tags and assign them to any quiz below. Assigned tags appear on test cards and can be used to filter tests.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {examTags.length === 0 ? (
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  No tags created yet. Add your first tag below.
+                </span>
+              ) : (
+                examTags.map((tag) => {
+                  const isEditing = editingTagName === tag;
+                  if (isEditing) {
+                    return (
+                      <div
+                        key={tag}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-blue-400 bg-blue-50/70 dark:bg-blue-950/40 dark:border-blue-700"
+                      >
+                        <input
+                          type="text"
+                          value={editingTagValue}
+                          maxLength={MAX_EXAM_TAG_LENGTH}
+                          onChange={(e) => setEditingTagValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void handleSaveRenameTag(tag);
+                            } else if (e.key === 'Escape') {
+                              setEditingTagName(null);
+                            }
+                          }}
+                          className="w-32 px-2 py-0.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium"
+                        />
+                        <button
+                          type="button"
+                          disabled={tagBusy || !editingTagValue.trim()}
+                          onClick={() => handleSaveRenameTag(tag)}
+                          className="px-2 py-0.5 rounded-md bg-blue-600 text-white text-[11px] font-semibold disabled:opacity-50"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingTagName(null)}
+                          aria-label="Cancel tag rename"
+                          className="p-0.5 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div
+                      key={tag}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-semibold text-slate-800 dark:text-slate-200"
+                    >
+                      <span>{tag}</span>
+                      <button
+                        type="button"
+                        disabled={tagBusy}
+                        onClick={() => {
+                          setEditingTagName(tag);
+                          setEditingTagValue(tag);
+                        }}
+                        title={`Edit "${tag}"`}
+                        className="p-0.5 rounded text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-50"
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={tagBusy}
+                        onClick={() => handleRemoveExamTag(tag)}
+                        title={`Remove "${tag}"`}
+                        className="p-0.5 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <form onSubmit={handleAddExamTag} className="flex flex-wrap items-center gap-2 pt-1">
+              <input
+                type="text"
+                maxLength={MAX_EXAM_TAG_LENGTH}
+                placeholder="New tag name (e.g., Official, Hard, Bluebook)"
+                value={newTagInput}
+                onChange={(e) => setNewTagInput(e.target.value)}
+                className="flex-1 min-w-[220px] max-w-sm px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={tagBusy || !newTagInput.trim()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add Tag</span>
+              </button>
+            </form>
+          </section>
+
           {/* Create Adaptive Exam */}
           <form
             onSubmit={async (e) => {
@@ -4936,12 +5622,15 @@ export function AdminDashboardPage({
                   body: JSON.stringify({
                     title: newExamTitle.trim(),
                     description: newExamDesc.trim(),
+                    category: newExamCategory,
+                    tags: newExamTags,
                     isPremium: newExamPremium,
                     isPublished: true,
                   }),
                 });
                 setNewExamTitle('');
                 setNewExamDesc('');
+                setNewExamTags([]);
                 if (created.shortModules && created.shortModules.length > 0) {
                   setError(
                     `Test created but left unpublished — not enough questions in the bank: ${created.shortModules
@@ -4959,12 +5648,17 @@ export function AdminDashboardPage({
             className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
           >
             <h2 className="text-base font-display font-bold">Create Adaptive Full-Length Test</h2>
-            <div className="grid sm:grid-cols-2 gap-3">
+            <div className="grid sm:grid-cols-3 gap-3">
               <input
                 type="text"
                 placeholder="Test Title (e.g., SatlyPrep Practice Test 3)"
                 value={newExamTitle}
-                onChange={(e) => setNewExamTitle(e.target.value)}
+                onChange={(e) => {
+                  const nextTitle = e.target.value;
+                  setNewExamTitle(nextTitle);
+                  const inferred = inferExamCategoryFromTitle(nextTitle, examCategories);
+                  if (inferred) setNewExamCategory(inferred);
+                }}
                 className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
               />
               <input
@@ -4974,7 +5668,50 @@ export function AdminDashboardPage({
                 onChange={(e) => setNewExamDesc(e.target.value)}
                 className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
               />
+              <select
+                value={newExamCategory}
+                onChange={(e) => setNewExamCategory(e.target.value)}
+                aria-label="Test category"
+                className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+              >
+                {examCategories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
             </div>
+            {examTags.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="font-semibold text-slate-600 dark:text-slate-300 mr-1">
+                  Assign tags:
+                </span>
+                {examTags.map((tag) => {
+                  const selected = newExamTags.some((t) => t.toLowerCase() === tag.toLowerCase());
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() =>
+                        setNewExamTags((prev) =>
+                          selected
+                            ? prev.filter((t) => t.toLowerCase() !== tag.toLowerCase())
+                            : [...prev, tag]
+                        )
+                      }
+                      className={`px-2.5 py-1 rounded-full border font-semibold transition-colors ${
+                        selected
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                      }`}
+                    >
+                      {tag}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <div className="flex items-center justify-between">
               <label className="flex items-center gap-2 text-xs">
                 <input
@@ -5038,10 +5775,57 @@ export function AdminDashboardPage({
                   />
                   <span className="block text-[11px] text-slate-500">Added in front of every code so tests don’t clash (RW-M1-001 → MSAMV3-RW-M1-001).</span>
                 </label>
-                <label className="space-y-1 sm:col-span-2">
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">Category</span>
+                  <select
+                    value={examImportCategory}
+                    onChange={(e) => setExamImportCategory(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+                  >
+                    {examCategories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1">
                   <span className="font-semibold text-slate-600 dark:text-slate-300">Description</span>
                   <input value={examImportDesc} onChange={(e) => setExamImportDesc(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" />
                 </label>
+                {examTags.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 sm:col-span-2">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300 mr-1">
+                      Assign tags:
+                    </span>
+                    {examTags.map((tag) => {
+                      const selected = examImportTags.some(
+                        (t) => t.toLowerCase() === tag.toLowerCase()
+                      );
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() =>
+                            setExamImportTags((prev) =>
+                              selected
+                                ? prev.filter((t) => t.toLowerCase() !== tag.toLowerCase())
+                                : [...prev, tag]
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-full border font-semibold transition-colors ${
+                            selected
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                          }`}
+                        >
+                          {tag}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
                   <label className="inline-flex items-center gap-2"><input type="checkbox" checked={examImportPremium} onChange={(e) => setExamImportPremium(e.target.checked)} /> Premium only</label>
                   <label className="inline-flex items-center gap-2"><input type="checkbox" checked={examImportPublish} onChange={(e) => setExamImportPublish(e.target.checked)} /> Publish right away (only if all modules are full)</label>
@@ -5125,7 +5909,30 @@ export function AdminDashboardPage({
 
           {/* Existing Exams */}
           <div className="space-y-3">
-            {exams.map((ex) => {
+            {exams.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <div>
+                  <h2 className="text-sm font-display font-bold text-slate-900 dark:text-white">
+                    Tests Order &amp; Configuration ({exams.length})
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Use the position selector, arrows, or Category dropdown to customize the layout shown on the Tests page.
+                  </p>
+                </div>
+                {exams.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={reorderingExams}
+                    onClick={handleSortExamsByYearDesc}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                    <span>Sort Tests by Year (High → Low)</span>
+                  </button>
+                )}
+              </div>
+            )}
+            {exams.map((ex, idx) => {
               const isExpanded = expandedExamIds.includes(ex.id);
               const examMods = examModulesById[ex.id];
               const isLoadingMods = Boolean(loadingExamIds[ex.id]);
@@ -5138,9 +5945,46 @@ export function AdminDashboardPage({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-4">
                     <div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                        {ex.title}
-                      </h3>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-0.5 text-xs">
+                          <select
+                            value={idx}
+                            disabled={reorderingExams}
+                            aria-label={`Display position for ${ex.title}`}
+                            onChange={(e) => moveExamToIndex(idx, Number(e.target.value))}
+                            className="bg-transparent px-1.5 py-0.5 font-bold tabular-nums text-slate-700 dark:text-slate-200 disabled:opacity-50 focus:outline-none"
+                          >
+                            {exams.map((_, posIdx) => (
+                              <option key={posIdx} value={posIdx}>
+                                #{posIdx + 1}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={reorderingExams || idx === 0}
+                            onClick={() => moveExamToIndex(idx, idx - 1)}
+                            title="Move up"
+                            aria-label={`Move "${ex.title}" up`}
+                            className="p-1 rounded text-slate-500 hover:text-blue-600 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={reorderingExams || idx === exams.length - 1}
+                            onClick={() => moveExamToIndex(idx, idx + 1)}
+                            title="Move down"
+                            aria-label={`Move "${ex.title}" down`}
+                            className="p-1 rounded text-slate-500 hover:text-blue-600 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                          {ex.title}
+                        </h3>
+                      </div>
                       <p className="text-xs text-slate-500 mt-0.5">
                         {ex.modules.length} modules · Routing threshold:{' '}
                         {ex.modules[0]?.routingThresholdPct ?? 65}%
@@ -5165,8 +6009,70 @@ export function AdminDashboardPage({
                           );
                         })}
                       </ul>
+                      {examTags.length > 0 && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="font-semibold text-slate-500 dark:text-slate-400">
+                            Tags:
+                          </span>
+                          {examTags.map((tag) => {
+                            const assigned = sanitizeExamTags(ex.tags, examTags).some(
+                              (t) => t.toLowerCase() === tag.toLowerCase()
+                            );
+                            return (
+                              <button
+                                key={tag}
+                                type="button"
+                                disabled={updatingExamTagsId === ex.id}
+                                aria-pressed={assigned}
+                                onClick={() => toggleExamTagAssignment(ex, tag)}
+                                className={`px-2.5 py-0.5 rounded-full border font-semibold transition-colors disabled:opacity-50 ${
+                                  assigned
+                                    ? 'bg-blue-600 text-white border-blue-600'
+                                    : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                                }`}
+                              >
+                                {tag}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <select
+                        value={ex.category || DEFAULT_EXAM_CATEGORY}
+                        aria-label={`Category for ${ex.title}`}
+                        onChange={async (e) => {
+                          const nextCategory = e.target.value;
+                          setError(null);
+                          try {
+                            await apiFetch(`/api/admin/exams/${ex.id}`, {
+                              method: 'PATCH',
+                              body: JSON.stringify({ category: nextCategory }),
+                            });
+                            showNotice(`Updated "${ex.title}" category to "${nextCategory}".`);
+                            await loadAllAdmin();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : 'Failed to update category.');
+                          }
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        {examCategories.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={exportingExamId === ex.id}
+                        onClick={() => exportExamCsv(ex)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 font-semibold whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>{exportingExamId === ex.id ? 'Exporting…' : 'Export CSV'}</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => toggleExamQuestions(ex.id)}
@@ -5442,6 +6348,124 @@ export function AdminDashboardPage({
               </button>
             </div>
           )}
+
+          {/* Vocabulary Flashcard SRS Intervals */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-display font-bold">
+                  Vocabulary Flashcard SRS Intervals
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Configure initial spaced-repetition intervals in minutes for each flashcard rating button.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVocabSrsIntervals(DEFAULT_VOCAB_SRS_INTERVALS)}
+                className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+              >
+                Reset to Defaults
+              </button>
+            </div>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">
+                  Again (min) · {formatSrsIntervalLabel(vocabSrsIntervals.againMinutes)}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  value={vocabSrsIntervals.againMinutes}
+                  onChange={(e) =>
+                    setVocabSrsIntervals({
+                      ...vocabSrsIntervals,
+                      againMinutes: Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">
+                  Hard (min) · {formatSrsIntervalLabel(vocabSrsIntervals.hardMinutes)}
+                </label>
+                <input
+                  type="number"
+                  min={60}
+                  max={43200}
+                  value={vocabSrsIntervals.hardMinutes}
+                  onChange={(e) =>
+                    setVocabSrsIntervals({
+                      ...vocabSrsIntervals,
+                      hardMinutes: Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">
+                  Good (min) · {formatSrsIntervalLabel(vocabSrsIntervals.goodMinutes)}
+                </label>
+                <input
+                  type="number"
+                  min={120}
+                  max={129600}
+                  value={vocabSrsIntervals.goodMinutes}
+                  onChange={(e) =>
+                    setVocabSrsIntervals({
+                      ...vocabSrsIntervals,
+                      goodMinutes: Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">
+                  Easy (min) · {formatSrsIntervalLabel(vocabSrsIntervals.easyMinutes)}
+                </label>
+                <input
+                  type="number"
+                  min={240}
+                  max={259200}
+                  value={vocabSrsIntervals.easyMinutes}
+                  onChange={(e) =>
+                    setVocabSrsIntervals({
+                      ...vocabSrsIntervals,
+                      easyMinutes: Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={savingVocabSrs}
+              onClick={async () => {
+                setSavingVocabSrs(true);
+                try {
+                  const res = await apiFetch<{ srsIntervals: VocabSrsIntervals }>(
+                    '/api/vocab/admin/srs-settings',
+                    {
+                      method: 'PATCH',
+                      body: JSON.stringify(vocabSrsIntervals),
+                    }
+                  );
+                  setVocabSrsIntervals(res.srsIntervals);
+                  showNotice('Vocabulary SRS intervals updated.');
+                } finally {
+                  setSavingVocabSrs(false);
+                }
+              }}
+              className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold disabled:opacity-50"
+            >
+              {savingVocabSrs ? 'Saving…' : 'Save Vocabulary SRS Intervals'}
+            </button>
+          </div>
         </div>
       )}
 

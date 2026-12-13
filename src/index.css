@@ -3,9 +3,43 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  /* Production Brand Tokens */
+  --color-brand-navy: #0B1F3B;
+  --color-brand-blue: #2563EB;
+  --color-brand-sky: #60A5FA;
+  --color-brand-cloud: #F4F7FC;
+  --color-brand-success: #10B981;
+  --color-brand-warning: #F59E0B;
+  --color-brand-error: #EF4444;
+  --color-brand-violet: #8B5CF6;
+
+  /* Harmonize core Tailwind scales with production brand tokens */
+  --color-slate-50: #F4F7FC;
+  --color-slate-800: #163056;
+  --color-slate-900: #0B1F3B;
+  --color-slate-950: #071426;
+  --color-blue-400: #60A5FA;
+  --color-blue-600: #2563EB;
+  --color-sky-400: #60A5FA;
+  --color-emerald-500: #10B981;
+  --color-amber-500: #F59E0B;
+  --color-red-500: #EF4444;
+  --color-rose-500: #EF4444;
+  --color-violet-500: #8B5CF6;
+}
+
 @layer base {
   :root {
     color-scheme: light;
+    --brand-navy: #0B1F3B;
+    --brand-blue: #2563EB;
+    --brand-sky: #60A5FA;
+    --brand-cloud: #F4F7FC;
+    --brand-success: #10B981;
+    --brand-warning: #F59E0B;
+    --brand-error: #EF4444;
+    --brand-violet: #8B5CF6;
   }
   .dark {
     color-scheme: dark;
@@ -13,7 +47,7 @@
 
   body {
     font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    @apply bg-white text-slate-900 antialiased dark:bg-[#0B1120] dark:text-slate-100;
+    @apply bg-[#F4F7FC] text-[#0B1F3B] antialiased dark:bg-[#071426] dark:text-slate-100;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -59,7 +93,7 @@ select:focus-visible,
 summary:focus-visible,
 [role='button']:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid #2563EB;
   outline-offset: 2px;
 }
 /* Answer-choice rows show focus as a ring on the whole row instead (see QuestionEngineModal),
@@ -91,7 +125,22 @@ button.choice-btn:focus-visible {
 .calc-math-nocaret .katex .rule,
 .calc-math-nocaret .katex .katex-rule { visibility: hidden; }
 
-/* Hide scrollbars while preserving keyboard/wheel/touch horizontal panning */
+/* Hide scrollbars globally while preserving wheel, touch, trackpad, and keyboard scrolling */
+html,
+body,
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 .no-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;

@@ -55,7 +55,7 @@ async function withEnv<T>(vars: Record<string, string | undefined>, fn: () => Pr
 const MAJOR_PATHS = ['/', '/subscribe', '/payment-result/12', '/dashboard', '/admin', '/assets/app.js', '/api/health'];
 
 test('every major page, asset and API response forbids framing by other sites', async () => {
-  await withEnv({ FRAME_ANCESTORS: undefined }, async () => {
+  await withEnv({ FRAME_ANCESTORS: undefined, APP_URL: undefined }, async () => {
     const base = await listen(makeApp());
     for (const p of MAJOR_PATHS) {
       const r = await fetch(base + p);
@@ -88,6 +88,32 @@ test('FRAME_ANCESTORS can allow a trusted https embedder; unsafe values are igno
   });
 });
 
+test('AI Studio preview hosts automatically allow aistudio embedders while custom domains forbid framing', async () => {
+  await withEnv(
+    { FRAME_ANCESTORS: undefined, APP_URL: 'https://ais-dev-example-123.europe-west2.run.app' },
+    async () => {
+      const base = await listen(makeApp());
+      const r = await fetch(base + '/');
+      const csp = r.headers.get('content-security-policy') || '';
+      const fa = /frame-ancestors ([^;]*)/.exec(csp)?.[1] || '';
+      assert.equal(fa, "'self' https://aistudio.google.com https://*.usercontent.goog");
+      assert.equal(r.headers.get('x-frame-options'), null);
+    }
+  );
+
+  await withEnv(
+    { FRAME_ANCESTORS: undefined, APP_URL: 'https://satlyprep.com' },
+    async () => {
+      const base = await listen(makeApp());
+      const r = await fetch(base + '/');
+      const csp = r.headers.get('content-security-policy') || '';
+      const fa = /frame-ancestors ([^;]*)/.exec(csp)?.[1] || '';
+      assert.equal(fa, "'self'");
+      assert.equal(r.headers.get('x-frame-options'), 'SAMEORIGIN');
+    }
+  );
+});
+
 test('a real browser refuses to render the app inside another site\'s iframe', async (t) => {
   let chromium: typeof import('playwright').chromium;
   try {
@@ -95,7 +121,7 @@ test('a real browser refuses to render the app inside another site\'s iframe', a
   } catch {
     return t.skip('playwright not available');
   }
-  const appBase = await withEnv({ FRAME_ANCESTORS: undefined }, async () => listen(makeApp()));
+  const appBase = await withEnv({ FRAME_ANCESTORS: undefined, APP_URL: undefined }, async () => listen(makeApp()));
   const attacker = await listen((_req: http.IncomingMessage, res: http.ServerResponse) => {
     res.setHeader('Content-Type', 'text/html');
     res.end(`<!doctype html><iframe id="f" src="${appBase}/subscribe" width="400" height="300"></iframe>`);

@@ -70,8 +70,31 @@ import {
   setRequire2faForSensitiveActions,
   verifiedAdminRateLimit,
 } from '../helpers/adminSecurity.ts';
-import { getHiddenTabs, setHiddenTabs } from '../helpers/uiSettings.ts';
+import {
+  getExamCategories,
+  getExamTags,
+  getHiddenTabs,
+  getPeerComparisonEnabled,
+  setExamCategories,
+  setExamTags,
+  setHiddenTabs,
+  setPeerComparisonEnabled,
+} from '../helpers/uiSettings.ts';
 import { HIDEABLE_TAB_IDS } from '../../lib/uiSettings.ts';
+import {
+  DEFAULT_EXAM_CATEGORY,
+  MAX_EXAM_CATEGORIES,
+  MAX_EXAM_TAGS,
+  MAX_EXAM_TAG_LENGTH,
+  inferExamCategoryFromTitle,
+  isYearCategory,
+  normalizeExamCategoryName,
+  normalizeExamTagName,
+  resolveExamCategory,
+  sanitizeExamCategories,
+  sanitizeExamTags,
+  sortExamCategoriesDesc,
+} from '../../lib/examCategories.ts';
 import {
   EXAM_MODULE_DEFS,
   type ExamModuleKey,
@@ -2188,11 +2211,312 @@ router.post('/question-diagrams', async (req: AuthRequest, res) => {
   }
 });
 
+// Exam Categories Management
+router.get('/exam-categories', async (_req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const categories = await getExamCategories();
+    res.json({ categories });
+  } catch (error) {
+    console.error('Error loading exam categories:', error);
+    res.status(500).json({ error: 'Failed to load test categories.' });
+  }
+});
+
+router.post('/exam-categories', async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const name = normalizeExamCategoryName(req.body?.name);
+    if (!name) {
+      return res.status(400).json({ error: 'Category name must be between 1 and 40 characters.' });
+    }
+    const current = await getExamCategories();
+    if (current.some((c) => c.toLowerCase() === name.toLowerCase())) {
+      return res.status(409).json({ error: `Category "${name}" already exists.` });
+    }
+    if (current.length >= MAX_EXAM_CATEGORIES) {
+      return res.status(400).json({ error: `Maximum of ${MAX_EXAM_CATEGORIES} categories reached.` });
+    }
+    const nextList = isYearCategory(name)
+      ? sortExamCategoriesDesc([...current, name])
+      : [...current, name];
+    const categories = await setExamCategories(nextList, req.dbUser!.email);
+    await logSecurityEvent({
+      req,
+      eventType: 'ADMIN_EXAM_CATEGORY_ADDED',
+      severity: 'info',
+      endpoint: req.originalUrl,
+      details: { name },
+    });
+    res.status(201).json({ categories });
+  } catch (error) {
+    console.error('Error adding exam category:', error);
+    res.status(500).json({ error: 'Failed to add test category.' });
+  }
+});
+
+router.patch('/exam-categories', async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const renameParsed = z
+      .object({
+        oldName: z.string(),
+        newName: z.string(),
+      })
+      .safeParse(req.body);
+    if (renameParsed.success) {
+      const oldName = normalizeExamCategoryName(renameParsed.data.oldName);
+      const newName = normalizeExamCategoryName(renameParsed.data.newName);
+      if (!oldName || !newName) {
+        return res.status(400).json({ error: 'Category name must be between 1 and 40 characters.' });
+      }
+      const current = await getExamCategories();
+      const idx = current.findIndex((c) => c.toLowerCase() === oldName.toLowerCase());
+      if (idx === -1) {
+        return res.status(404).json({ error: `Category "${oldName}" not found.` });
+      }
+      const exactOldName = current[idx];
+      const duplicate = current.some(
+        (c, i) => i !== idx && c.toLowerCase() === newName.toLowerCase()
+      );
+      if (duplicate) {
+        return res.status(409).json({ error: `Category "${newName}" already exists.` });
+      }
+      const next = [...current];
+      next[idx] = newName;
+      const categories = await setExamCategories(next, req.dbUser!.email);
+      await db
+        .update(exams)
+        .set({ category: newName })
+        .where(sql`lower(${exams.category}) = ${exactOldName.toLowerCase()}`);
+      await logSecurityEvent({
+        req,
+        eventType: 'ADMIN_EXAM_CATEGORY_RENAMED',
+        severity: 'info',
+        endpoint: req.originalUrl,
+        details: { oldName: exactOldName, newName },
+      });
+      return res.json({ categories });
+    }
+
+    const reorderParsed = z
+      .object({
+        categories: z.array(z.string()).max(MAX_EXAM_CATEGORIES),
+      })
+      .safeParse(req.body);
+    if (!reorderParsed.success) {
+      return res.status(400).json({ error: 'Invalid category update payload.' });
+    }
+    const sanitized = sanitizeExamCategories(reorderParsed.data.categories);
+    const categories = await setExamCategories(sanitized, req.dbUser!.email);
+    res.json({ categories });
+  } catch (error) {
+    console.error('Error updating exam categories:', error);
+    res.status(500).json({ error: 'Failed to update test categories.' });
+  }
+});
+
+router.delete('/exam-categories', async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const rawName = req.body?.name ?? req.query?.name;
+    const name = normalizeExamCategoryName(rawName);
+    if (!name) {
+      return res.status(400).json({ error: 'Category name is required.' });
+    }
+    const current = await getExamCategories();
+    const idx = current.findIndex((c) => c.toLowerCase() === name.toLowerCase());
+    if (idx === -1) {
+      return res.status(404).json({ error: `Category "${name}" not found.` });
+    }
+    const exactName = current[idx];
+    const remaining = current.filter((_, i) => i !== idx);
+    const fallbackCategory = remaining[remaining.length - 1] || DEFAULT_EXAM_CATEGORY;
+    const categories = await setExamCategories(remaining, req.dbUser!.email);
+    await db
+      .update(exams)
+      .set({ category: fallbackCategory })
+      .where(sql`lower(${exams.category}) = ${exactName.toLowerCase()}`);
+    await logSecurityEvent({
+      req,
+      eventType: 'ADMIN_EXAM_CATEGORY_DELETED',
+      severity: 'info',
+      endpoint: req.originalUrl,
+      details: { removed: exactName, fallbackCategory },
+    });
+    res.json({ categories, fallbackCategory });
+  } catch (error) {
+    console.error('Error deleting exam category:', error);
+    res.status(500).json({ error: 'Failed to remove test category.' });
+  }
+});
+
+// Exam Tags Management
+router.get('/exam-tags', async (_req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const tags = await getExamTags();
+    res.json({ tags });
+  } catch (error) {
+    console.error('Error loading exam tags:', error);
+    res.status(500).json({ error: 'Failed to load test tags.' });
+  }
+});
+
+router.post('/exam-tags', async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const name = normalizeExamTagName(req.body?.name);
+    if (!name) {
+      return res
+        .status(400)
+        .json({ error: `Tag name must be between 1 and ${MAX_EXAM_TAG_LENGTH} characters.` });
+    }
+    const current = await getExamTags();
+    if (current.some((t) => t.toLowerCase() === name.toLowerCase())) {
+      return res.status(409).json({ error: `Tag "${name}" already exists.` });
+    }
+    if (current.length >= MAX_EXAM_TAGS) {
+      return res.status(400).json({ error: `Maximum of ${MAX_EXAM_TAGS} tags reached.` });
+    }
+    const tags = await setExamTags([...current, name], req.dbUser!.email);
+    await logSecurityEvent({
+      req,
+      eventType: 'ADMIN_EXAM_TAG_ADDED',
+      severity: 'info',
+      endpoint: req.originalUrl,
+      details: { name },
+    });
+    res.status(201).json({ tags });
+  } catch (error) {
+    console.error('Error adding exam tag:', error);
+    res.status(500).json({ error: 'Failed to add test tag.' });
+  }
+});
+
+router.patch('/exam-tags', async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const renameParsed = z
+      .object({
+        oldName: z.string(),
+        newName: z.string(),
+      })
+      .safeParse(req.body);
+    if (renameParsed.success) {
+      const oldName = normalizeExamTagName(renameParsed.data.oldName);
+      const newName = normalizeExamTagName(renameParsed.data.newName);
+      if (!oldName || !newName) {
+        return res
+          .status(400)
+          .json({ error: `Tag name must be between 1 and ${MAX_EXAM_TAG_LENGTH} characters.` });
+      }
+      const current = await getExamTags();
+      const idx = current.findIndex((t) => t.toLowerCase() === oldName.toLowerCase());
+      if (idx === -1) {
+        return res.status(404).json({ error: `Tag "${oldName}" not found.` });
+      }
+      const exactOldName = current[idx];
+      const duplicate = current.some(
+        (t, i) => i !== idx && t.toLowerCase() === newName.toLowerCase()
+      );
+      if (duplicate) {
+        return res.status(409).json({ error: `Tag "${newName}" already exists.` });
+      }
+      const next = [...current];
+      next[idx] = newName;
+      const tags = await setExamTags(next, req.dbUser!.email);
+
+      const allExams = await db.select({ id: exams.id, tagsJson: exams.tagsJson }).from(exams);
+      for (const row of allExams) {
+        const existing = sanitizeExamTags(row.tagsJson);
+        const hasOld = existing.some((t) => t.toLowerCase() === exactOldName.toLowerCase());
+        if (hasOld) {
+          const updatedTags = sanitizeExamTags(
+            existing.map((t) => (t.toLowerCase() === exactOldName.toLowerCase() ? newName : t)),
+            tags
+          );
+          await db.update(exams).set({ tagsJson: updatedTags }).where(eq(exams.id, row.id));
+        }
+      }
+
+      await logSecurityEvent({
+        req,
+        eventType: 'ADMIN_EXAM_TAG_RENAMED',
+        severity: 'info',
+        endpoint: req.originalUrl,
+        details: { oldName: exactOldName, newName },
+      });
+      return res.json({ tags });
+    }
+
+    const reorderParsed = z
+      .object({
+        tags: z.array(z.string()).max(MAX_EXAM_TAGS),
+      })
+      .safeParse(req.body);
+    if (!reorderParsed.success) {
+      return res.status(400).json({ error: 'Invalid tag update payload.' });
+    }
+    const sanitized = sanitizeExamTags(reorderParsed.data.tags);
+    const tags = await setExamTags(sanitized, req.dbUser!.email);
+    res.json({ tags });
+  } catch (error) {
+    console.error('Error updating exam tags:', error);
+    res.status(500).json({ error: 'Failed to update test tags.' });
+  }
+});
+
+router.delete('/exam-tags', async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const rawName = req.body?.name ?? req.query?.name;
+    const name = normalizeExamTagName(rawName);
+    if (!name) {
+      return res.status(400).json({ error: 'Tag name is required.' });
+    }
+    const current = await getExamTags();
+    const idx = current.findIndex((t) => t.toLowerCase() === name.toLowerCase());
+    if (idx === -1) {
+      return res.status(404).json({ error: `Tag "${name}" not found.` });
+    }
+    const exactName = current[idx];
+    const remaining = current.filter((_, i) => i !== idx);
+    const tags = await setExamTags(remaining, req.dbUser!.email);
+
+    const allExams = await db.select({ id: exams.id, tagsJson: exams.tagsJson }).from(exams);
+    for (const row of allExams) {
+      const existing = sanitizeExamTags(row.tagsJson);
+      if (existing.some((t) => t.toLowerCase() === exactName.toLowerCase())) {
+        const filtered = existing.filter((t) => t.toLowerCase() !== exactName.toLowerCase());
+        await db.update(exams).set({ tagsJson: filtered }).where(eq(exams.id, row.id));
+      }
+    }
+
+    await logSecurityEvent({
+      req,
+      eventType: 'ADMIN_EXAM_TAG_DELETED',
+      severity: 'info',
+      endpoint: req.originalUrl,
+      details: { removed: exactName },
+    });
+    res.json({ tags });
+  } catch (error) {
+    console.error('Error deleting exam tag:', error);
+    res.status(500).json({ error: 'Failed to remove test tag.' });
+  }
+});
+
 // Exam Management
 router.get('/exams', async (_req: AuthRequest, res) => {
   try {
-    const allExams = await db.select().from(exams).orderBy(exams.id);
-    const allModules = await db.select().from(examModules).orderBy(examModules.id);
+    await ensureSeeded();
+    const [categories, tags, allExams, allModules] = await Promise.all([
+      getExamCategories(),
+      getExamTags(),
+      db.select().from(exams).orderBy(asc(exams.sortOrder), asc(exams.id)),
+      db.select().from(examModules).orderBy(examModules.id),
+    ]);
     const moduleCounts =
       allModules.length > 0
         ? await db
@@ -2202,8 +2526,12 @@ router.get('/exams', async (_req: AuthRequest, res) => {
         : [];
     const countMap = new Map(moduleCounts.map((c) => [c.moduleId, Number(c.n)]));
     res.json({
+      categories,
+      tags,
       exams: allExams.map((e) => ({
         ...e,
+        category: resolveExamCategory(e.category, categories),
+        tags: sanitizeExamTags(e.tagsJson, tags),
         modules: allModules
           .filter((m) => m.examId === e.id)
           .map((m) => ({
@@ -2218,6 +2546,189 @@ router.get('/exams', async (_req: AuthRequest, res) => {
     res.status(500).json({ error: 'Failed to load exams.' });
   }
 });
+
+router.get(
+  '/exams/:id/export',
+  requireAdmin2faForSensitive('export a test as CSV'),
+  async (req: AuthRequest, res) => {
+    try {
+      await ensureSeeded();
+      const id = parsePositiveIntId(req.params.id);
+      if (!id) {
+        return res.status(400).json({ error: 'Invalid exam ID.' });
+      }
+
+      const [exam] = await db.select().from(exams).where(eq(exams.id, id)).limit(1);
+      if (!exam) {
+        return res.status(404).json({ error: 'Exam not found.' });
+      }
+
+      const rawMods = await db.select().from(examModules).where(eq(examModules.examId, id));
+      const sortedMods = [...rawMods].sort((a, b) => {
+        const secA = a.section === 'reading-writing' ? 0 : 1;
+        const secB = b.section === 'reading-writing' ? 0 : 1;
+        if (secA !== secB) return secA - secB;
+        if (a.moduleNumber !== b.moduleNumber) return a.moduleNumber - b.moduleNumber;
+        const varOrder = (v: string) => (v === 'base' ? 0 : v === 'easier' ? 1 : 2);
+        const vDiff = varOrder(a.variant) - varOrder(b.variant);
+        if (vDiff !== 0) return vDiff;
+        return a.id - b.id;
+      });
+
+      const modIds = sortedMods.map((m) => m.id);
+      const rows =
+        modIds.length > 0
+          ? await db
+              .select({
+                moduleId: examQuestions.moduleId,
+                questionOrder: examQuestions.questionOrder,
+                question: questions,
+                subjectSlug: subjects.slug,
+                domainSlug: domains.slug,
+                topicSlug: topics.slug,
+              })
+              .from(examQuestions)
+              .innerJoin(questions, eq(examQuestions.questionId, questions.id))
+              .innerJoin(subjects, eq(questions.subjectId, subjects.id))
+              .innerJoin(domains, eq(questions.domainId, domains.id))
+              .innerJoin(topics, eq(questions.topicId, topics.id))
+              .where(inArray(examQuestions.moduleId, modIds))
+              .orderBy(asc(examQuestions.questionOrder))
+          : [];
+
+      const qIds = Array.from(new Set(rows.map((r) => r.question.id)));
+      const choicesRows =
+        qIds.length > 0
+          ? await db.select().from(answerChoices).where(inArray(answerChoices.questionId, qIds))
+          : [];
+      const choicesByQId = new Map<
+        number,
+        Record<string, { choiceText: string; wrongExplanation: string | null }>
+      >();
+      for (const c of choicesRows) {
+        let entry = choicesByQId.get(c.questionId);
+        if (!entry) {
+          entry = {};
+          choicesByQId.set(c.questionId, entry);
+        }
+        entry[c.label] = {
+          choiceText: c.choiceText,
+          wrongExplanation: c.wrongExplanation,
+        };
+      }
+
+      const headers = [
+        'index',
+        'code',
+        'module',
+        'subjectSlug',
+        'domainSlug',
+        'topicSlug',
+        'difficulty',
+        'questionType',
+        'passageText',
+        'promptText',
+        'choiceA',
+        'choiceB',
+        'choiceC',
+        'choiceD',
+        'correctChoice',
+        'acceptedAnswers',
+        'explanation',
+        'hint',
+        'hintA',
+        'hintB',
+        'hintC',
+        'hintD',
+        'isPublished',
+        'approvalStatus',
+        'isPremium',
+        'subtopic',
+        'diagramUrl',
+        'desmosImageUrl',
+        'desmosGuideText',
+        'sourceInfo',
+      ];
+
+      const lines = [headers.join(',')];
+      let rowIndex = 0;
+      for (const mod of sortedMods) {
+        const moduleTag =
+          mod.moduleNumber === 1
+            ? '1'
+            : mod.variant === 'easier'
+            ? '2-easier'
+            : '2-harder';
+        const modRows = rows.filter((r) => r.moduleId === mod.id);
+        for (const r of modRows) {
+          const q = r.question;
+          const choiceMap = choicesByQId.get(q.id) || {};
+          const exportedDesmosUrl = q.desmosImageUrl ?? q.desmosGuideMediaUrl ?? '';
+          const isSpr = isSprQuestionType(q.questionType);
+          const rowValues = [
+            rowIndex,
+            q.code,
+            moduleTag,
+            r.subjectSlug,
+            r.domainSlug,
+            r.topicSlug,
+            q.difficulty,
+            q.questionType,
+            q.passageText ?? '',
+            q.promptText,
+            choiceMap.A?.choiceText ?? '',
+            choiceMap.B?.choiceText ?? '',
+            choiceMap.C?.choiceText ?? '',
+            choiceMap.D?.choiceText ?? '',
+            isSpr ? '' : q.correctChoice,
+            isSpr ? q.correctChoice : '',
+            q.explanation,
+            q.hint ?? '',
+            choiceMap.A?.wrongExplanation ?? '',
+            choiceMap.B?.wrongExplanation ?? '',
+            choiceMap.C?.wrongExplanation ?? '',
+            choiceMap.D?.wrongExplanation ?? '',
+            q.isPublished ? 'true' : 'false',
+            q.approvalStatus || QUESTION_APPROVAL_APPROVED,
+            q.isPremium ? 'true' : 'false',
+            q.subtopic || mod.title,
+            q.diagramUrl ?? '',
+            exportedDesmosUrl,
+            q.desmosGuideText ?? '',
+            q.sourceInfo ?? '',
+          ];
+          lines.push(rowValues.map(escapeCsvCell).join(','));
+          rowIndex += 1;
+        }
+      }
+
+      const safeTitle = exam.title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 60) || `test_${exam.id}`;
+      const dateStamp = new Date().toISOString().slice(0, 10);
+
+      await logSecurityEvent({
+        eventType: 'ADMIN_EXAM_EXPORTED',
+        severity: 'info',
+        req,
+        endpoint: req.originalUrl,
+        questionCount: rowIndex,
+        details: { examId: exam.id, title: exam.title },
+      });
+
+      res.json({
+        csv: `\uFEFF${lines.join('\r\n')}`,
+        count: rowIndex,
+        filename: `${safeTitle}_${dateStamp}.csv`,
+      });
+    } catch (error) {
+      console.error('Error exporting exam CSV:', error);
+      res.status(500).json({ error: 'Failed to export test CSV.' });
+    }
+  }
+);
 
 router.get('/exams/:id/questions', async (req: AuthRequest, res) => {
   try {
@@ -2291,6 +2802,63 @@ router.get('/exams/:id/questions', async (req: AuthRequest, res) => {
   }
 });
 
+router.patch('/exams/reorder', async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const parsed = z
+      .object({
+        examIds: z.array(z.number().int().positive()).min(1).max(500),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid exam order payload.' });
+    }
+
+    const existingRows = await db
+      .select({ id: exams.id })
+      .from(exams)
+      .orderBy(asc(exams.sortOrder), asc(exams.id));
+    const existingSet = new Set(existingRows.map((r) => r.id));
+
+    const seen = new Set<number>();
+    const finalOrder: number[] = [];
+    for (const id of parsed.data.examIds) {
+      if (existingSet.has(id) && !seen.has(id)) {
+        seen.add(id);
+        finalOrder.push(id);
+      }
+    }
+    for (const row of existingRows) {
+      if (!seen.has(row.id)) {
+        seen.add(row.id);
+        finalOrder.push(row.id);
+      }
+    }
+
+    await db.transaction(async (tx) => {
+      for (let i = 0; i < finalOrder.length; i += 1) {
+        await tx
+          .update(exams)
+          .set({ sortOrder: i + 1 })
+          .where(eq(exams.id, finalOrder[i]));
+      }
+    });
+
+    await logSecurityEvent({
+      req,
+      eventType: 'ADMIN_EXAMS_REORDERED',
+      severity: 'info',
+      endpoint: req.originalUrl,
+      details: { examIds: finalOrder },
+    });
+
+    res.json({ examIds: finalOrder });
+  } catch (error) {
+    console.error('Error reordering exams:', error);
+    res.status(500).json({ error: 'Failed to update exam order.' });
+  }
+});
+
 router.patch('/exams/:id', async (req: AuthRequest, res) => {
   try {
     const id = parsePositiveIntId(req.params.id);
@@ -2299,6 +2867,8 @@ router.patch('/exams/:id', async (req: AuthRequest, res) => {
     const schema = z.object({
       title: z.string().min(3).optional(),
       description: z.string().optional(),
+      category: z.string().trim().min(1).max(40).optional(),
+      tags: z.array(z.string().trim().min(1).max(MAX_EXAM_TAG_LENGTH)).max(MAX_EXAM_TAGS).optional(),
       estimatedDifficulty: z.string().optional(),
       isPublished: z.boolean().optional(),
       isPremium: z.boolean().optional(),
@@ -2307,7 +2877,26 @@ router.patch('/exams/:id', async (req: AuthRequest, res) => {
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid exam update.' });
 
-    const { routingThresholdPct, ...examFields } = parsed.data;
+    const { routingThresholdPct, category: rawCategory, tags: rawTags, ...restExamFields } = parsed.data;
+    const examFields: typeof restExamFields & { category?: string; tagsJson?: string[] } = {
+      ...restExamFields,
+    };
+    if (rawCategory !== undefined) {
+      const normalizedCat = normalizeExamCategoryName(rawCategory);
+      if (!normalizedCat) {
+        return res.status(400).json({ error: 'Invalid category name.' });
+      }
+      const existingCats = await getExamCategories();
+      const matched = existingCats.find((c) => c.toLowerCase() === normalizedCat.toLowerCase());
+      if (!matched) {
+        return res.status(400).json({ error: `Category "${normalizedCat}" does not exist.` });
+      }
+      examFields.category = matched;
+    }
+    if (rawTags !== undefined) {
+      const existingTags = await getExamTags();
+      examFields.tagsJson = sanitizeExamTags(rawTags, existingTags);
+    }
     if (examFields.isPublished === true) {
       const short = await getShortExamModules(id);
       if (short.length > 0) {
@@ -2337,7 +2926,7 @@ router.patch('/exams/:id', async (req: AuthRequest, res) => {
         .where(eq(examModules.examId, id));
     }
 
-    res.json({ exam: updated });
+    res.json({ exam: { ...updated, tags: sanitizeExamTags(updated.tagsJson) } });
   } catch (error) {
     console.error('Error updating exam:', error);
     res.status(500).json({ error: 'Failed to update exam.' });
@@ -2349,6 +2938,8 @@ router.post('/exams', async (req: AuthRequest, res) => {
     const schema = z.object({
       title: z.string().min(3),
       description: z.string().min(5),
+      category: z.string().trim().min(1).max(40).optional(),
+      tags: z.array(z.string().trim().min(1).max(MAX_EXAM_TAG_LENGTH)).max(MAX_EXAM_TAGS).optional(),
       estimatedDifficulty: z.string().default('Standard Adaptive'),
       isPremium: z.boolean().default(false),
       isPublished: z.boolean().default(false),
@@ -2392,6 +2983,18 @@ router.post('/exams', async (req: AuthRequest, res) => {
       });
     }
 
+    const [existingCats, existingTags, maxSortRows] = await Promise.all([
+      getExamCategories(),
+      getExamTags(),
+      db.select({ max: sql<number>`coalesce(max(${exams.sortOrder}), 0)::int` }).from(exams),
+    ]);
+    const inferredCat =
+      parsed.data.category ??
+      inferExamCategoryFromTitle(parsed.data.title, existingCats) ??
+      undefined;
+    const category = resolveExamCategory(inferredCat, existingCats);
+    const tagsJson = sanitizeExamTags(parsed.data.tags, existingTags);
+    const nextSortOrder = Number(maxSortRows[0]?.max ?? 0) + 1;
     const slug = `satly-exam-${Date.now()}`;
     const [created] = await db
       .insert(exams)
@@ -2399,6 +3002,9 @@ router.post('/exams', async (req: AuthRequest, res) => {
         slug,
         title: parsed.data.title,
         description: parsed.data.description,
+        category,
+        tagsJson,
+        sortOrder: nextSortOrder,
         estimatedDifficulty: parsed.data.estimatedDifficulty,
         totalQuestions: Math.min(98, rwQs.length + mathQs.length),
         totalDurationMinutes: 134,
@@ -2475,6 +3081,8 @@ router.post('/exams/:id/auto-build', async (req: AuthRequest, res) => {
 const examImportSchema = z.object({
   title: z.string().trim().min(3).max(160),
   description: z.string().trim().min(5).max(2000),
+  category: z.string().trim().min(1).max(40).optional(),
+  tags: z.array(z.string().trim().min(1).max(MAX_EXAM_TAG_LENGTH)).max(MAX_EXAM_TAGS).optional(),
   estimatedDifficulty: z.string().trim().max(60).optional(),
   isPremium: z.boolean().default(false),
   isPublished: z.boolean().default(false),
@@ -2608,14 +3216,27 @@ router.post('/exams/import', async (req: AuthRequest, res) => {
       prep.modules.find((m) => m.key === 'math-1')!.count +
       maxOf('math-2-easier', 'math-2-harder');
 
+    const [existingCats, existingTags] = await Promise.all([getExamCategories(), getExamTags()]);
+    const inferredImportCat =
+      input.category ?? inferExamCategoryFromTitle(input.title, existingCats) ?? undefined;
+    const importCategory = resolveExamCategory(inferredImportCat, existingCats);
+    const importTags = sanitizeExamTags(input.tags, existingTags);
+
     // All-or-nothing: questions, exam, modules and assignments are created in one transaction.
     const created = await db.transaction(async (tx) => {
+      const [maxSortRow] = await tx
+        .select({ max: sql<number>`coalesce(max(${exams.sortOrder}), 0)::int` })
+        .from(exams);
+      const nextSortOrder = Number(maxSortRow?.max ?? 0) + 1;
       const [exam] = await tx
         .insert(exams)
         .values({
           slug: `satly-exam-import-${Date.now()}`,
           title: input.title,
           description: input.description,
+          category: importCategory,
+          tagsJson: importTags,
+          sortOrder: nextSortOrder,
           estimatedDifficulty: input.estimatedDifficulty || 'Standard Adaptive',
           totalQuestions,
           totalDurationMinutes: 134,
@@ -3685,8 +4306,11 @@ router.patch(
 // UI Navigation & Tab Visibility Settings
 router.get('/ui-settings', async (_req: AuthRequest, res) => {
   try {
-    const hiddenTabs = await getHiddenTabs();
-    res.json({ hiddenTabs });
+    const [hiddenTabs, peerComparisonEnabled] = await Promise.all([
+      getHiddenTabs(),
+      getPeerComparisonEnabled(),
+    ]);
+    res.json({ hiddenTabs, peerComparisonEnabled });
   } catch (error) {
     console.error('Error loading admin UI settings:', error);
     res.status(500).json({ error: 'Failed to load tab visibility settings.' });
@@ -3697,24 +4321,36 @@ router.patch('/ui-settings', async (req: AuthRequest, res) => {
   try {
     const parsed = z
       .object({
-        hiddenTabs: z.array(z.enum(HIDEABLE_TAB_IDS)).max(20),
+        hiddenTabs: z.array(z.enum(HIDEABLE_TAB_IDS)).max(20).optional(),
+        peerComparisonEnabled: z.boolean().optional(),
       })
+      .refine(
+        (v) => v.hiddenTabs !== undefined || v.peerComparisonEnabled !== undefined,
+        'No UI setting provided.'
+      )
       .safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Invalid hidden tabs configuration.' });
+      return res.status(400).json({ error: 'Invalid UI visibility configuration.' });
     }
-    const hiddenTabs = await setHiddenTabs(parsed.data.hiddenTabs, req.dbUser!.email);
+    const hiddenTabs =
+      parsed.data.hiddenTabs !== undefined
+        ? await setHiddenTabs(parsed.data.hiddenTabs, req.dbUser!.email)
+        : await getHiddenTabs();
+    const peerComparisonEnabled =
+      parsed.data.peerComparisonEnabled !== undefined
+        ? await setPeerComparisonEnabled(parsed.data.peerComparisonEnabled, req.dbUser!.email)
+        : await getPeerComparisonEnabled();
     await logSecurityEvent({
       req,
       eventType: 'ADMIN_UI_SETTINGS_UPDATED',
       severity: 'info',
       endpoint: req.originalUrl,
-      details: { hiddenTabs },
+      details: { hiddenTabs, peerComparisonEnabled },
     });
-    res.json({ hiddenTabs });
+    res.json({ hiddenTabs, peerComparisonEnabled });
   } catch (error) {
     console.error('Error updating admin UI settings:', error);
-    res.status(500).json({ error: 'Failed to update tab visibility settings.' });
+    res.status(500).json({ error: 'Failed to update UI visibility settings.' });
   }
 });
 

@@ -696,8 +696,8 @@ export function QuestionEngineModal({
         : 0;
 
     return (
-      <div className="fixed inset-0 z-50 flex flex-col bg-white dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
-        <div className="flex items-center justify-between px-5 sm:px-8 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/80">
+      <div className="fixed inset-0 z-50 flex flex-col bg-[#F4F7FC] dark:bg-[#071426] text-[#0B1F3B] dark:text-slate-100">
+        <div className="flex items-center justify-between px-5 sm:px-8 py-3.5 border-b border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B]">
           <button
             onClick={() => {
               onSessionUpdated();
@@ -843,9 +843,9 @@ export function QuestionEngineModal({
   if (!currentQ) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-white dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
+    <div className="fixed inset-0 z-50 flex flex-col bg-[#F4F7FC] dark:bg-[#071426] text-[#0B1F3B] dark:text-slate-100">
       {/* Full-Screen Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 sm:px-8 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/80 shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 sm:px-8 py-3 border-b border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B] shrink-0">
         {/* Left: exit + question counter + meta. Wraps under the tools instead of overlapping them. */}
         <div className="flex items-center gap-3 min-w-0 flex-1 basis-[18rem]">
           <button
@@ -1088,7 +1088,7 @@ export function QuestionEngineModal({
             }`}
           >
             {currentQ.passageText && (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-5 text-[15px] leading-relaxed text-slate-800 dark:text-slate-200">
+              <div className="rounded-xl border border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B] p-5 text-[15px] leading-relaxed text-slate-800 dark:text-slate-200">
                 <MathText
                   text={currentQ.passageText}
                   highlights={currentQ.subjectName === 'Math' ? [] : currentAnnotation.highlights.filter((h) => h.target === 'passage')}
@@ -1123,7 +1123,7 @@ export function QuestionEngineModal({
               {isSprQuestionType(currentQ.questionType) && (
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
                   {isQuestionFinished ? (
-                    <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-[#10B981]">
                       <Check className="h-4 w-4" />
                       Correct answer: {formatAcceptedAnswers(currentProgress.correctChoice)}
                     </div>
@@ -1177,24 +1177,24 @@ export function QuestionEngineModal({
                   const isClickable = !isQuestionFinished && !isCheckedWrong;
 
                   let rowClass =
-                    'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900';
+                    'border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B]';
                   if (isCorrectChoice) {
                     rowClass =
-                      'border-emerald-500 bg-emerald-50/75 dark:border-emerald-500 dark:bg-emerald-950/30';
+                      'border-[#10B981] bg-emerald-50/75 dark:border-[#10B981] dark:bg-emerald-950/30';
                   } else if (isCheckedWrong) {
                     rowClass =
-                      'border-rose-300 dark:border-rose-800/80 bg-rose-50/50 dark:bg-rose-950/20';
+                      'border-[#EF4444]/60 dark:border-[#EF4444]/60 bg-red-50/60 dark:bg-red-950/20';
                   } else if (isSelected) {
                     rowClass =
-                      'border-blue-600 bg-blue-50/60 dark:border-blue-500 dark:bg-blue-950/35';
+                      'border-[#2563EB] bg-blue-50/60 dark:border-[#60A5FA] dark:bg-blue-950/35';
                   } else if (isClickable) {
-                    rowClass += ' hover:border-blue-400 dark:hover:border-blue-600';
+                    rowClass += ' hover:border-[#60A5FA] dark:hover:border-[#60A5FA]';
                   }
 
                   return (
                     <div
                       key={choice.label}
-                      className={`rounded-xl border transition-colors has-[.choice-btn:focus-visible]:ring-2 has-[.choice-btn:focus-visible]:ring-blue-500/40 ${rowClass}`}
+                      className={`rounded-xl border transition-colors has-[.choice-btn:focus-visible]:ring-2 has-[.choice-btn:focus-visible]:ring-[#2563EB]/40 ${rowClass}`}
                     >
                       <div className="flex items-stretch">
                         <button
@@ -1208,11 +1208,11 @@ export function QuestionEngineModal({
                           <span
                             className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-mono font-bold border ${
                               isCorrectChoice
-                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                ? 'bg-[#10B981] text-white border-[#10B981]'
                                 : isCheckedWrong
-                                ? 'bg-rose-600 text-white border-rose-600'
+                                ? 'bg-[#EF4444] text-white border-[#EF4444]'
                                 : isSelected
-                                ? 'bg-blue-600 text-white border-blue-600'
+                                ? 'bg-[#2563EB] text-white border-[#2563EB]'
                                 : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                             }`}
                           >
@@ -1287,10 +1287,10 @@ export function QuestionEngineModal({
 
               {/* Full Explanation (shown only when user finds the right choice or clicks Reveal answer) */}
               {isQuestionFinished && currentProgress.explanation && (
-                <div className="mt-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4">
+                <div className="mt-5 rounded-xl border border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B] p-4">
                   <div className="flex items-center gap-2 text-sm font-semibold mb-1.5">
                     {currentProgress.solved ? (
-                      <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                      <span className="text-[#10B981] flex items-center gap-1.5">
                         <CheckCircle2 className="h-4 w-4" />
                         {(() => {
                           const displayAnswer = isSprQuestionType(currentQ.questionType)
@@ -1341,7 +1341,7 @@ export function QuestionEngineModal({
       </div>
 
       {/* Full-Screen Footer Controls */}
-      <div className="flex items-center justify-between gap-3 px-5 sm:px-8 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/80 shrink-0">
+      <div className="flex items-center justify-between gap-3 px-5 sm:px-8 py-3.5 border-t border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B] shrink-0">
         <div className="flex items-center gap-4 min-w-0">
           <button
             type="button"

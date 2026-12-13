@@ -88,43 +88,29 @@ export function TopPromoBanner({ onNavigate }: TopPromoBannerProps) {
   const pad = (n: number) => n.toString().padStart(2, '0');
 
   return (
-    <div className="w-full flex justify-center py-2 px-3 relative z-30 select-none">
-      <div
-        className="inline-flex max-w-full flex-wrap sm:flex-nowrap items-center justify-center gap-2 sm:gap-3 bg-[#0a0f1d]/95 hover:bg-[#0d1424] text-white px-3 sm:px-4 py-1.5 rounded-full border border-slate-700/70 shadow-xl text-xs font-medium backdrop-blur-md transition-all duration-200"
-        role="banner"
-        aria-label="Promotional Announcement"
-      >
-        {/* Left: Tag Icon & Offer Text */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <Tag className="w-3.5 h-3.5 text-white shrink-0 fill-white/20" />
-          <span className="font-semibold text-slate-100">{titlePrefix}</span>
-          <span className="text-amber-400 font-bold">{priceText(discountText)}</span>
-        </div>
-
-        {/* Middle: Urgency Countdown Blocks */}
-        <div className="flex items-center gap-1 shrink-0">
-          <div className="bg-slate-800/90 border border-slate-700/80 text-white font-mono font-bold text-[11px] px-1.5 py-0.5 rounded shadow-inner inline-flex items-center gap-0.5">
-            <span>{pad(timeLeft.hours)}</span>
-            <span className="text-[10px] text-slate-300 font-normal">h</span>
-          </div>
-          <div className="bg-slate-800/90 border border-slate-700/80 text-white font-mono font-bold text-[11px] px-1.5 py-0.5 rounded shadow-inner inline-flex items-center gap-0.5">
-            <span>{pad(timeLeft.minutes)}</span>
-            <span className="text-[10px] text-slate-300 font-normal">m</span>
-          </div>
-          <div className="bg-slate-800/90 border border-slate-700/80 text-white font-mono font-bold text-[11px] px-1.5 py-0.5 rounded shadow-inner inline-flex items-center gap-0.5">
-            <span>{pad(timeLeft.seconds)}</span>
-            <span className="text-[10px] text-slate-300 font-normal">s</span>
-          </div>
-        </div>
-
-        {/* Right: Golden CTA Button */}
+    <div
+      className="w-full bg-[#0B1F3B] text-white border-b border-white/10 px-4 py-2 text-xs select-none"
+      role="banner"
+      aria-label="Promotional Announcement"
+    >
+      <div className="max-w-[1280px] mx-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+        <span className="inline-flex items-center gap-1.5 font-medium text-slate-100">
+          <Tag className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" />
+          <span>{titlePrefix}</span>
+          <span aria-hidden="true" className="text-slate-400">·</span>
+          <span className="text-[#F59E0B] font-semibold">{priceText(discountText)}</span>
+        </span>
+        <span aria-hidden="true" className="text-slate-500">·</span>
+        <span className="font-mono tabular-nums text-slate-300">
+          Ends in {pad(timeLeft.hours)}:{pad(timeLeft.minutes)}:{pad(timeLeft.seconds)}
+        </span>
         <button
           type="button"
           onClick={handleClaim}
-          className="bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-slate-950 font-bold px-3 py-1 rounded-full text-xs flex items-center gap-1 transition shadow-sm shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-0.5 font-semibold text-[#60A5FA] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
         >
           <span>Get {priceText(discountText)}</span>
-          <ChevronRight className="w-3.5 h-3.5 stroke-[2.5]" />
+          <ChevronRight className="w-3.5 h-3.5" />
         </button>
       </div>
     </div>

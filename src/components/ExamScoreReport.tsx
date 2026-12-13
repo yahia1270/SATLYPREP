@@ -201,60 +201,66 @@ export function ExamScoreReport({
       </div>
 
       {/* Score + comparison */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-          {isFullScore ? (
-            <>
-              <div className="text-center">
-                <div className="text-sm text-slate-500 dark:text-slate-400">Total Score</div>
-                <div className="text-6xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-1">
-                  {attempt.totalEstimatedScore}
-                </div>
-                <div className="text-xs text-slate-400 mt-1">400–1600</div>
-              </div>
-              <div className="grid grid-cols-2 gap-4 mt-6">
-                <div>
-                  <div className="text-sm text-slate-500 dark:text-slate-400">Reading and Writing</div>
-                  <div className="text-3xl font-display font-bold tabular-nums mt-1">
-                    {attempt.rwEstimatedScore ?? '—'}
+      {(() => {
+        const showPeerCard =
+          isFullScore && Boolean(results.peerComparison && results.peerComparison.available);
+        return (
+          <div className={`grid grid-cols-1 ${showPeerCard ? 'lg:grid-cols-2' : ''} gap-5`}>
+            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+              {isFullScore ? (
+                <>
+                  <div className="text-center">
+                    <div className="text-sm text-slate-500 dark:text-slate-400">Total Score</div>
+                    <div className="text-6xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-1">
+                      {attempt.totalEstimatedScore}
+                    </div>
+                    <div className="text-xs text-slate-400 mt-1">400–1600</div>
                   </div>
-                  <div className="text-xs text-slate-400">200–800</div>
-                </div>
-                <div>
-                  <div className="text-sm text-slate-500 dark:text-slate-400">Math</div>
-                  <div className="text-3xl font-display font-bold tabular-nums mt-1">
-                    {attempt.mathEstimatedScore ?? '—'}
+                  <div className="grid grid-cols-2 gap-4 mt-6 max-w-md mx-auto">
+                    <div>
+                      <div className="text-sm text-slate-500 dark:text-slate-400">Reading and Writing</div>
+                      <div className="text-3xl font-display font-bold tabular-nums mt-1">
+                        {attempt.rwEstimatedScore ?? '—'}
+                      </div>
+                      <div className="text-xs text-slate-400">200–800</div>
+                    </div>
+                    <div>
+                      <div className="text-sm text-slate-500 dark:text-slate-400">Math</div>
+                      <div className="text-3xl font-display font-bold tabular-nums mt-1">
+                        {attempt.mathEstimatedScore ?? '—'}
+                      </div>
+                      <div className="text-xs text-slate-400">200–800</div>
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-400">200–800</div>
+                </>
+              ) : (
+                <div className="text-center py-4">
+                  <div className="text-sm text-slate-500 dark:text-slate-400">Questions Correct</div>
+                  <div className="text-6xl font-display font-bold tabular-nums mt-1">
+                    {summary.totalCorrect}/{totalQ}
+                  </div>
+                  <div className="text-xs text-slate-400 mt-2">
+                    Module practice — a scaled score needs both sections.
+                    {attempt.rwEstimatedScore !== null ? ` R&W estimate ${attempt.rwEstimatedScore}.` : ''}
+                    {attempt.mathEstimatedScore !== null ? ` Math estimate ${attempt.mathEstimatedScore}.` : ''}
+                  </div>
                 </div>
-              </div>
-            </>
-          ) : (
-            <div className="text-center py-4">
-              <div className="text-sm text-slate-500 dark:text-slate-400">Questions Correct</div>
-              <div className="text-6xl font-display font-bold tabular-nums mt-1">
-                {summary.totalCorrect}/{totalQ}
-              </div>
-              <div className="text-xs text-slate-400 mt-2">
-                Module practice — a scaled score needs both sections.
-                {attempt.rwEstimatedScore !== null ? ` R&W estimate ${attempt.rwEstimatedScore}.` : ''}
-                {attempt.mathEstimatedScore !== null ? ` Math estimate ${attempt.mathEstimatedScore}.` : ''}
-              </div>
-            </div>
-          )}
-        </section>
+              )}
+            </section>
 
-        <PeerComparisonCard results={results} />
-      </div>
+            {showPeerCard && <PeerComparisonCard results={results} />}
+          </div>
+        );
+      })()}
 
       <p className="text-[11px] text-slate-500 dark:text-slate-400">{results.scoreDisclaimer}</p>
 
       {/* Stats row */}
       <div className="grid grid-cols-2 md:grid-cols-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800 overflow-hidden">
         {[
-          { label: 'Correct', value: `${summary.totalCorrect}`, suffix: `/${totalQ}`, icon: CheckCircle2, tone: 'text-emerald-500' },
-          { label: 'Wrong', value: `${summary.totalIncorrect}`, icon: XCircle, tone: 'text-rose-500' },
-          { label: 'Accuracy', value: `${accuracy}%`, hint: 'of answered questions', icon: Target, tone: 'text-blue-500' },
+          { label: 'Correct', value: `${summary.totalCorrect}`, suffix: `/${totalQ}`, icon: CheckCircle2, tone: 'text-[#10B981]' },
+          { label: 'Wrong', value: `${summary.totalIncorrect}`, icon: XCircle, tone: 'text-[#EF4444]' },
+          { label: 'Accuracy', value: `${accuracy}%`, hint: 'of answered questions', icon: Target, tone: 'text-[#2563EB]' },
           { label: 'Unattempted', value: `${summary.totalUnanswered}`, icon: Circle, tone: 'text-slate-400' },
         ].map((s) => (
           <div key={s.label} className="relative p-5">
@@ -280,10 +286,10 @@ export function ExamScoreReport({
         ))}
       </section>
       <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500 dark:text-slate-400">
-        <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-emerald-500" /> Correct</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-rose-500" /> Incorrect</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-[#10B981]" /> Correct</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-[#EF4444]" /> Incorrect</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded border border-slate-300 dark:border-slate-600" /> Omitted</span>
-        <span className="inline-flex items-center gap-1.5"><Flag className="h-3 w-3 text-amber-500" /> Marked for review</span>
+        <span className="inline-flex items-center gap-1.5"><Flag className="h-3 w-3 text-[#F59E0B]" /> Marked for review</span>
         <span>Click any square to review that question.</span>
       </div>
 
@@ -301,14 +307,17 @@ export function ExamScoreReport({
                   </span>
                 </div>
                 <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                  <div className="h-full bg-blue-600 rounded-full" style={{ width: `${d.accuracyPct}%` }} />
+                  <div className="h-full bg-gradient-to-r from-[#2563EB] to-[#60A5FA] rounded-full" style={{ width: `${d.accuracyPct}%` }} />
                 </div>
               </div>
             ))}
           </div>
         </section>
         <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-          <h2 className="text-sm font-display font-bold">Difficulty &amp; Topic Insights</h2>
+          <h2 className="text-sm font-display font-bold flex items-center gap-2">
+            <span>Difficulty &amp; Topic Insights</span>
+            <span className="text-[11px] font-semibold text-violet-700 dark:text-[#8B5CF6]">Info</span>
+          </h2>
           <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
             {results.difficultyBreakdown.map((d) => (
               <div key={d.difficulty} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-center">
@@ -320,10 +329,33 @@ export function ExamScoreReport({
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 text-xs">
-            <TopicList title="Weakest Topics" tone="text-rose-600 dark:text-rose-400" rows={results.weakestTopics} />
-            <TopicList title="Strongest Topics" tone="text-emerald-600 dark:text-emerald-400" rows={results.strongestTopics} />
-          </div>
+          {(() => {
+            const weakestTopics = (results.weakestTopics || []).filter(
+              (t) => t.total > 0 && t.accuracyPct < 100
+            );
+            const strongestTopics = (results.strongestTopics || []).filter(
+              (t) => t.total > 0 && t.correct > 0 && t.accuracyPct >= 50
+            );
+            if (weakestTopics.length === 0 && strongestTopics.length === 0) return null;
+            return (
+              <div
+                className={`grid grid-cols-1 ${
+                  weakestTopics.length > 0 && strongestTopics.length > 0 ? 'sm:grid-cols-2' : ''
+                } gap-3 pt-2 text-xs`}
+              >
+                <TopicList
+                  title="Weakest Topics"
+                  tone="text-red-600 dark:text-red-400"
+                  rows={weakestTopics}
+                />
+                <TopicList
+                  title="Strongest Topics"
+                  tone="text-emerald-600 dark:text-emerald-400"
+                  rows={strongestTopics}
+                />
+              </div>
+            );
+          })()}
         </section>
       </div>
 
@@ -351,6 +383,7 @@ function TopicList({
   tone: string;
   rows: Array<{ topicName: string; accuracyPct: number }>;
 }) {
+  if (rows.length === 0) return null;
   return (
     <div>
       <div className={`font-semibold mb-1.5 ${tone}`}>{title}</div>
@@ -446,27 +479,8 @@ function PeerComparisonCard({ results }: { results: ExamResultsPayload }) {
   const peer = results.peerComparison;
   const mine = results.attempt.totalEstimatedScore;
 
-  if (!peer || mine === null) {
-    return (
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex items-center justify-center text-center">
-        <p className="text-sm text-slate-500 dark:text-slate-400 max-w-xs">
-          Take the full test (both sections) to see how your score compares with other SatlyPrep
-          students.
-        </p>
-      </section>
-    );
-  }
-
-  if (!peer.available) {
-    return (
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col items-center justify-center text-center gap-2">
-        <BellCurve muted />
-        <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Comparison not available</p>
-        <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
-          A score comparison isn’t available for this test yet.
-        </p>
-      </section>
-    );
+  if (!peer || !peer.available || mine === null) {
+    return null;
   }
 
   // Map scores 400–1600 onto the curve's width.

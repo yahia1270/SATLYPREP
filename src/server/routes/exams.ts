@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
@@ -34,10 +34,13 @@ import { MAX_PLAUSIBLE_SOLVE_MS, resolveServerTimedMs } from '../helpers/answerT
 import { filterCompleteExamIds } from '../helpers/examBuilder.ts';
 
 import { QUESTION_LIST_COLUMNS } from '../helpers/questionColumns.ts';
+import { getExamCategories, getExamTags, getPeerComparisonEnabled } from '../helpers/uiSettings.ts';
+import { resolveExamCategory, sanitizeExamTags } from '../../lib/examCategories.ts';
 import {
   isPlausibleSubmittedResponse,
   isQuestionResponseCorrect,
 } from '../../lib/studentProducedResponse.ts';
+import { summarizeExamTopicInsights } from '../../lib/examTopicInsights.ts';
 
 const router = Router();
 
@@ -294,7 +297,7 @@ router.get('/', optionalAuth, examsCatalogLimiter, async (req: AuthRequest, res)
       .select()
       .from(exams)
       .where(eq(exams.isPublished, true))
-      .orderBy(exams.id);
+      .orderBy(asc(exams.sortOrder), asc(exams.id));
 
     const completeIds = await filterCompleteExamIds(rawPublishedExams.map((e) => e.id));
     const publishedExams = rawPublishedExams.filter((e) => completeIds.has(e.id));
@@ -333,8 +336,12 @@ router.get('/', optionalAuth, examsCatalogLimiter, async (req: AuthRequest, res)
             .where(inArray(examAnswers.attemptId, completedIds))
         : [];
 
+    const [categories, tags] = await Promise.all([getExamCategories(), getExamTags()]);
+
     res.json({
       isPremiumUser: premium,
+      categories,
+      tags,
       exams: publishedExams.map((e) => {
         const userAttempts = attempts.filter((a) => a.examId === e.id);
         const activeAttempt = userAttempts.find((a) => a.status === 'in_progress') || null;
@@ -355,6 +362,8 @@ router.get('/', optionalAuth, examsCatalogLimiter, async (req: AuthRequest, res)
 
         return {
           ...e,
+          category: resolveExamCategory(e.category, categories),
+          tags: sanitizeExamTags(e.tagsJson, tags),
           locked: e.isPremium && !premium,
           activeAttemptId: activeAttempt?.id ?? null,
           selectableModules,
@@ -1502,14 +1511,13 @@ router.get('/attempts/:attemptId/results', requireAuth, examActionLimiter, async
       if (i.isCorrect) tb.correct += 1;
       topicBuckets.set(i.topicName, tb);
     }
-    const topicPerformance = Array.from(topicBuckets.entries())
-      .map(([topicName, v]) => ({
-        topicName,
-        total: v.total,
-        correct: v.correct,
-        accuracyPct: Math.round((v.correct / v.total) * 100),
-      }))
-      .sort((a, b) => a.accuracyPct - b.accuracyPct);
+    const topicPerformance = Array.from(topicBuckets.entries()).map(([topicName, v]) => ({
+      topicName,
+      total: v.total,
+      correct: v.correct,
+      accuracyPct: v.total > 0 ? Math.round((v.correct / v.total) * 100) : 0,
+    }));
+    const { weakestTopics, strongestTopics } = summarizeExamTopicInsights(topicPerformance);
 
     res.json({
       exam,
@@ -1549,10 +1557,12 @@ router.get('/attempts/:attemptId/results', requireAuth, examActionLimiter, async
         durationMinutes: m.durationMinutes,
         questionCount: items.filter((i) => i.moduleId === m.id).length,
       })),
-      peerComparison: await getPeerComparison(attempt),
+      peerComparison: (await getPeerComparisonEnabled())
+        ? await getPeerComparison(attempt)
+        : null,
       difficultyBreakdown,
-      weakestTopics: topicPerformance.slice(0, 5),
-      strongestTopics: [...topicPerformance].reverse().slice(0, 5),
+      weakestTopics,
+      strongestTopics,
       items,
     });
   } catch (error) {

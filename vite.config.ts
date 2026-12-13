@@ -8,7 +8,7 @@ export default defineConfig(() => {
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
-        '@': path.resolve(import.meta.dirname, '.'),
+        '@': path.resolve(process.cwd()),
       },
     },
     build: {
@@ -24,6 +24,15 @@ export default defineConfig(() => {
           },
         },
       },
+    },
+    optimizeDeps: {
+      entries: [
+        'index.html',
+        'src/main.tsx',
+        'src/App.tsx',
+        'src/pages/*.tsx',
+        'src/components/*.tsx',
+      ],
     },
     preview: {
       allowedHosts: ['satlyprep.ai.studio', '.ai.studio', 'localhost'],

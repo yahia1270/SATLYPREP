@@ -341,7 +341,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
                       fontSize: '12px',
                     }}
                   />
-                  <Bar dataKey="accuracy" name="Accuracy %" fill="#0EA5E9" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="accuracy" name="Accuracy %" fill="#60A5FA" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

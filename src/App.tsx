@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -22,58 +22,63 @@ import { CustomSurveyPopupModal } from './components/CustomSurveyPopupModal.tsx'
 import { NewsPopupModal } from './components/NewsPopupModal.tsx';
 import { AuthModal } from './components/AuthModal.tsx';
 import { TrialActivationModal } from './components/TrialActivationModal.tsx';
+import { lazyWithRetry } from './lib/lazyWithRetry.ts';
+import { PageErrorBoundary } from './components/PageErrorBoundary.tsx';
 
 // Lazy: pulls in the question engine, KaTeX and annotation code, which shouldn't block first paint.
-const DailyChallengePopup = lazy(() =>
+const DailyChallengePopup = lazyWithRetry(() =>
   import('./components/DailyQuestions.tsx').then((m) => ({ default: m.DailyChallengePopup }))
 );
-const DashboardPage = lazy(() =>
+const DashboardPage = lazyWithRetry(() =>
   import('./pages/DashboardPage.tsx').then((m) => ({ default: m.DashboardPage }))
 );
-const QuestionBankHomePage = lazy(() =>
+const QuestionBankHomePage = lazyWithRetry(() =>
   import('./pages/QuestionBankHomePage.tsx').then((m) => ({ default: m.QuestionBankHomePage }))
 );
-const SubjectBankPage = lazy(() =>
+const SubjectBankPage = lazyWithRetry(() =>
   import('./pages/SubjectBankPage.tsx').then((m) => ({ default: m.SubjectBankPage }))
 );
-const ReviewBankHomePage = lazy(() =>
+const ReviewBankHomePage = lazyWithRetry(() =>
   import('./pages/ReviewBankHomePage.tsx').then((m) => ({ default: m.ReviewBankHomePage }))
 );
-const RushPage = lazy(() =>
+const RushPage = lazyWithRetry(() =>
   import('./pages/RushPage.tsx').then((m) => ({ default: m.RushPage }))
 );
-const FullLengthTestsPage = lazy(() =>
+const FullLengthTestsPage = lazyWithRetry(() =>
   import('./pages/FullLengthTestsPage.tsx').then((m) => ({ default: m.FullLengthTestsPage }))
 );
-const ProgressPage = lazy(() =>
+const ProgressPage = lazyWithRetry(() =>
   import('./pages/ProgressPage.tsx').then((m) => ({ default: m.ProgressPage }))
 );
-const SavedQuestionsPage = lazy(() =>
+const SavedQuestionsPage = lazyWithRetry(() =>
   import('./pages/SavedQuestionsPage.tsx').then((m) => ({ default: m.SavedQuestionsPage }))
 );
-const StudyPlannerPage = lazy(() =>
+const StudyPlannerPage = lazyWithRetry(() =>
   import('./pages/StudyPlannerPage.tsx').then((m) => ({ default: m.StudyPlannerPage }))
 );
-const AccountSettingsPage = lazy(() =>
+const AccountSettingsPage = lazyWithRetry(() =>
   import('./pages/AccountSettingsPage.tsx').then((m) => ({ default: m.AccountSettingsPage }))
 );
-const SubscribePage = lazy(() =>
+const SubscribePage = lazyWithRetry(() =>
   import('./pages/SubscribePage.tsx').then((m) => ({ default: m.SubscribePage }))
 );
-const PaymentResultPage = lazy(() =>
+const PaymentResultPage = lazyWithRetry(() =>
   import('./pages/PaymentResultPage.tsx').then((m) => ({ default: m.PaymentResultPage }))
 );
-const ReferralPage = lazy(() =>
+const ReferralPage = lazyWithRetry(() =>
   import('./pages/ReferralPage.tsx').then((m) => ({ default: m.ReferralPage }))
 );
-const OurStudentsGradesPage = lazy(() =>
+const OurStudentsGradesPage = lazyWithRetry(() =>
   import('./pages/OurStudentsGradesPage.tsx').then((m) => ({ default: m.OurStudentsGradesPage }))
 );
-const LegalDocumentPage = lazy(() =>
+const LegalDocumentPage = lazyWithRetry(() =>
   import('./pages/LegalDocumentPage.tsx').then((m) => ({ default: m.LegalDocumentPage }))
 );
-const AdminDashboardPage = lazy(() =>
+const AdminDashboardPage = lazyWithRetry(() =>
   import('./pages/AdminDashboardPage.tsx').then((m) => ({ default: m.AdminDashboardPage }))
+);
+const VocabularyPage = lazyWithRetry(() =>
+  import('./pages/VocabularyPage.tsx').then((m) => ({ default: m.VocabularyPage }))
 );
 
 const VALID_ROUTES: NavRoute[] = [
@@ -81,6 +86,14 @@ const VALID_ROUTES: NavRoute[] = [
   'question-bank',
   'question-bank-rw',
   'question-bank-math',
+  'vocabulary',
+  'vocabulary/dashboard',
+  'vocabulary/learn',
+  'vocabulary/practice',
+  'vocabulary/flashcards',
+  'vocabulary/matching',
+  'vocabulary/my-words',
+  'vocabulary/progress',
   'rush',
   'tests',
   'progress',
@@ -300,6 +313,21 @@ function SatlyShell() {
         return <SubjectBankPage subjectSlug="reading-writing" onNavigate={navigate} />;
       case 'question-bank-math':
         return <SubjectBankPage subjectSlug="math" onNavigate={navigate} />;
+      case 'vocabulary':
+      case 'vocabulary/dashboard':
+        return <VocabularyPage subTab="dashboard" onNavigate={navigate} />;
+      case 'vocabulary/learn':
+        return <VocabularyPage subTab="learn" onNavigate={navigate} />;
+      case 'vocabulary/practice':
+        return <VocabularyPage subTab="practice" onNavigate={navigate} />;
+      case 'vocabulary/flashcards':
+        return <VocabularyPage subTab="flashcards" onNavigate={navigate} />;
+      case 'vocabulary/matching':
+        return <VocabularyPage subTab="matching" onNavigate={navigate} />;
+      case 'vocabulary/my-words':
+        return <VocabularyPage subTab="my-words" onNavigate={navigate} />;
+      case 'vocabulary/progress':
+        return <VocabularyPage subTab="progress" onNavigate={navigate} />;
       case 'rush':
         return (
           <RushPage
@@ -517,13 +545,15 @@ function SatlyShell() {
             </button>
           </div>
         )}
-        <Suspense
-          fallback={
-            <div className="flex items-center justify-center py-24 text-sm opacity-60">Loading…</div>
-          }
-        >
-          {renderPage()}
-        </Suspense>
+        <PageErrorBoundary resetKey={activeRoute}>
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center py-24 text-sm opacity-60">Loading…</div>
+            }
+          >
+            {renderPage()}
+          </Suspense>
+        </PageErrorBoundary>
       </SidebarLayout>
       <AuthModal />
       <TrialActivationModal />
@@ -542,9 +572,11 @@ function SatlyShell() {
         !needsAdminGate &&
         !legalStatus?.needsAcceptance && (
         <>
-          <Suspense fallback={null}>
-            <DailyChallengePopup />
-          </Suspense>
+          <PageErrorBoundary variant="silent">
+            <Suspense fallback={null}>
+              <DailyChallengePopup />
+            </Suspense>
+          </PageErrorBoundary>
           <StudentOnboardingModal />
           <CustomSurveyPopupModal />
           <NewsPopupModal onNavigate={navigate} />
@@ -1128,9 +1160,11 @@ function SatlyShell() {
 export default function App() {
   return (
     <ThemeProvider>
-      <AuthProvider>
-        <SatlyShell />
-      </AuthProvider>
+      <PageErrorBoundary variant="shell">
+        <AuthProvider>
+          <SatlyShell />
+        </AuthProvider>
+      </PageErrorBoundary>
     </ThemeProvider>
   );
 }

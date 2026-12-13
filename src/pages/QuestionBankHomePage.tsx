@@ -392,14 +392,14 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
           </p>
           <div className="flex flex-wrap items-center gap-5 mt-3">
             <div className="inline-flex items-center gap-1.5 text-sm">
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+              <CheckCircle2 className="h-4 w-4 text-[#10B981]" />
               <span className="font-display font-bold text-lg tabular-nums text-slate-900 dark:text-white">
                 {stats.correctCount ?? 0}
               </span>
               <span className="text-xs text-slate-500 dark:text-slate-400">Correct</span>
             </div>
             <div className="inline-flex items-center gap-1.5 text-sm">
-              <XCircle className="h-4 w-4 text-rose-500" />
+              <XCircle className="h-4 w-4 text-[#EF4444]" />
               <span className="font-display font-bold text-lg tabular-nums text-slate-900 dark:text-white">
                 {stats.incorrectCount ?? 0}
               </span>

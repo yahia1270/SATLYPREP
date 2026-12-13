@@ -16,7 +16,6 @@ import {
   Flame,
   LogIn,
   Megaphone,
-  Sparkles,
   Tag,
   Target,
   TrendingUp,
@@ -169,13 +168,13 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
   return (
     <div className="space-y-8">
       {/* Welcome Header */}
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-7">
+      <section className="rounded-xl border border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B] p-6 sm:p-7">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div>
             <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Digital SAT Preparation Platform
+              Digital SAT Preparation
             </p>
-            <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-slate-900 dark:text-white mt-1 text-balance">
+            <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[#0B1F3B] dark:text-white mt-1 text-balance">
               {profile ? `Welcome back, ${profile.displayName}` : 'Prepare Smarter for the Digital SAT'}
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5">
@@ -188,31 +187,31 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
           </div>
 
           {profile ? (
-            <div className="flex flex-wrap items-center gap-4 shrink-0">
+            <div className="flex flex-wrap items-center gap-6 lg:gap-8 shrink-0 lg:border-l lg:border-slate-200 lg:dark:border-[#163056] lg:pl-8">
               {profile.examDate && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-4 py-3">
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Next SAT Exam</div>
-                  <div className="flex items-center gap-1.5 text-sm font-display font-bold tabular-nums mt-1 text-slate-900 dark:text-white">
-                    <Calendar className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Next SAT Exam</div>
+                  <div className="flex items-center gap-1.5 text-sm font-display font-bold tabular-nums mt-0.5 text-[#0B1F3B] dark:text-white">
+                    <Calendar className="h-3.5 w-3.5 text-[#2563EB] dark:text-[#60A5FA]" />
                     <span>{formatExamDateDisplay(profile.examDate)}</span>
                   </div>
                 </div>
               )}
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-4 py-3">
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Study Streak</div>
-                <div className="flex items-center gap-1.5 text-lg font-display font-bold tabular-nums mt-0.5">
-                  <Flame className="h-4 w-4 text-orange-500" />
+              <div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">Study Streak</div>
+                <div className="flex items-center gap-1.5 text-base font-display font-bold tabular-nums mt-0.5 text-[#0B1F3B] dark:text-white">
+                  <Flame className="h-4 w-4 text-[#F59E0B]" />
                   <span>{pluralize(dashboardData?.analytics.studyStreak ?? 0, 'day')}</span>
                 </div>
               </div>
               {isPremium ? (
                 <a
                   href="#settings"
-            onClick={(e) => navLinkClick(e, () => onNavigate('settings'))}
-                  className="inline-block text-left rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/60 dark:bg-amber-950/30 px-4 py-3 hover:bg-amber-50 dark:hover:bg-amber-950/50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                  onClick={(e) => navLinkClick(e, () => onNavigate('settings'))}
+                  className="text-left group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
                 >
-                  <div className="flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-300 font-semibold">
-                    <Crown className="h-3.5 w-3.5 text-amber-500" />
+                  <div className="flex items-center gap-1 text-xs text-amber-700 dark:text-[#F59E0B] font-semibold">
+                    <Crown className="h-3.5 w-3.5" />
                     <span>
                       {subscription?.autoRenew && !subscription?.cancelAtPeriodEnd
                         ? 'Pro Auto-Renew'
@@ -221,7 +220,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                         : 'SatlyPrep Pro'}
                     </span>
                   </div>
-                  <div className="text-sm font-semibold tabular-nums mt-1 text-slate-900 dark:text-white">
+                  <div className="text-sm font-semibold tabular-nums mt-0.5 text-[#0B1F3B] dark:text-white group-hover:underline">
                     {subscription?.currentPeriodEnd
                       ? `${subscription.autoRenew && !subscription.cancelAtPeriodEnd ? 'Renews' : 'Ends'} ${new Date(
                           subscription.currentPeriodEnd
@@ -230,9 +229,9 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                   </div>
                 </a>
               ) : usage ? (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-4 py-3">
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Today’s Free Limit</div>
-                  <div className="text-sm font-semibold tabular-nums mt-1">
+                <div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Today’s Free Limit</div>
+                  <div className="text-sm font-semibold tabular-nums mt-0.5 text-[#0B1F3B] dark:text-white">
                     {usage.dailyQuestionAttempts}/{usage.dailyQuestionLimit} Questions ·{' '}
                     {usage.dailyRushSessions}/{usage.dailyRushLimit} FLASH
                   </div>
@@ -242,7 +241,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
           ) : (
             <button
               onClick={signInWithGoogle}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <LogIn className="h-4 w-4" />
               <span>Sign in with Google to Track Progress</span>
@@ -259,8 +258,8 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
         return (
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                <Megaphone className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              <h2 className="text-xs font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                <Megaphone className="h-3.5 w-3.5 text-[#8B5CF6]" />
                 <span>Announcements &amp; Offers</span>
               </h2>
             </div>
@@ -270,47 +269,45 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
               return (
                 <div
                   key={item.id}
-                  className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between gap-3 ${
-                    isPromo
-                      ? 'border-amber-200 dark:border-amber-900/70 bg-amber-50/50 dark:bg-amber-950/20'
-                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
-                  }`}
+                  className="rounded-xl border border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B] p-5 flex flex-col justify-between gap-3"
                 >
                   <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                        className={`font-semibold ${
                           isPromo
-                            ? 'bg-amber-500 text-white'
+                            ? 'text-amber-700 dark:text-[#F59E0B]'
                             : item.category === 'alert'
-                            ? 'bg-rose-600 text-white'
-                            : 'bg-blue-600 text-white'
+                            ? 'text-[#EF4444]'
+                            : 'text-[#8B5CF6]'
                         }`}
                       >
-                        {isPromo && <Sparkles className="h-3 w-3" />}
-                        <span>{item.badgeLabel}</span>
+                        {item.badgeLabel}
                       </span>
                       {item.promoCode && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard?.writeText(item.promoCode || '').catch(() => {});
-                            setCopiedNewsId(item.id);
-                            window.setTimeout(() => setCopiedNewsId(null), 1800);
-                          }}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-900 text-[11px] font-mono font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-50"
-                        >
-                          <Tag className="h-3 w-3" />
-                          <span>{item.promoCode}</span>
-                          {copiedNewsId === item.id ? (
-                            <Check className="h-3 w-3 text-emerald-600" />
-                          ) : (
-                            <Copy className="h-3 w-3 opacity-70" />
-                          )}
-                        </button>
+                        <>
+                          <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(item.promoCode || '').catch(() => {});
+                              setCopiedNewsId(item.id);
+                              window.setTimeout(() => setCopiedNewsId(null), 1800);
+                            }}
+                            className="inline-flex items-center gap-1 font-mono font-semibold text-[#0B1F3B] dark:text-slate-200 hover:text-[#2563EB] dark:hover:text-[#60A5FA] cursor-pointer"
+                          >
+                            <Tag className="h-3 w-3" />
+                            <span>{item.promoCode}</span>
+                            {copiedNewsId === item.id ? (
+                              <Check className="h-3 w-3 text-[#10B981]" />
+                            ) : (
+                              <Copy className="h-3 w-3 opacity-60" />
+                            )}
+                          </button>
+                        </>
                       )}
                     </div>
-                    <h3 className="text-sm font-display font-bold text-slate-900 dark:text-white">
+                    <h3 className="text-sm font-display font-bold text-[#0B1F3B] dark:text-white">
                       {item.title}
                     </h3>
                     {item.body && (
@@ -463,11 +460,11 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
         <a
           href="#tests"
             onClick={(e) => navLinkClick(e, () => onNavigate('tests'))}
-          className="inline-block text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-purple-400 dark:hover:border-purple-500 transition-colors group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+          className="inline-block text-left rounded-2xl border border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B] p-5 hover:border-[#8B5CF6]/60 transition-colors group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
         >
           <div className="flex items-center justify-between mb-3">
-            <FileCheck2 className="h-5 w-5 text-purple-600 dark:text-purple-400" />
-            <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-purple-500 transition-colors" />
+            <FileCheck2 className="h-5 w-5 text-[#8B5CF6]" />
+            <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-[#8B5CF6] transition-colors" />
           </div>
           <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
             Start Full-Length Test
@@ -483,36 +480,36 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
       {/* Subject Completion + Core Analytics */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Question Bank Subject Progress */}
-        <div className="lg:col-span-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+        <div className="lg:col-span-6 rounded-xl border border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B] p-6 space-y-5">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
+            <h2 className="text-base font-display font-bold text-[#0B1F3B] dark:text-white">
               Question Bank Completion
             </h2>
             {!isTabHidden('question-bank') && (
             <a
               href="#question-bank"
-            onClick={(e) => navLinkClick(e, () => onNavigate('question-bank'))}
-              className="inline-block text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+              onClick={(e) => navLinkClick(e, () => onNavigate('question-bank'))}
+              className="inline-block text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
             >
               Open Bank
             </a>
             )}
           </div>
 
-          <div className="space-y-4">
+          <div className="divide-y divide-slate-200/80 dark:divide-[#163056]">
             {/* Reading & Writing */}
-            <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40">
+            <div className="pb-4">
               <div className="flex items-center justify-between mb-2">
                 {!isTabHidden('question-bank') ? (
                 <a
                   href="#question-bank-rw"
-            onClick={(e) => navLinkClick(e, () => onNavigate('question-bank-rw'))}
-                  className="inline-block text-sm font-semibold text-slate-900 dark:text-white hover:text-purple-600 dark:hover:text-purple-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                  onClick={(e) => navLinkClick(e, () => onNavigate('question-bank-rw'))}
+                  className="inline-block text-sm font-semibold text-[#0B1F3B] dark:text-white hover:text-[#2563EB] dark:hover:text-[#60A5FA]"
                 >
                   Reading &amp; Writing
                 </a>
                 ) : (
-                <span className="inline-block text-sm font-semibold text-slate-900 dark:text-white">
+                <span className="inline-block text-sm font-semibold text-[#0B1F3B] dark:text-white">
                   Reading &amp; Writing
                 </span>
                 )}
@@ -520,27 +517,27 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                   {rw ? `${rw.uniqueSolved}/${rw.totalQuestions} (${rw.completionPct}%)` : '—'}
                 </span>
               </div>
-              <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+              <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-[#163056] overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-fuchsia-500 to-purple-600"
+                  className="h-full rounded-full bg-[#8B5CF6]"
                   style={{ width: `${rw?.completionPct ?? 0}%` }}
                 />
               </div>
             </div>
 
             {/* Math */}
-            <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40">
+            <div className="pt-4">
               <div className="flex items-center justify-between mb-2">
                 {!isTabHidden('question-bank') ? (
                 <a
                   href="#question-bank-math"
-            onClick={(e) => navLinkClick(e, () => onNavigate('question-bank-math'))}
-                  className="inline-block text-sm font-semibold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                  onClick={(e) => navLinkClick(e, () => onNavigate('question-bank-math'))}
+                  className="inline-block text-sm font-semibold text-[#0B1F3B] dark:text-white hover:text-[#2563EB] dark:hover:text-[#60A5FA]"
                 >
                   Math
                 </a>
                 ) : (
-                <span className="inline-block text-sm font-semibold text-slate-900 dark:text-white">
+                <span className="inline-block text-sm font-semibold text-[#0B1F3B] dark:text-white">
                   Math
                 </span>
                 )}
@@ -548,9 +545,9 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                   {math ? `${math.uniqueSolved}/${math.totalQuestions} (${math.completionPct}%)` : '—'}
                 </span>
               </div>
-              <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+              <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-[#163056] overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-sky-500 to-blue-600"
+                  className="h-full rounded-full bg-[#2563EB]"
                   style={{ width: `${math?.completionPct ?? 0}%` }}
                 />
               </div>
@@ -559,58 +556,58 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
         </div>
 
         {/* 4 Key Metrics */}
-        <div className="lg:col-span-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-          <div className="flex items-center justify-between mb-5">
-            <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
+        <div className="lg:col-span-6 rounded-xl border border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B] overflow-hidden flex flex-col">
+          <div className="flex items-center justify-between px-6 pt-6 pb-4 border-b border-slate-200/80 dark:border-[#163056]">
+            <h2 className="text-base font-display font-bold text-[#0B1F3B] dark:text-white">
               Performance Snapshot
             </h2>
             {!isTabHidden('progress') && (
             <a
               href="#progress"
-            onClick={(e) => navLinkClick(e, () => onNavigate('progress'))}
-              className="inline-block text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+              onClick={(e) => navLinkClick(e, () => onNavigate('progress'))}
+              className="inline-block text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
             >
               Detailed Progress
             </a>
             )}
           </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800">
+          <div className="grid grid-cols-2 flex-1 divide-x divide-y divide-slate-200/80 dark:divide-[#163056]">
+            <div className="p-5">
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
                 <span>Questions Answered</span>
-                <TrendingUp className="h-4 w-4 text-blue-500" />
+                <TrendingUp className="h-4 w-4 text-[#2563EB] dark:text-[#60A5FA]" />
               </div>
-              <div className="text-2xl font-display font-bold tabular-nums mt-2">
+              <div className="text-2xl font-display font-bold tabular-nums mt-2 text-[#0B1F3B] dark:text-white">
                 {loading ? '—' : dashboardData?.analytics.totalAttempted ?? 0}
               </div>
             </div>
-            <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800">
+            <div className="p-5">
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
                 <span>Accuracy</span>
-                <Target className="h-4 w-4 text-emerald-500" />
+                <Target className="h-4 w-4 text-[#10B981]" />
               </div>
-              <div className="text-2xl font-display font-bold tabular-nums mt-2">
+              <div className="text-2xl font-display font-bold tabular-nums mt-2 text-[#0B1F3B] dark:text-white">
                 {dashboardData?.analytics.overallAccuracy !== null &&
                 dashboardData?.analytics.overallAccuracy !== undefined
                   ? `${dashboardData.analytics.overallAccuracy}%`
                   : '—'}
               </div>
             </div>
-            <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800">
+            <div className="p-5">
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
                 <span>Saved Questions</span>
-                <Bookmark className="h-4 w-4 text-amber-500" />
+                <Bookmark className="h-4 w-4 text-[#F59E0B]" />
               </div>
-              <div className="text-2xl font-display font-bold tabular-nums mt-2">
+              <div className="text-2xl font-display font-bold tabular-nums mt-2 text-[#0B1F3B] dark:text-white">
                 {loading ? '—' : dashboardData?.analytics.savedQuestions ?? 0}
               </div>
             </div>
-            <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800">
+            <div className="p-5">
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
                 <span>Avg Solving Time</span>
-                <Clock className="h-4 w-4 text-purple-500" />
+                <Clock className="h-4 w-4 text-[#8B5CF6]" />
               </div>
-              <div className="text-2xl font-display font-bold tabular-nums mt-2">
+              <div className="text-2xl font-display font-bold tabular-nums mt-2 text-[#0B1F3B] dark:text-white">
                 {dashboardData?.analytics.avgSolvingTimeSec
                   ? `${dashboardData.analytics.avgSolvingTimeSec}s`
                   : '—'}
@@ -722,74 +719,49 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
         </div>
       )}
 
-      {/* Dashboard Pro Hero Promo Card matching screenshot */}
+      {/* Pro Offer */}
       {!isPremium && activePromo && (
-        <section className="relative overflow-hidden rounded-2xl border border-emerald-500/30 dark:border-emerald-500/30 bg-gradient-to-r from-emerald-950/40 via-blue-950/40 to-slate-900 p-6 sm:p-8 shadow-xl">
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <section className="rounded-xl border border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B] p-6 sm:p-7">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="space-y-3 max-w-xl">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-300 text-xs font-bold uppercase tracking-wider">
-                <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                <span>{activePromo.badgeLabel}</span>
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-white">
-                Reach your score goal 4× faster with Pro
+              <p className="text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA]">
+                {activePromo.badgeLabel} · {activePromo.title}
+              </p>
+              <h2 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[#0B1F3B] dark:text-white text-balance">
+                Unlock unlimited SAT practice with Pro
               </h2>
-              <div className="space-y-2 pt-1 text-slate-200 text-sm">
+              <div className="space-y-2 pt-1 text-slate-600 dark:text-slate-300 text-sm">
                 <div className="flex items-center gap-2">
-                  <div className="h-5 w-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-                    <Check className="h-3.5 w-3.5" />
-                  </div>
+                  <Check className="h-4 w-4 text-[#10B981] shrink-0" />
                   <span>Unlimited practice questions across all Reading, Writing &amp; Math topics</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <div className="h-5 w-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-                    <Check className="h-3.5 w-3.5" />
-                  </div>
+                  <Check className="h-4 w-4 text-[#10B981] shrink-0" />
                   <span>Unlimited Timed Questions (FLASH) &amp; step-by-step explanations</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <div className="h-5 w-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-                    <Check className="h-3.5 w-3.5" />
-                  </div>
+                  <Check className="h-4 w-4 text-[#10B981] shrink-0" />
                   <span>Full access to every full-length practice test &amp; mistake review</span>
                 </div>
               </div>
-
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    try {
-                      window.localStorage.setItem(PENDING_PROMO_STORAGE_KEY, activePromo.code);
-                    } catch {
-                      // ignore
-                    }
-                    onNavigate('subscribe');
-                  }}
-                  className="inline-flex items-center gap-2 bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-slate-950 font-bold px-6 py-3 rounded-xl text-sm transition shadow-lg cursor-pointer"
-                >
-                  <span>View plans {priceText(activePromo.formattedDiscount)}</span>
-                  <ArrowRight className="h-4 w-4 stroke-[2.5]" />
-                </button>
-              </div>
             </div>
 
-            {/* Right graphic badge matching screenshot */}
-            <div className="shrink-0 flex items-center justify-center">
-              <div className="relative flex items-center justify-center p-8 sm:p-10 rounded-2xl bg-gradient-to-tr from-amber-500/30 via-amber-400/20 to-blue-500/20 border border-amber-400/40 shadow-2xl backdrop-blur-md">
-                <div className="absolute inset-0 bg-amber-400/10 blur-2xl rounded-full" />
-                <div className="relative flex flex-col items-center text-center gap-2">
-                  <div className="h-14 w-14 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-300 text-slate-950 flex items-center justify-center shadow-lg">
-                    <Crown className="h-8 w-8 fill-slate-950/20" />
-                  </div>
-                  <span className="font-display font-extrabold text-2xl tracking-wider text-amber-300">
-                    PRO
-                  </span>
-                  <span className="text-[11px] font-semibold text-slate-300 tracking-tight bg-slate-900/60 px-2 py-0.5 rounded-md border border-slate-700/60">
-                    {activePromo.title}
-                  </span>
-                </div>
-              </div>
+            <div className="shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    window.localStorage.setItem(PENDING_PROMO_STORAGE_KEY, activePromo.code);
+                  } catch {
+                    // ignore
+                  }
+                  onNavigate('subscribe');
+                }}
+                className="inline-flex items-center gap-2 bg-[#2563EB] hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-lg text-sm transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span>View plans ({priceText(activePromo.formattedDiscount)})</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
             </div>
           </div>
         </section>

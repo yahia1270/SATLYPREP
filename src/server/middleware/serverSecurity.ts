@@ -58,18 +58,53 @@ export function enforceHttpsInProduction(req: Request, res: Response, next: Next
   });
 }
 
+const AI_STUDIO_PREVIEW_HOST_RE = /^ais-(?:dev|pre)-[a-z0-9-]+(?:\.[a-z0-9-]+)*\.run\.app$/i;
+
+function isAiStudioHostedApp(req?: Request): boolean {
+  const candidates: string[] = [];
+  if (req) {
+    const xfHost = String(req.headers['x-forwarded-host'] || '')
+      .split(',')[0]
+      .trim();
+    const host = String(req.headers.host || '')
+      .split(',')[0]
+      .trim();
+    if (xfHost) candidates.push(xfHost.split(':')[0]);
+    if (host) candidates.push(host.split(':')[0]);
+  }
+  const appUrl = process.env.APP_URL?.trim();
+  if (appUrl) {
+    try {
+      candidates.push(new URL(appUrl).hostname);
+    } catch {
+      // Ignore malformed APP_URL
+    }
+  }
+  return candidates.some((hostname) => AI_STUDIO_PREVIEW_HOST_RE.test(hostname));
+}
+
 /**
  * Origins allowed to frame the app (clickjacking protection). Always 'self'; extra embedders
- * (e.g. an AI Studio preview) only via FRAME_ANCESTORS, and only as https origins or https
+ * (e.g. an AI Studio preview) via FRAME_ANCESTORS, and only as https origins or https
  * wildcard hosts. Anything else ('*', http:, javascript:, paths) is ignored.
+ * When FRAME_ANCESTORS is unset and the app is served from an AI Studio Cloud Run preview
+ * host (ais-dev-*.run.app / ais-pre-*.run.app), AI Studio embedders are allowed automatically.
  */
-export function resolveFrameAncestors(raw: string | undefined = process.env.FRAME_ANCESTORS): string[] {
+export function resolveFrameAncestors(
+  raw: string | undefined = process.env.FRAME_ANCESTORS,
+  req?: Request
+): string[] {
   const extra: string[] = [];
   for (const part of String(raw || '').split(/[\s,]+/)) {
     const v = part.trim();
     if (!v) continue;
     if (/^https:\/\/(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/i.test(v) && !extra.includes(v.toLowerCase())) {
       extra.push(v.toLowerCase());
+    }
+  }
+  if ((raw === undefined || raw.trim() === '') && isAiStudioHostedApp(req)) {
+    for (const origin of ['https://aistudio.google.com', 'https://*.usercontent.goog']) {
+      if (!extra.includes(origin)) extra.push(origin);
     }
   }
   return ["'self'", ...extra];
@@ -110,7 +145,7 @@ export function securityHeadersMiddleware(req: Request, res: Response, next: Nex
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
 
   // Clickjacking: only this site (plus explicitly configured https embedders) may frame it.
-  const frameAncestors = resolveFrameAncestors();
+  const frameAncestors = resolveFrameAncestors(process.env.FRAME_ANCESTORS, req);
   if (frameAncestors.length === 1) {
     // Legacy browsers; X-Frame-Options cannot list other origins, so it is omitted when the CSP
     // directive allows extra embedders (all current browsers enforce frame-ancestors).

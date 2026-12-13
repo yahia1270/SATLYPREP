@@ -12,6 +12,7 @@ import { DIGITAL_SAT_CURRICULUM } from './curriculum.ts';
 import { ensureSchemaColumns } from './ensureSchema.ts';
 import { ensureAdminGateConfigured } from '../server/helpers/adminGateConfig.ts';
 import { backfillEmptyExamsIfReady } from '../server/helpers/examBuilder.ts';
+import { ensureVocabSeeded } from './vocabSeed.ts';
 
 let seedPromise: Promise<void> | null = null;
 
@@ -77,6 +78,7 @@ async function runSeed(): Promise<void> {
   await ensureSchemaColumns();
   await ensureAdminGateSeeded();
   await ensureDiscountsAndNewsSeeded();
+  await ensureVocabSeeded();
 
   const [{ value: existingSubjectCount }] = await db
     .select({ value: count() })

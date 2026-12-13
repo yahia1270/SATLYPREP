@@ -18,6 +18,7 @@ import subscriptionsRoutes from './src/server/routes/subscriptions.ts';
 import webhooksRoutes from './src/server/routes/webhooks.ts';
 import realtimeRoutes from './src/server/routes/realtime.ts';
 import { studentGradesRouter } from './src/server/routes/studentGrades.ts';
+import vocabRoutes from './src/server/routes/vocab.ts';
 import { resolveTrustProxyConfig } from './src/server/middleware/rateLimit.ts';
 import { validatePaymobEnv } from './src/server/services/paymob.ts';
 import { initTwoFactorKey } from './src/server/helpers/totp.ts';
@@ -184,6 +185,7 @@ async function startServer() {
   app.use('/api/subscriptions', subscriptionsRoutes);
   app.use('/api/webhooks', webhooksRoutes);
   app.use('/api/student-grades', studentGradesRouter);
+  app.use('/api/vocab', vocabRoutes);
 
   // JSON 404 for unmatched /api/* routes
   app.use('/api', (_req, res) => {

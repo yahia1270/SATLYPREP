@@ -616,6 +616,9 @@ export const exams = pgTable('exams', {
   slug: text('slug').notNull().unique(),
   title: text('title').notNull(),
   description: text('description').notNull(),
+  category: text('category').notNull().default('Practice Papers'),
+  tagsJson: jsonb('tags_json').$type<string[]>().notNull().default([]),
+  sortOrder: integer('sort_order').notNull().default(0),
   estimatedDifficulty: text('estimated_difficulty').notNull().default('Standard Adaptive'),
   totalQuestions: integer('total_questions').notNull().default(98),
   totalDurationMinutes: integer('total_duration_minutes').notNull().default(134),
@@ -1126,3 +1129,264 @@ export const surveyResponsesRelations = relations(surveyResponses, ({ one }) => 
   survey: one(surveys, { fields: [surveyResponses.surveyId], references: [surveys.id] }),
   user: one(users, { fields: [surveyResponses.userId], references: [users.id] }),
 }));
+
+// SAT Vocabulary Learning System
+export const vocabWords = pgTable(
+  'vocab_words',
+  {
+    id: serial('id').primaryKey(),
+    slug: text('slug').notNull().unique(),
+    word: text('word').notNull().unique(),
+    partOfSpeech: text('part_of_speech').notNull(), // 'verb' | 'adjective' | 'noun' | 'adverb'
+    definitionEn: text('definition_en').notNull(),
+    translationsJson: jsonb('translations_json')
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
+    exampleSentence: text('example_sentence').notNull(),
+    synonymsJson: jsonb('synonyms_json').$type<string[]>().notNull().default([]),
+    antonymsJson: jsonb('antonyms_json').$type<string[]>().notNull().default([]),
+    wordRoot: text('word_root').notNull().default(''),
+    difficulty: text('difficulty').notNull().default('core'), // 'foundation' | 'core' | 'advanced'
+    sortOrder: integer('sort_order').notNull().default(0),
+    isPublished: boolean('is_published').notNull().default(true),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('vocab_words_pub_order_idx').on(table.isPublished, table.sortOrder),
+    index('vocab_words_difficulty_idx').on(table.difficulty),
+  ]
+);
+
+export const vocabQuestions = pgTable(
+  'vocab_questions',
+  {
+    id: serial('id').primaryKey(),
+    wordId: integer('word_id')
+      .references(() => vocabWords.id, { onDelete: 'cascade' })
+      .notNull(),
+    code: text('code').notNull().unique(),
+    questionType: text('question_type').notNull(), // 'context' | 'definition' | 'recognition' | 'sentence_completion' | 'synonym_antonym'
+    promptText: text('prompt_text').notNull(),
+    passageText: text('passage_text'),
+    correctChoice: text('correct_choice').notNull(), // 'A' | 'B' | 'C' | 'D'
+    explanation: text('explanation').notNull(),
+    isPublished: boolean('is_published').notNull().default(true),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('vocab_questions_word_type_idx').on(table.wordId, table.questionType),
+    index('vocab_questions_type_pub_idx').on(table.questionType, table.isPublished),
+  ]
+);
+
+export const vocabChoices = pgTable(
+  'vocab_choices',
+  {
+    id: serial('id').primaryKey(),
+    questionId: integer('question_id')
+      .references(() => vocabQuestions.id, { onDelete: 'cascade' })
+      .notNull(),
+    label: text('label').notNull(), // 'A' | 'B' | 'C' | 'D'
+    choiceText: text('choice_text').notNull(),
+    explanation: text('explanation').notNull().default(''),
+  },
+  (table) => [uniqueIndex('vocab_choices_q_label_idx').on(table.questionId, table.label)]
+);
+
+export const vocabStudentProgress = pgTable(
+  'vocab_student_progress',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    wordId: integer('word_id')
+      .references(() => vocabWords.id, { onDelete: 'cascade' })
+      .notNull(),
+    status: text('status').notNull().default('new'), // 'new' | 'learning' | 'mastered'
+    learnedInSession: boolean('learned_in_session').notNull().default(false),
+    reviewsCount: integer('reviews_count').notNull().default(0),
+    practiceAttempts: integer('practice_attempts').notNull().default(0),
+    correctCount: integer('correct_count').notNull().default(0),
+    incorrectCount: integer('incorrect_count').notNull().default(0),
+    consecutiveCorrect: integer('consecutive_correct').notNull().default(0),
+    srsIntervalMinutes: integer('srs_interval_minutes').notNull().default(0),
+    srsEaseFactorPct: integer('srs_ease_factor_pct').notNull().default(250),
+    lastDifficultyRating: text('last_difficulty_rating'), // 'again' | 'hard' | 'good' | 'easy'
+    lastReviewedAt: timestamp('last_reviewed_at'),
+    nextReviewAt: timestamp('next_review_at'),
+    masteredAt: timestamp('mastered_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('vocab_student_progress_user_word_idx').on(table.userId, table.wordId),
+    index('vocab_student_progress_user_status_idx').on(table.userId, table.status),
+    index('vocab_student_progress_user_due_idx').on(table.userId, table.nextReviewAt),
+  ]
+);
+
+export const vocabFlashcardReviews = pgTable(
+  'vocab_flashcard_reviews',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    wordId: integer('word_id')
+      .references(() => vocabWords.id, { onDelete: 'cascade' })
+      .notNull(),
+    rating: text('rating').notNull(), // 'again' | 'hard' | 'good' | 'easy'
+    previousIntervalMinutes: integer('previous_interval_minutes').notNull().default(0),
+    nextIntervalMinutes: integer('next_interval_minutes').notNull(),
+    scheduledNextReviewAt: timestamp('scheduled_next_review_at').notNull(),
+    reviewedAt: timestamp('reviewed_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('vocab_flashcard_reviews_user_date_idx').on(table.userId, table.reviewedAt),
+    index('vocab_flashcard_reviews_user_word_idx').on(table.userId, table.wordId),
+  ]
+);
+
+export const vocabCollections = pgTable(
+  'vocab_collections',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('vocab_collections_user_name_idx').on(table.userId, sql`lower(${table.name})`)]
+);
+
+export const vocabSavedWords = pgTable(
+  'vocab_saved_words',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    wordId: integer('word_id')
+      .references(() => vocabWords.id, { onDelete: 'cascade' })
+      .notNull(),
+    collectionId: integer('collection_id').references(() => vocabCollections.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('vocab_saved_words_user_word_idx').on(table.userId, table.wordId),
+    index('vocab_saved_words_user_col_idx').on(table.userId, table.collectionId),
+  ]
+);
+
+export const vocabSessions = pgTable(
+  'vocab_sessions',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    sessionType: text('session_type').notNull(), // 'learn' | 'practice'
+    quizMode: text('quiz_mode').notNull().default('context'), // 'context' | 'definition' | 'recognition' | 'sentence_completion' | 'synonym_antonym' | 'mixed'
+    scope: text('scope').notNull().default('all'), // 'all' | 'due' | 'saved' | 'learning' | 'collection'
+    collectionId: integer('collection_id').references(() => vocabCollections.id, {
+      onDelete: 'set null',
+    }),
+    batchNumber: integer('batch_number').notNull().default(1),
+    wordIdsJson: jsonb('word_ids_json').$type<number[]>().notNull().default([]),
+    questionIdsJson: jsonb('question_ids_json').$type<number[]>().notNull().default([]),
+    stage: text('stage').notNull().default('study'), // 'study' | 'quiz' | 'completed'
+    currentWordIndex: integer('current_word_index').notNull().default(0),
+    totalQuestions: integer('total_questions').notNull().default(0),
+    answeredCount: integer('answered_count').notNull().default(0),
+    correctCount: integer('correct_count').notNull().default(0),
+    status: text('status').notNull().default('in_progress'), // 'in_progress' | 'completed'
+    startedAt: timestamp('started_at').defaultNow().notNull(),
+    completedAt: timestamp('completed_at'),
+  },
+  (table) => [
+    index('vocab_sessions_user_type_status_idx').on(table.userId, table.sessionType, table.status),
+    index('vocab_sessions_user_started_idx').on(table.userId, table.startedAt),
+  ]
+);
+
+export const vocabAttempts = pgTable(
+  'vocab_attempts',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    sessionId: integer('session_id')
+      .references(() => vocabSessions.id, { onDelete: 'cascade' })
+      .notNull(),
+    questionId: integer('question_id')
+      .references(() => vocabQuestions.id, { onDelete: 'cascade' })
+      .notNull(),
+    wordId: integer('word_id')
+      .references(() => vocabWords.id, { onDelete: 'cascade' })
+      .notNull(),
+    questionType: text('question_type').notNull(),
+    selectedChoice: text('selected_choice').notNull(),
+    isCorrect: boolean('is_correct').notNull(),
+    timeSpentMs: integer('time_spent_ms').notNull().default(0),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('vocab_attempts_session_question_idx').on(table.sessionId, table.questionId),
+    index('vocab_attempts_user_created_idx').on(table.userId, table.createdAt),
+    index('vocab_attempts_user_word_idx').on(table.userId, table.wordId),
+  ]
+);
+
+export const vocabMatchingRounds = pgTable(
+  'vocab_matching_rounds',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    matchType: text('match_type').notNull(), // 'definition' | 'synonym'
+    pairCount: integer('pair_count').notNull(),
+    matchedPairs: integer('matched_pairs').notNull(),
+    mistakesCount: integer('mistakes_count').notNull().default(0),
+    score: integer('score').notNull().default(0),
+    accuracyPct: integer('accuracy_pct').notNull().default(100),
+    timedMode: boolean('timed_mode').notNull().default(false),
+    elapsedSeconds: integer('elapsed_seconds').notNull().default(0),
+    wordIdsJson: jsonb('word_ids_json').$type<number[]>().notNull().default([]),
+    completedAt: timestamp('completed_at').defaultNow().notNull(),
+  },
+  (table) => [index('vocab_matching_rounds_user_date_idx').on(table.userId, table.completedAt)]
+);
+
+export const vocabUserSettings = pgTable('vocab_user_settings', {
+  userId: integer('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  dailyGoal: integer('daily_goal').notNull().default(10),
+  preferredLanguage: text('preferred_language').notNull().default('ar'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const vocabWordsRelations = relations(vocabWords, ({ many }) => ({
+  questions: many(vocabQuestions),
+  studentProgress: many(vocabStudentProgress),
+}));
+
+export const vocabQuestionsRelations = relations(vocabQuestions, ({ one, many }) => ({
+  word: one(vocabWords, { fields: [vocabQuestions.wordId], references: [vocabWords.id] }),
+  choices: many(vocabChoices),
+}));
+
+export const vocabChoicesRelations = relations(vocabChoices, ({ one }) => ({
+  question: one(vocabQuestions, { fields: [vocabChoices.questionId], references: [vocabQuestions.id] }),
+}));
+
