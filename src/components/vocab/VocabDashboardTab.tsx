@@ -1,33 +1,46 @@
 import React, { useState } from 'react';
 import {
   ArrowRight,
+  BarChart3,
   Bookmark,
-  BookOpen,
   Check,
-  CheckCircle2,
-  Clock,
   Flame,
   Gamepad2,
   Layers,
-  Pencil,
-  RotateCw,
+  Search,
   Target,
-  TrendingUp,
 } from 'lucide-react';
 import {
   type VocabDashboardDTO,
   type VocabSubTab,
 } from '../../lib/vocab.ts';
 
+export interface VocabNavigateOptions {
+  flashcardScope?: 'due' | 'all' | 'saved';
+  search?: string;
+}
+
 interface VocabDashboardTabProps {
   data: VocabDashboardDTO | null;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
-  onNavigateTab: (tab: VocabSubTab, opts?: { flashcardScope?: 'due' | 'all' }) => void;
+  onNavigateTab: (tab: VocabSubTab, opts?: VocabNavigateOptions) => void;
   onUpdateDailyGoal: (goal: number) => Promise<void>;
 }
 
+type NextStep = {
+  title: string;
+  hint: string;
+  cta: string;
+  onClick: () => void;
+  secondary?: { label: string; onClick: () => void };
+};
+
+/**
+ * Vocabulary home. One clear "next step", one progress bar, and a short row of
+ * study modes. Everything else lives one click away in the sub-tabs.
+ */
 export function VocabDashboardTab({
   data,
   loading,
@@ -39,6 +52,7 @@ export function VocabDashboardTab({
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalInput, setGoalInput] = useState(String(data?.settings.dailyGoal ?? 10));
   const [savingGoal, setSavingGoal] = useState(false);
+  const [searchInput, setSearchInput] = useState('');
 
   const stats = data?.stats;
 
@@ -54,12 +68,18 @@ export function VocabDashboardTab({
     }
   };
 
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    onNavigateTab('my-words', { search: searchInput.trim() });
+  };
+
   if (loading && !data) {
     return (
-      <div className="space-y-6 animate-pulse">
-        <div className="h-40 rounded-2xl bg-slate-100 dark:bg-slate-800/60" />
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-          {Array.from({ length: 6 }).map((_, i) => (
+      <div className="space-y-5 animate-pulse">
+        <div className="h-44 rounded-2xl bg-slate-100 dark:bg-slate-800/60" />
+        <div className="h-28 rounded-2xl bg-slate-100 dark:bg-slate-800/60" />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="h-24 rounded-2xl bg-slate-100 dark:bg-slate-800/60" />
           ))}
         </div>
@@ -82,69 +102,137 @@ export function VocabDashboardTab({
     );
   }
 
-  return (
-    <div className="space-y-6">
-      {/* Primary Action Hero + Daily Goal */}
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-7">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-2 max-w-2xl">
-            <p className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-              SAT Academic Vocabulary
-            </p>
-            <h2 className="text-xl sm:text-2xl font-display font-bold text-slate-900 dark:text-white">
-              {data?.activeLearnSessionId
-                ? `Resume Learn Session · Batch ${data.nextLearnBatchNumber}`
-                : `Start Batch ${data?.nextLearnBatchNumber ?? 1} of ${data?.totalLearnBatches ?? 1} (10 Words)`}
-            </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              Master high-frequency Digital SAT words through structured 10-word decks, multilingual definitions, spaced-repetition flashcards, and context quizzes.
-            </p>
-          </div>
+  const totalWords = stats?.totalWords ?? 0;
+  const learned = stats?.wordsLearned ?? 0;
+  const learning = stats?.wordsLearning ?? 0;
+  const due = stats?.wordsDueForReview ?? 0;
+  const streak = stats?.dailyStreak ?? 0;
+  const saved = stats?.savedWordsCount ?? 0;
+  const goal = stats?.dailyGoal ?? 10;
+  const today = stats?.todayActivityCount ?? 0;
+  const goalPct = Math.max(0, Math.min(100, stats?.dailyGoalProgressPct ?? 0));
+  const learnedPct = totalWords > 0 ? Math.min(100, (learned / totalWords) * 100) : 0;
+  const learningPct = totalWords > 0 ? Math.min(100 - learnedPct, (learning / totalWords) * 100) : 0;
+  const batch = data?.nextLearnBatchNumber ?? 1;
+  const totalBatches = data?.totalLearnBatches ?? 1;
+  const goalMet = today >= goal;
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+  // One next step: due reviews first (spaced repetition only works when
+  // reviews happen on time), then an unfinished batch, then a new batch.
+  const next: NextStep =
+    due > 0
+      ? {
+          title: `Review ${due} ${due === 1 ? 'word' : 'words'} due today`,
+          hint: 'A quick flashcard review keeps the words you studied from slipping.',
+          cta: 'Start review',
+          onClick: () => onNavigateTab('flashcards', { flashcardScope: 'due' }),
+          secondary: {
+            label: data?.activeLearnSessionId ? `Or finish batch ${batch}` : 'Or learn 10 new words',
+            onClick: () => onNavigateTab('learn'),
+          },
+        }
+      : data?.activeLearnSessionId
+        ? {
+            title: `Finish batch ${batch}`,
+            hint: `Pick up where you left off. Batch ${batch} of ${totalBatches}.`,
+            cta: 'Resume',
+            onClick: () => onNavigateTab('learn'),
+          }
+        : {
+            title: learned + learning === 0 ? 'Learn your first 10 words' : 'Learn your next 10 words',
+            hint: `Batch ${batch} of ${totalBatches}. Each batch takes a few minutes.`,
+            cta: `Start batch ${batch}`,
+            onClick: () => onNavigateTab('learn'),
+          };
+
+  const modes: Array<{
+    tab: VocabSubTab;
+    label: string;
+    hint: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: string;
+    opts?: VocabNavigateOptions;
+  }> = [
+    {
+      tab: 'flashcards',
+      label: 'Flashcards',
+      hint: 'Flip through words',
+      icon: Layers,
+      badge: due > 0 ? `${due} due` : undefined,
+      opts: { flashcardScope: due > 0 ? 'due' : 'all' },
+    },
+    { tab: 'practice', label: 'Quiz', hint: 'Test yourself', icon: Target },
+    { tab: 'matching', label: 'Matching', hint: 'Quick word game', icon: Gamepad2 },
+    {
+      tab: 'my-words',
+      label: 'My words',
+      hint: 'Saved & collections',
+      icon: Bookmark,
+      badge: saved > 0 ? `${saved} saved` : undefined,
+    },
+  ];
+
+  return (
+    <div className="space-y-5">
+      {/* 1. The one thing to do next */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-7">
+        <p className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+          Next up
+        </p>
+        <div className="mt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div className="space-y-1.5">
+            <h2 className="text-xl sm:text-2xl font-display font-bold text-slate-900 dark:text-white">
+              {next.title}
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-400">{next.hint}</p>
+          </div>
+          <div className="flex flex-col items-start sm:items-end gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => onNavigateTab('learn')}
+              onClick={next.onClick}
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer"
             >
-              <span>Continue Learning</span>
+              <span>{next.cta}</span>
               <ArrowRight className="h-4 w-4" />
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('practice')}
-              className="inline-flex items-center gap-2 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-semibold transition-colors cursor-pointer"
-            >
-              <span>Practice Quiz</span>
-            </button>
+            {next.secondary && (
+              <button
+                type="button"
+                onClick={next.secondary.onClick}
+                className="text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:underline cursor-pointer"
+              >
+                {next.secondary.label}
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Daily Learning Goal Progress */}
+        {/* Today's goal, kept small */}
         <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
-            <div className="flex items-center gap-2">
-              <Target className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              <span className="text-sm font-semibold text-slate-900 dark:text-white">
-                Daily Learning Goal
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-sm">
+            <span className="text-slate-700 dark:text-slate-200">
+              <span className="font-semibold">Today:</span>{' '}
+              <span className="font-mono tabular-nums">
+                {today} / {goal}
+              </span>{' '}
+              <span className="text-slate-500 dark:text-slate-400">
+                {goalMet ? 'goal reached' : 'study actions'}
               </span>
-              <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                {stats?.todayActivityCount ?? 0} / {stats?.dailyGoal ?? 10} actions today (
-                {stats?.dailyGoalProgressPct ?? 0}%)
-              </span>
-            </div>
+              {goalMet && (
+                <Check className="inline h-4 w-4 ml-1 text-emerald-600 dark:text-emerald-400" />
+              )}
+            </span>
 
             {!editingGoal ? (
               <button
                 type="button"
                 onClick={() => {
-                  setGoalInput(String(stats?.dailyGoal ?? 10));
+                  setGoalInput(String(goal));
                   setEditingGoal(true);
                 }}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
               >
-                <Pencil className="h-3 w-3" />
-                <span>Adjust goal</span>
+                Change goal
               </button>
             ) : (
               <form onSubmit={handleSaveGoal} className="inline-flex items-center gap-2">
@@ -175,172 +263,128 @@ export function VocabDashboardTab({
               </form>
             )}
           </div>
-          <div className="h-2.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+          <div
+            className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"
+            role="progressbar"
+            aria-label="Today's goal"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={goalPct}
+          >
             <div
-              className="h-full rounded-full bg-[#2563EB] transition-all duration-300"
-              style={{ width: `${stats?.dailyGoalProgressPct ?? 0}%` }}
+              className={`h-full rounded-full transition-all duration-300 ${
+                goalMet ? 'bg-emerald-500' : 'bg-[#2563EB]'
+              }`}
+              style={{ width: `${goalPct}%` }}
             />
           </div>
         </div>
       </section>
 
-      {/* 6 Core Metric Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Total Words</span>
-            <BookOpen className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-          </div>
-          <div className="text-2xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-1.5">
-            {stats?.totalWords ?? 0}
-          </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Curated SAT Bank</div>
+      {/* 2. Overall progress in one bar */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-base font-display font-bold text-slate-900 dark:text-white">
+            <span className="tabular-nums">{learned}</span>
+            <span className="text-slate-400 font-normal"> of </span>
+            <span className="tabular-nums">{totalWords}</span>
+            <span className="text-slate-500 dark:text-slate-400 font-normal text-sm"> words learned</span>
+          </h3>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('progress')}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+          >
+            <BarChart3 className="h-3.5 w-3.5" />
+            <span>Full progress</span>
+          </button>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Words Learned</span>
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-          </div>
-          <div className="text-2xl font-display font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1.5">
-            {stats?.wordsLearned ?? 0}
-          </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Mastered via quizzes</div>
+        <div
+          className="mt-3 h-3 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex"
+          role="progressbar"
+          aria-label="Words learned"
+          aria-valuemin={0}
+          aria-valuemax={totalWords}
+          aria-valuenow={learned}
+        >
+          <div className="h-full bg-emerald-500" style={{ width: `${learnedPct}%` }} />
+          <div className="h-full bg-blue-300 dark:bg-blue-700" style={{ width: `${learningPct}%` }} />
         </div>
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Currently Learning</span>
-            <RotateCw className="h-3.5 w-3.5 text-[#2563EB] dark:text-[#60A5FA]" />
-          </div>
-          <div className="text-2xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-1.5">
-            {stats?.wordsLearning ?? 0}
-          </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">In active rotation</div>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Due for Review</span>
-            <Clock className="h-3.5 w-3.5 text-amber-500" />
-          </div>
-          <div className="text-2xl font-display font-bold tabular-nums text-amber-600 dark:text-amber-400 mt-1.5">
-            {stats?.wordsDueForReview ?? 0}
-          </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Scheduled SRS</div>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Daily Streak</span>
+        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-slate-600 dark:text-slate-400">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            Learned <b className="tabular-nums text-slate-900 dark:text-white">{learned}</b>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-blue-300 dark:bg-blue-700" />
+            Learning <b className="tabular-nums text-slate-900 dark:text-white">{learning}</b>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
             <Flame className="h-3.5 w-3.5 text-orange-500" />
-          </div>
-          <div className="text-2xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-1.5">
-            {stats?.dailyStreak ?? 0}d
-          </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Consecutive days</div>
+            Streak <b className="tabular-nums text-slate-900 dark:text-white">{streak}d</b>
+          </span>
+          {stats?.overallAccuracy !== null && stats?.overallAccuracy !== undefined && (
+            <span>
+              Accuracy{' '}
+              <b className="tabular-nums text-slate-900 dark:text-white">{stats.overallAccuracy}%</b>
+            </span>
+          )}
         </div>
+      </section>
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Overall Accuracy</span>
-            <TrendingUp className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-          </div>
-          <div className="text-2xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-1.5">
-            {stats?.overallAccuracy !== null && stats?.overallAccuracy !== undefined
-              ? `${stats.overallAccuracy}%`
-              : '—'}
-          </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Graded questions</div>
+      {/* 3. Other ways to study */}
+      <section className="space-y-3">
+        <h3 className="text-sm font-semibold text-slate-500 dark:text-slate-400">
+          Other ways to study
+        </h3>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {modes.map((m) => {
+            const Icon = m.icon;
+            return (
+              <button
+                key={m.tab}
+                type="button"
+                onClick={() => onNavigateTab(m.tab, m.opts)}
+                className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 hover:border-blue-400 dark:hover:border-blue-600 transition-colors cursor-pointer"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <Icon className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                  {m.badge && (
+                    <span className="px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[11px] font-mono tabular-nums">
+                      {m.badge}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-3 text-sm font-display font-bold text-slate-900 dark:text-white">
+                  {m.label}
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">{m.hint}</div>
+              </button>
+            );
+          })}
         </div>
-      </div>
+      </section>
 
-      {/* Today's Review + Quick Study Modes */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col justify-between gap-4">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-display font-bold text-slate-900 dark:text-white">
-                Today&apos;s Review
-              </h3>
-              <span className="text-xs font-mono font-semibold tabular-nums px-2.5 py-1 rounded-md bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-900">
-                {stats?.wordsDueForReview ?? 0} words due
-              </span>
-            </div>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-2">
-              {(stats?.wordsDueForReview ?? 0) > 0
-                ? `You have ${stats?.wordsDueForReview} vocabulary ${
-                    stats?.wordsDueForReview === 1 ? 'word' : 'words'
-                  } scheduled for revision today. Review flashcards or run a targeted quiz to strengthen retention.`
-                : 'No scheduled reviews are overdue right now. Practice any flashcard deck or start your next 10-word Learn session.'}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={() =>
-                onNavigateTab('flashcards', {
-                  flashcardScope: (stats?.wordsDueForReview ?? 0) > 0 ? 'due' : 'all',
-                })
-              }
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold transition-colors cursor-pointer"
-            >
-              <Layers className="h-4 w-4" />
-              <span>
-                {(stats?.wordsDueForReview ?? 0) > 0
-                  ? `Review ${stats?.wordsDueForReview} Due Flashcards`
-                  : 'Open Flashcards'}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('practice')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer"
-            >
-              <span>Practice Due Words</span>
-            </button>
-          </div>
-        </section>
-
-        <section className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <button
-            type="button"
-            onClick={() => onNavigateTab('matching')}
-            className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-blue-400 dark:hover:border-blue-600 transition-colors cursor-pointer group"
-          >
-            <div className="flex items-center justify-between mb-3">
-              <Gamepad2 className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-              <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-blue-600 transition-colors" />
-            </div>
-            <h3 className="text-base font-display font-bold text-slate-900 dark:text-white">
-              Matching Game
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Pair 5–10 words with their definitions or synonyms against the clock.
-            </p>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigateTab('my-words')}
-            className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-blue-400 dark:hover:border-blue-600 transition-colors cursor-pointer group"
-          >
-            <div className="flex items-center justify-between mb-3">
-              <Bookmark className="h-5 w-5 text-amber-500" />
-              <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                {stats?.savedWordsCount ?? 0} saved
-              </span>
-            </div>
-            <h3 className="text-base font-display font-bold text-slate-900 dark:text-white">
-              My Words &amp; Collections
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Browse curated SAT words, manage bookmarks, and organize personal collections.
-            </p>
-          </button>
-        </section>
-      </div>
+      {/* 4. Look up any word */}
+      <form onSubmit={handleSearch} className="relative" role="search">
+        <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <input
+          type="search"
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          placeholder={`Look up any of the ${totalWords} words`}
+          aria-label="Look up a word"
+          className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 pl-10 pr-24 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+        />
+        <button
+          type="submit"
+          className="absolute right-2 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold cursor-pointer"
+        >
+          Search
+        </button>
+      </form>
     </div>
   );
 }

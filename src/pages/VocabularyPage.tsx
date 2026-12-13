@@ -19,7 +19,10 @@ import {
   type VocabSubTab,
   type VocabWordDTO,
 } from '../lib/vocab.ts';
-import { VocabDashboardTab } from '../components/vocab/VocabDashboardTab.tsx';
+import {
+  VocabDashboardTab,
+  type VocabNavigateOptions,
+} from '../components/vocab/VocabDashboardTab.tsx';
 import { VocabLearnTab } from '../components/vocab/VocabLearnTab.tsx';
 import { VocabPracticeTab } from '../components/vocab/VocabPracticeTab.tsx';
 import {
@@ -77,6 +80,7 @@ export function VocabularyPage({ subTab, onNavigate }: VocabularyPageProps) {
     }
   });
   const [flashcardScope, setFlashcardScope] = useState<FlashcardScope>('due');
+  const [wordSearch, setWordSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [savingLang, setSavingLang] = useState(false);
@@ -170,13 +174,12 @@ export function VocabularyPage({ subTab, onNavigate }: VocabularyPageProps) {
     await loadDashboardAndCollections();
   };
 
-  const handleNavigateTab = (
-    tab: VocabSubTab,
-    opts?: { flashcardScope?: 'due' | 'all' | 'saved' }
-  ) => {
+  const handleNavigateTab = (tab: VocabSubTab, opts?: VocabNavigateOptions) => {
     if (opts?.flashcardScope) {
       setFlashcardScope(opts.flashcardScope);
     }
+    // A search from the dashboard opens My Words on the full bank with the query filled in.
+    setWordSearch(opts?.search ?? '');
     const target = VOCAB_TABS.find((t) => t.id === tab);
     if (target) {
       onNavigate(target.route);
@@ -200,7 +203,7 @@ export function VocabularyPage({ subTab, onNavigate }: VocabularyPageProps) {
             SAT Vocabulary
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Curated Digital SAT academic vocabulary with multilingual translations, spaced repetition, and graded practice.
+            Learn SAT words in short daily sessions, then review them before they fade.
           </p>
         </div>
 
@@ -399,6 +402,8 @@ export function VocabularyPage({ subTab, onNavigate }: VocabularyPageProps) {
 
           {subTab === 'my-words' && (
             <VocabMyWordsTab
+              key={wordSearch}
+              initialSearch={wordSearch}
               preferredLanguage={preferredLanguage}
               collections={collections}
               onCollectionsChanged={handleCollectionsChanged}

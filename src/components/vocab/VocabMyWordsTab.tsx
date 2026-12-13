@@ -19,12 +19,16 @@ import { VocabTranslationDisplay } from './VocabTranslationDisplay.tsx';
 
 type StatusFilter = 'all' | 'new' | 'learning' | 'due' | 'mastered';
 
+const WORDS_PAGE_SIZE = 40;
+
 export function VocabMyWordsTab({
   preferredLanguage,
   collections,
   onCollectionsChanged,
   onOpenFlashcards,
+  initialSearch = '',
 }: {
+  initialSearch?: string;
   preferredLanguage: VocabLanguageCode;
   collections: VocabCollectionDTO[];
   onCollectionsChanged: () => void;
@@ -32,9 +36,14 @@ export function VocabMyWordsTab({
 }) {
   const { apiFetch } = useAuth();
   const [words, setWords] = useState<VocabWordDTO[]>([]);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [viewMode, setViewMode] = useState<'saved' | 'all' | number>('saved');
+  // A search handed over from the dashboard looks through the whole bank, not just saved words.
+  const [viewMode, setViewMode] = useState<'saved' | 'all' | number>(
+    initialSearch ? 'all' : 'saved'
+  );
+  // The full bank has hundreds of words, so render it in pages.
+  const [visibleCount, setVisibleCount] = useState(WORDS_PAGE_SIZE);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -61,6 +70,7 @@ export function VocabMyWordsTab({
         `/api/vocab/words?${params.toString()}`
       );
       setWords(res.words || []);
+      setVisibleCount(WORDS_PAGE_SIZE);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load vocabulary words.');
     } finally {
@@ -388,7 +398,12 @@ export function VocabMyWordsTab({
           </div>
         ) : (
           <div className="space-y-3">
-            {words.map((w) => (
+            {words.length > WORDS_PAGE_SIZE && (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Showing {Math.min(visibleCount, words.length)} of {words.length} words
+              </p>
+            )}
+            {words.slice(0, visibleCount).map((w) => (
               <div
                 key={w.id}
                 className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
@@ -471,6 +486,15 @@ export function VocabMyWordsTab({
                 </div>
               </div>
             ))}
+            {visibleCount < words.length && (
+              <button
+                type="button"
+                onClick={() => setVisibleCount((n) => n + WORDS_PAGE_SIZE)}
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+              >
+                Show {Math.min(WORDS_PAGE_SIZE, words.length - visibleCount)} more
+              </button>
+            )}
           </div>
         )}
       </div>
