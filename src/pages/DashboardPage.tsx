@@ -172,17 +172,17 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div>
             <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Digital SAT Preparation
+              Digital SAT practice
             </p>
             <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[#0B1F3B] dark:text-white mt-1 text-balance">
-              {profile ? `Welcome back, ${profile.displayName}` : 'Prepare Smarter for the Digital SAT'}
+              {profile ? `Welcome back, ${profile.displayName}` : 'Get ready for the Digital SAT'}
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5">
               {profile
-                ? `${profile.studyGoal} · Target Score: ${profile.targetScore}${
-                    profile.previousScore ? ` (Last: ${profile.previousScore})` : ''
+                ? `Your goal: ${profile.targetScore}${
+                    profile.previousScore ? ` · Last score: ${profile.previousScore}` : ''
                   }`
-                : 'Practice by SAT skill in the Question Bank, build speed with Timed Questions, and take full-length practice tests.'}
+                : 'Practice questions by topic, do quick timed sets, and take full practice tests.'}
             </p>
           </div>
 
@@ -190,7 +190,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             <div className="flex flex-wrap items-center gap-6 lg:gap-8 shrink-0 lg:border-l lg:border-slate-200 lg:dark:border-[#163056] lg:pl-8">
               {profile.examDate && (
                 <div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Next SAT Exam</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Your SAT date</div>
                   <div className="flex items-center gap-1.5 text-sm font-display font-bold tabular-nums mt-0.5 text-[#0B1F3B] dark:text-white">
                     <Calendar className="h-3.5 w-3.5 text-[#2563EB] dark:text-[#60A5FA]" />
                     <span>{formatExamDateDisplay(profile.examDate)}</span>
@@ -198,7 +198,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                 </div>
               )}
               <div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">Study Streak</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">Days in a row</div>
                 <div className="flex items-center gap-1.5 text-base font-display font-bold tabular-nums mt-0.5 text-[#0B1F3B] dark:text-white">
                   <Flame className="h-4 w-4 text-[#F59E0B]" />
                   <span>{pluralize(dashboardData?.analytics.studyStreak ?? 0, 'day')}</span>
@@ -214,9 +214,9 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                     <Crown className="h-3.5 w-3.5" />
                     <span>
                       {subscription?.autoRenew && !subscription?.cancelAtPeriodEnd
-                        ? 'Pro Auto-Renew'
+                        ? 'Pro'
                         : subscription?.status === 'trialing'
-                        ? '3-Day Pro Trial'
+                        ? 'Pro trial (3 days)'
                         : 'SatlyPrep Pro'}
                     </span>
                   </div>
@@ -230,9 +230,9 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                 </a>
               ) : usage ? (
                 <div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Today’s Free Limit</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Free today</div>
                   <div className="text-sm font-semibold tabular-nums mt-0.5 text-[#0B1F3B] dark:text-white">
-                    {usage.dailyQuestionAttempts}/{usage.dailyQuestionLimit} Questions ·{' '}
+                    {usage.dailyQuestionAttempts}/{usage.dailyQuestionLimit} questions ·{' '}
                     {usage.dailyRushSessions}/{usage.dailyRushLimit} FLASH
                   </div>
                 </div>
@@ -244,7 +244,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <LogIn className="h-4 w-4" />
-              <span>Sign in with Google to Track Progress</span>
+              <span>Sign in with Google to save your progress</span>
             </button>
           )}
         </div>
@@ -260,7 +260,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-xs font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                 <Megaphone className="h-3.5 w-3.5 text-[#8B5CF6]" />
-                <span>Announcements &amp; Offers</span>
+                <span>News and offers</span>
               </h2>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -341,7 +341,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                         }}
                         className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
                       >
-                        <span>{item.ctaLabel || 'View Details'}</span>
+                        <span>{item.ctaLabel || 'See more'}</span>
                         <ArrowRight className="h-3.5 w-3.5" />
                       </button>
                     </div>
@@ -359,10 +359,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
           <div className="flex items-start gap-3">
             <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div className="text-xs sm:text-sm text-amber-900 dark:text-amber-200">
-              <p className="font-semibold">Recurring Subscription Payment Past Due</p>
+              <p className="font-semibold">Your Pro payment didn’t go through</p>
               <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
-                Your Premium grace period remains active until{' '}
-                {new Date(subscription.gracePeriodEndsAt).toLocaleString()}. Update or renew your plan before expiration.
+                You still have Pro until{' '}
+                {new Date(subscription.gracePeriodEndsAt).toLocaleString()}. Update your payment before then to keep it.
               </p>
             </div>
           </div>
@@ -371,7 +371,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             onClick={(e) => navLinkClick(e, () => onNavigate('settings'))}
             className="inline-block px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
           >
-            Manage Billing
+            Fix payment
           </a>
         </section>
       )}
@@ -379,9 +379,9 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
       {profile && !isPremium && subscription?.status === 'suspended' && (
         <section className="rounded-2xl border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="text-xs sm:text-sm text-rose-900 dark:text-rose-200">
-            <p className="font-semibold">Recurring Subscription Suspended</p>
+            <p className="font-semibold">Your Pro plan is paused</p>
             <p className="text-xs text-rose-700 dark:text-rose-300 mt-0.5">
-              Your previous recurring renewal could not be collected. Resubscribe anytime to restore unlimited access.
+              We couldn’t take your last payment. Sign up again any time to get Pro back.
             </p>
           </div>
           <a
@@ -389,10 +389,113 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             onClick={(e) => navLinkClick(e, () => onNavigate('subscribe'))}
             className="inline-block px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
           >
-            View Plans
+            See plans
           </a>
         </section>
       )}
+
+      {/* Next up: the one thing to do now */}
+      {(() => {
+        type NextStep = {
+          title: string;
+          hint: string;
+          cta: string;
+          onClick: () => void;
+          secondary?: { label: string; onClick: () => void };
+        };
+        const canPractice = !isTabHidden('question-bank');
+        const canTest = !isTabHidden('tests') && (publishedExamCount ?? 0) > 0;
+        const weak = dashboardData?.recommendations.weakTopics?.[0];
+        const mistakes = dashboardData?.recommendations.recentIncorrectQuestions.length ?? 0;
+        const answered = dashboardData?.analytics.totalAttempted ?? 0;
+        const reviewMistakes =
+          mistakes > 0 && !isTabHidden('saved')
+            ? { label: 'Or review your mistakes', onClick: () => onNavigate('saved') }
+            : undefined;
+
+        let next: NextStep | null = null;
+        if (!profile) {
+          next = canPractice
+            ? {
+                title: 'Try some practice questions',
+                hint: 'Free to start. Sign in any time to save your progress.',
+                cta: 'Start practice',
+                onClick: () => onNavigate('question-bank'),
+              }
+            : null;
+        } else if (loading && !dashboardData) {
+          next = null;
+        } else if (answered === 0 && canPractice) {
+          next = {
+            title: 'Answer your first questions',
+            hint: 'Pick Reading and Writing or Math, then choose a topic.',
+            cta: 'Start practice',
+            onClick: () => onNavigate('question-bank'),
+          };
+        } else if (weak && canPractice) {
+          next = {
+            title: `Work on ${weak.topicName}`,
+            hint:
+              weak.accuracyPct !== null
+                ? `You got ${weak.accuracyPct}% right here. A few more questions will help.`
+                : 'A few more questions here will help.',
+            cta: 'Practice this',
+            onClick: () => onNavigate('question-bank'),
+            secondary: reviewMistakes,
+          };
+        } else if (canTest) {
+          next = {
+            title: 'Take a practice test',
+            hint: 'See where you stand with a full, timed SAT.',
+            cta: 'Start a test',
+            onClick: () => onNavigate('tests'),
+            secondary: reviewMistakes,
+          };
+        } else if (canPractice) {
+          next = {
+            title: 'Keep practicing',
+            hint: 'A little every day adds up.',
+            cta: 'Start practice',
+            onClick: () => onNavigate('question-bank'),
+            secondary: reviewMistakes,
+          };
+        }
+        if (!next) return null;
+        return (
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-7">
+            <p className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+              Next up
+            </p>
+            <div className="mt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+              <div className="space-y-1.5">
+                <h2 className="text-xl sm:text-2xl font-display font-bold text-slate-900 dark:text-white">
+                  {next.title}
+                </h2>
+                <p className="text-sm text-slate-600 dark:text-slate-400">{next.hint}</p>
+              </div>
+              <div className="flex flex-col items-start sm:items-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={next.onClick}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer"
+                >
+                  <span>{next.cta}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+                {next.secondary && (
+                  <button
+                    type="button"
+                    onClick={next.secondary.onClick}
+                    className="text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:underline cursor-pointer"
+                  >
+                    {next.secondary.label}
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Daily Questions (Random RW + Math from QB with Real Student Stats) */}
       <DailyQuestionsSection />
@@ -411,10 +514,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-blue-600 transition-colors" />
           </div>
           <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
-            Open Question Bank
+            Practice questions
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Practice Reading &amp; Writing and Math step by step across every SAT topic.
+            Reading, Writing and Math questions, sorted by topic.
           </p>
         </a>
         )}
@@ -430,10 +533,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-amber-500 transition-colors" />
           </div>
           <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
-            Start FLASH
+            FLASH
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Timed Questions to sharpen pacing and accuracy.
+            Quick timed sets to get faster.
           </p>
         </a>
         )}
@@ -450,10 +553,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
               </span>
             </div>
             <h2 className="text-base font-display font-bold text-slate-700 dark:text-slate-300">
-              Full-Length Tests
+              Practice tests
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Full-length tests are coming soon. Start practicing with FLASH or the Question Bank!
+              Coming soon. For now, try FLASH or practice questions.
             </p>
           </div>
         ) : (
@@ -467,10 +570,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-[#8B5CF6] transition-colors" />
           </div>
           <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
-            Start Full-Length Test
+            Practice tests
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Take a complete, realistic Digital SAT practice test from start to finish.
+            A full SAT, timed like the real test, with your score at the end.
           </p>
         </a>
         ))}
@@ -483,7 +586,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
         <div className="lg:col-span-6 rounded-xl border border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B] p-6 space-y-5">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-display font-bold text-[#0B1F3B] dark:text-white">
-              Question Bank Completion
+              Questions done
             </h2>
             {!isTabHidden('question-bank') && (
             <a
@@ -491,7 +594,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
               onClick={(e) => navLinkClick(e, () => onNavigate('question-bank'))}
               className="inline-block text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
             >
-              Open Bank
+              Practice
             </a>
             )}
           </div>
@@ -559,7 +662,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
         <div className="lg:col-span-6 rounded-xl border border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B] overflow-hidden flex flex-col">
           <div className="flex items-center justify-between px-6 pt-6 pb-4 border-b border-slate-200/80 dark:border-[#163056]">
             <h2 className="text-base font-display font-bold text-[#0B1F3B] dark:text-white">
-              Performance Snapshot
+              Your numbers
             </h2>
             {!isTabHidden('progress') && (
             <a
@@ -567,14 +670,14 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
               onClick={(e) => navLinkClick(e, () => onNavigate('progress'))}
               className="inline-block text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
             >
-              Detailed Progress
+              See more
             </a>
             )}
           </div>
           <div className="grid grid-cols-2 flex-1 divide-x divide-y divide-slate-200/80 dark:divide-[#163056]">
             <div className="p-5">
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                <span>Questions Answered</span>
+                <span>Answered</span>
                 <TrendingUp className="h-4 w-4 text-[#2563EB] dark:text-[#60A5FA]" />
               </div>
               <div className="text-2xl font-display font-bold tabular-nums mt-2 text-[#0B1F3B] dark:text-white">
@@ -583,7 +686,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             </div>
             <div className="p-5">
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                <span>Accuracy</span>
+                <span>Correct</span>
                 <Target className="h-4 w-4 text-[#10B981]" />
               </div>
               <div className="text-2xl font-display font-bold tabular-nums mt-2 text-[#0B1F3B] dark:text-white">
@@ -595,7 +698,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             </div>
             <div className="p-5">
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                <span>Saved Questions</span>
+                <span>Saved</span>
                 <Bookmark className="h-4 w-4 text-[#F59E0B]" />
               </div>
               <div className="text-2xl font-display font-bold tabular-nums mt-2 text-[#0B1F3B] dark:text-white">
@@ -604,7 +707,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             </div>
             <div className="p-5">
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                <span>Avg Solving Time</span>
+                <span>Time per question</span>
                 <Clock className="h-4 w-4 text-[#8B5CF6]" />
               </div>
               <div className="text-2xl font-display font-bold tabular-nums mt-2 text-[#0B1F3B] dark:text-white">
@@ -622,7 +725,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
             <h2 className="text-base font-display font-bold text-slate-900 dark:text-white mb-4">
-              Recommended Focus Areas
+              Topics to work on
             </h2>
             {dashboardData?.recommendations.weakTopics &&
             dashboardData.recommendations.weakTopics.length > 0 ? (
@@ -637,7 +740,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                         {wt.topicName}
                       </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                        {wt.attempts} attempts
+                        {pluralize(wt.attempts, 'try', 'tries')}
                       </p>
                     </div>
                     <span
@@ -660,14 +763,14 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             onClick={(e) => navLinkClick(e, () => onNavigate('saved'))}
                     className="inline-block w-full mt-2 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                   >
-                    Review {dashboardData.recommendations.recentIncorrectQuestions.length} Recent Mistakes
+                    Review {pluralize(dashboardData.recommendations.recentIncorrectQuestions.length, 'recent mistake')}
                   </a>
                 )}
               </div>
             ) : (
               <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center">
                 <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Answer a few practice questions to see which topics to focus on next.
+                  Answer a few questions and we’ll show you what to work on.
                 </p>
                 {!isTabHidden('question-bank') && (
                 <a
@@ -675,7 +778,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             onClick={(e) => navLinkClick(e, () => onNavigate('question-bank'))}
                   className="inline-block mt-3 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
-                  Start Practicing
+                  Start practice
                 </a>
                 )}
               </div>
@@ -684,7 +787,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
 
           <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
             <h2 className="text-base font-display font-bold text-slate-900 dark:text-white mb-4">
-              Recent Activity
+              What you did lately
             </h2>
             {dashboardData?.analytics.recentActivity &&
             dashboardData.analytics.recentActivity.length > 0 ? (
@@ -711,7 +814,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             ) : (
               <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center">
                 <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Your recent practice sessions, FLASH sets, and practice tests will show up here.
+                  Your practice, FLASH sets and tests will show up here.
                 </p>
               </div>
             )}
@@ -728,20 +831,20 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                 {activePromo.badgeLabel} · {activePromo.title}
               </p>
               <h2 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[#0B1F3B] dark:text-white text-balance">
-                Unlock unlimited SAT practice with Pro
+                Get unlimited SAT practice with Pro
               </h2>
               <div className="space-y-2 pt-1 text-slate-600 dark:text-slate-300 text-sm">
                 <div className="flex items-center gap-2">
                   <Check className="h-4 w-4 text-[#10B981] shrink-0" />
-                  <span>Unlimited practice questions across all Reading, Writing &amp; Math topics</span>
+                  <span>Unlimited questions in every Reading, Writing and Math topic</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Check className="h-4 w-4 text-[#10B981] shrink-0" />
-                  <span>Unlimited Timed Questions (FLASH) &amp; step-by-step explanations</span>
+                  <span>Unlimited FLASH sets and step-by-step answers</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Check className="h-4 w-4 text-[#10B981] shrink-0" />
-                  <span>Full access to every full-length practice test &amp; mistake review</span>
+                  <span>Every practice test, plus a review of your mistakes</span>
                 </div>
               </div>
             </div>
