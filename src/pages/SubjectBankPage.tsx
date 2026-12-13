@@ -837,7 +837,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
 
       {/* Floating Topic Selection Bar */}
       {selectedTopicIds.length > 0 && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 lg:left-[calc(50%+8rem)] z-40 w-[calc(100%-2rem)] max-w-xl rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl px-5 py-3.5 flex items-center justify-between gap-4">
+        <div className="fixed bottom-20 lg:bottom-4 left-1/2 -translate-x-1/2 lg:left-[calc(50%+8rem)] z-40 w-[calc(100%-2rem)] max-w-xl rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl px-5 py-3.5 flex items-center justify-between gap-4">
           <div className="text-sm">
             <span className="font-display font-bold text-slate-900 dark:text-white tabular-nums">
               {selectedTopicIds.length} {selectedTopicIds.length === 1 ? 'topic' : 'topics'}{' '}

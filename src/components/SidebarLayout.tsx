@@ -76,47 +76,91 @@ export function SidebarLayout({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [legalModalOpen, setLegalModalOpen] = useState(false);
 
-  const navItems: Array<{
+  type NavItem = {
     id: NavRoute;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
     matchRoutes?: NavRoute[];
-  }> = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  };
+
+  // Grouped so students see a few short lists instead of one long one.
+  const navGroups: Array<{ title: string; items: NavItem[] }> = [
     {
-      id: 'question-bank',
-      label: 'Question Bank',
-      icon: BookOpen,
-      matchRoutes: ['question-bank', 'question-bank-rw', 'question-bank-math'],
-    },
-    {
-      id: 'vocabulary',
-      label: 'Vocabulary',
-      icon: Languages,
-      matchRoutes: [
-        'vocabulary',
-        'vocabulary/dashboard',
-        'vocabulary/learn',
-        'vocabulary/practice',
-        'vocabulary/flashcards',
-        'vocabulary/matching',
-        'vocabulary/my-words',
-        'vocabulary/progress',
+      title: 'Study',
+      items: [
+        { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
+        {
+          id: 'question-bank',
+          label: 'Practice questions',
+          icon: BookOpen,
+          matchRoutes: ['question-bank', 'question-bank-rw', 'question-bank-math'],
+        },
+        {
+          id: 'vocabulary',
+          label: 'Vocabulary',
+          icon: Languages,
+          matchRoutes: [
+            'vocabulary',
+            'vocabulary/dashboard',
+            'vocabulary/learn',
+            'vocabulary/practice',
+            'vocabulary/flashcards',
+            'vocabulary/matching',
+            'vocabulary/my-words',
+            'vocabulary/progress',
+          ],
+        },
+        { id: 'rush', label: 'FLASH (timed)', icon: Zap },
+        { id: 'tests', label: 'Practice tests', icon: FileCheck2 },
       ],
     },
-    { id: 'rush', label: 'FLASH', icon: Zap },
-    { id: 'tests', label: 'Full-Length Tests', icon: FileCheck2 },
-    { id: 'progress', label: 'My Progress', icon: BarChart3 },
-    { id: 'saved', label: 'Saved Questions', icon: Bookmark },
-    { id: 'planner', label: 'Study Planner', icon: Calendar },
-    { id: 'student-grades', label: 'Student Results', icon: Award },
-    { id: 'referral', label: 'Referral', icon: Gift },
-    { id: 'subscribe', label: 'Upgrade', icon: Crown },
     {
-      id: 'settings',
-      label: 'Account Settings',
-      icon: Settings,
+      title: 'Track',
+      items: [
+        { id: 'progress', label: 'My progress', icon: BarChart3 },
+        { id: 'saved', label: 'Saved questions', icon: Bookmark },
+        { id: 'planner', label: 'Study plan', icon: Calendar },
+        { id: 'student-grades', label: 'Student scores', icon: Award },
+      ],
     },
+    {
+      title: 'Account',
+      items: [
+        { id: 'referral', label: 'Invite friends', icon: Gift },
+        { id: 'subscribe', label: 'Upgrade', icon: Crown },
+        { id: 'settings', label: 'Settings', icon: Settings },
+      ],
+    },
+  ];
+
+  const isItemActive = (item: NavItem) =>
+    item.matchRoutes ? item.matchRoutes.includes(activeRoute) : activeRoute === item.id;
+
+  // The four places students use most, plus "More" for everything else (phones only).
+  const allItems = navGroups.flatMap((g) => g.items);
+  const findItem = (id: NavRoute) => allItems.find((i) => i.id === id);
+  const mobileTabs: Array<{
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    item?: NavItem;
+  }> = [
+    ...(['dashboard', 'question-bank', 'vocabulary', 'tests'] as NavRoute[])
+      .map((id) => findItem(id))
+      .filter((item): item is NavItem => !!item && !isRouteHidden(item.id, hiddenTabs))
+      .slice(0, 4)
+      .map((item) => ({
+        label:
+          item.id === 'dashboard'
+            ? 'Home'
+            : item.id === 'question-bank'
+            ? 'Practice'
+            : item.id === 'vocabulary'
+            ? 'Words'
+            : 'Tests',
+        icon: item.icon,
+        item,
+      })),
+    { label: 'More', icon: Menu },
   ];
 
   const handleNav = (route: NavRoute) => {
@@ -144,7 +188,7 @@ export function SidebarLayout({
           <button
             onClick={() => setMobileOpen(false)}
             className="lg:hidden p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10"
-            aria-label="Close navigation"
+            aria-label="Close menu"
           >
             <X className="h-5 w-5" />
           </button>
@@ -152,13 +196,18 @@ export function SidebarLayout({
 
         {/* Main Navigation */}
         <nav className="space-y-0.5" aria-label="Main navigation">
-          {navItems
-            .filter((item) => !isRouteHidden(item.id, hiddenTabs))
-            .map((item) => {
+          {navGroups.map((group, groupIndex) => {
+            const visible = group.items.filter((item) => !isRouteHidden(item.id, hiddenTabs));
+            if (visible.length === 0) return null;
+            return (
+              <div key={group.title} className={groupIndex === 0 ? '' : 'pt-4'}>
+                <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  {group.title}
+                </p>
+                <div className="space-y-0.5">
+          {visible.map((item) => {
             const Icon = item.icon;
-            const isActive = item.matchRoutes
-              ? item.matchRoutes.includes(activeRoute)
-              : activeRoute === item.id;
+            const isActive = isItemActive(item);
             const isUpgradeTab = item.id === 'subscribe';
             return (
               <a
@@ -196,6 +245,10 @@ export function SidebarLayout({
                   </span>
                 )}
               </a>
+            );
+          })}
+                </div>
+              </div>
             );
           })}
 
@@ -250,7 +303,7 @@ export function SidebarLayout({
         {!isPremium && profile?.role !== 'admin' && (
           <div className="px-2 pb-2 space-y-2">
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Unlock unlimited questions, FLASH drills, and full-length practice tests.
+              Get unlimited questions, FLASH and practice tests.
             </p>
             <a
               href="#subscribe"
@@ -272,13 +325,13 @@ export function SidebarLayout({
             ) : (
               <Sun className="h-4 w-4 text-slate-600" />
             )}
-            <span>{theme === 'dark' ? 'Dark Mode' : 'Light Mode'}</span>
+            <span>{theme === 'dark' ? 'Dark mode' : 'Light mode'}</span>
           </span>
           <span className="text-[11px] text-slate-500 dark:text-slate-400">Switch</span>
         </button>
 
         {loading ? (
-          <div className="px-3 py-2 text-xs text-slate-500 dark:text-slate-400">Checking session...</div>
+          <div className="px-3 py-2 text-xs text-slate-500 dark:text-slate-400">Loading...</div>
         ) : profile ? (
           <a
             href="#settings"
@@ -306,9 +359,9 @@ export function SidebarLayout({
                   ? 'Admin · Unlimited'
                   : isPremium
                   ? subscription?.status === 'trialing'
-                    ? '3-Day Trial'
+                    ? 'Free trial (3 days)'
                     : 'SatlyPrep Pro'
-                  : 'Free Plan'}
+                  : 'Free plan'}
               </p>
             </div>
           </a>
@@ -318,7 +371,7 @@ export function SidebarLayout({
             className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold transition-colors whitespace-nowrap"
           >
             <LogIn className="h-4 w-4" />
-            <span>Sign In / Register</span>
+            <span>Sign in or sign up</span>
           </button>
         )}
       </div>
@@ -369,7 +422,7 @@ export function SidebarLayout({
               <button
                 onClick={toggleTheme}
                 className="p-2 rounded-lg text-[#0B1F3B] dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10"
-                aria-label="Toggle theme"
+                aria-label="Switch light or dark mode"
               >
                 {theme === 'dark' ? (
                   <Sun className="h-4 w-4 text-[#F59E0B]" />
@@ -406,7 +459,7 @@ export function SidebarLayout({
 
         {/* Site-Wide Legal & Independence Footer */}
         {!focusMode && (
-          <footer className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-5 border-t border-slate-200/80 dark:border-slate-800/80">
+          <footer className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 lg:pb-5 border-t border-slate-200/80 dark:border-slate-800/80">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
               <p className="leading-relaxed">
                 <span className="font-semibold text-slate-700 dark:text-slate-300">Legal Notice:</span>{' '}
@@ -433,13 +486,52 @@ export function SidebarLayout({
                 className="inline-flex items-center gap-1.5 self-start sm:self-center shrink-0 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
               >
                 <Scale className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-                <span>Legal Info</span>
+                <span>Legal info</span>
               </button>
               </div>
             </div>
           </footer>
         )}
       </div>
+
+      {/* Mobile bottom bar: the main places, one tap away */}
+      {!focusMode && (
+        <nav
+          aria-label="Quick links"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#D4DFEE] dark:border-white/10 bg-[#E9EFF8]/95 dark:bg-[#0B1F3B]/95 backdrop-blur-sm pb-[env(safe-area-inset-bottom)]"
+        >
+          <div className="grid grid-cols-5">
+            {mobileTabs.map((tab) => {
+              const Icon = tab.icon;
+              const active = tab.item ? isItemActive(tab.item) : mobileOpen;
+              return (
+                <a
+                  key={tab.label}
+                  href={tab.item ? `#${tab.item.id}` : '#menu'}
+                  aria-current={tab.item && active ? 'page' : undefined}
+                  onClick={(e) => {
+                    if (tab.item) {
+                      const id = tab.item.id;
+                      navLinkClick(e, () => handleNav(id));
+                    } else {
+                      e.preventDefault();
+                      setMobileOpen(true);
+                    }
+                  }}
+                  className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium transition-colors ${
+                    active
+                      ? 'text-[#2563EB] dark:text-[#60A5FA]'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-[#0B1F3B] dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-5 w-5" />
+                  <span className="truncate max-w-full px-1">{tab.label}</span>
+                </a>
+              );
+            })}
+          </div>
+        </nav>
+      )}
 
       {/* Legal Information Modal */}
       {legalModalOpen && (
