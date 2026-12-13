@@ -59,7 +59,12 @@ import { evaluateDiscountCodeForPlan } from '../helpers/discounts.ts';
 import { isAdminUser } from '../helpers/dbPermissions.ts';
 import { getHiddenTabs } from '../helpers/uiSettings.ts';
 import { isUserTargetedByNews, isUserTargetedBySurvey } from '../../lib/targeting.ts';
-import { createAuditedRateLimiter, monitorEmitter } from '../helpers/securityAudit.ts';
+import {
+  ABUSE_EVENT_TYPES,
+  createAuditedRateLimiter,
+  logTurnstileFailure,
+  monitorEmitter,
+} from '../helpers/securityAudit.ts';
 import { checkTrialVolume } from '../helpers/securityMonitor.ts';
 import { getSkillReport } from '../helpers/skillReport.ts';
 import { createRateLimiter } from '../middleware/rateLimit.ts';
@@ -80,6 +85,7 @@ import { verifyTurnstileToken } from '../helpers/turnstile.ts';
 import {
   activateServerTrialForUser,
   evaluateServerTrialEligibility,
+  TRIAL_HOUSEHOLD_LIMIT,
 } from '../helpers/trialService.ts';
 const router = Router();
 router.use('/referrals', referralsRouter);
@@ -691,6 +697,14 @@ router.post('/trial/start', requireAuth, requireVerifiedEmail, trialActivationLi
       expectedAction: 'trial_start',
     });
     if (!tsResult.ok) {
+      logTurnstileFailure({
+        req,
+        action: 'trial_start',
+        code: tsResult.code,
+        endpoint: 'POST /api/account/trial/start',
+        userId: user.id,
+        userEmail: user.email,
+      });
       return res.status(tsResult.status || 403).json({
         error: tsResult.error,
         code: tsResult.code,
@@ -707,9 +721,18 @@ router.post('/trial/start', requireAuth, requireVerifiedEmail, trialActivationLi
     if (!activation.ok) {
       if (activation.code === 'TRIAL_HOUSEHOLD_LIMIT') {
         // At most one alert per user per 30 minutes: repeated refusals point at trial farming.
-        monitorEmitter({ req, userId: user.id })('TRIAL_HOUSEHOLD_LIMIT_HIT', 'warning', String(user.id), {
-          endpoint: 'POST /api/account/trial/start',
-        });
+        // Counted on the admin overview ("Sign-up and trial abuse"); see docs/security/TRIAL_ABUSE.md.
+        monitorEmitter({ req, userId: user.id })(
+          ABUSE_EVENT_TYPES.householdLimitHit,
+          'warning',
+          String(user.id),
+          {
+            endpoint: 'POST /api/account/trial/start',
+            householdLimit: TRIAL_HOUSEHOLD_LIMIT,
+            windowDays: 30,
+          },
+          { userEmail: user.email }
+        );
       }
       return res.status(activation.status).json({
         error: activation.error,

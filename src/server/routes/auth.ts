@@ -15,11 +15,16 @@ import { ensureSeeded } from '../../db/seed.ts';
 import {
   BannedAccountError,
   EmailAlreadyRegisteredError,
+  emailEquals,
   findBanRecord,
   getOrCreateUser,
   getUserWithSubscription,
 } from '../../db/users.ts';
-import { canonicalizeEmail, isDisposableEmailDomain } from '../../lib/emailCanonical.ts';
+import {
+  canonicalizeEmail,
+  DISPOSABLE_EMAIL_MESSAGE,
+  isDisposableEmailDomain,
+} from '../../lib/emailCanonical.ts';
 import { evaluateAbuseRiskScore, hashAntiAbuseSignal } from '../helpers/antiAbuse.ts';
 import {
   getTurnstileSiteKey,
@@ -41,7 +46,13 @@ import {
   createRateLimiter,
   getClientIp,
 } from '../middleware/rateLimit.ts';
-import { logAuditedAlert, logSecurityEvent, monitorEmitter } from '../helpers/securityAudit.ts';
+import {
+  logAuditedAlert,
+  logDisposableEmailBlocked,
+  logSecurityEvent,
+  logTurnstileFailure,
+  monitorEmitter,
+} from '../helpers/securityAudit.ts';
 import { recordDirectFirebaseRefusal, recordLoginFailure } from '../helpers/securityMonitor.ts';
 import {
   ADMIN_GATE_LOCKOUT_MS,
@@ -366,6 +377,13 @@ router.post('/login-attempt', async (req, res) => {
       expectedAction: 'signin',
     });
     if (!tsResult.ok) {
+      logTurnstileFailure({
+        req,
+        action: 'signin',
+        code: tsResult.code,
+        endpoint: '/api/auth/login-attempt',
+        userEmail: normEmail,
+      });
       return res.status(tsResult.status || 403).json({
         error: tsResult.error,
         code: tsResult.code,
@@ -437,8 +455,9 @@ router.post('/register-attempt', async (req, res) => {
   }
 
   if (isDisposableEmailDomain(normEmail)) {
+    logDisposableEmailBlocked({ req, email: normEmail, endpoint: '/api/auth/register-attempt' });
     return res.status(400).json({
-      error: 'Temporary or disposable email domains cannot be used to create an account.',
+      error: DISPOSABLE_EMAIL_MESSAGE,
       code: 'DISPOSABLE_EMAIL_NOT_ALLOWED',
     });
   }
@@ -470,6 +489,13 @@ router.post('/register-attempt', async (req, res) => {
     expectedAction: 'signup',
   });
   if (!tsResult.ok) {
+    logTurnstileFailure({
+      req,
+      action: 'signup',
+      code: tsResult.code,
+      endpoint: '/api/auth/register-attempt',
+      userEmail: normEmail,
+    });
     return res.status(tsResult.status || 403).json({
       error: tsResult.error,
       code: tsResult.code,
@@ -702,6 +728,30 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
             })
           : null;
         if (!consumedTicket) return refuse('REGISTRATION_VERIFICATION_REQUIRED');
+      }
+    } else if (decoded.email && isDisposableEmailDomain(decoded.email)) {
+      // Google and other providers skip /register-attempt, so new accounts on throwaway domains are
+      // refused here. Existing accounts (matched by Firebase uid or email) keep signing in as before.
+      const [existingByUid] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.uid, decoded.uid))
+        .limit(1);
+      const [existingByEmail] = existingByUid
+        ? [existingByUid]
+        : await db
+            .select({ id: users.id })
+            .from(users)
+            .where(emailEquals(users.email, decoded.email))
+            .limit(1);
+      if (!existingByEmail) {
+        logDisposableEmailBlocked({
+          req,
+          email: decoded.email.toLowerCase(),
+          endpoint: '/api/auth/session',
+          provider: decoded.firebase?.sign_in_provider || null,
+        });
+        return res.status(403).json({ error: DISPOSABLE_EMAIL_MESSAGE, code: 'DISPOSABLE_EMAIL_NOT_ALLOWED' });
       }
     }
     // Risk score is computed by the server at register-attempt, never taken from the client.
