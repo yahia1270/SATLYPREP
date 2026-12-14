@@ -20,6 +20,8 @@ import realtimeRoutes from './src/server/routes/realtime.ts';
 import { studentGradesRouter } from './src/server/routes/studentGrades.ts';
 import vocabRoutes from './src/server/routes/vocab.ts';
 import { resolveTrustProxyConfig } from './src/server/middleware/rateLimit.ts';
+import { createHiddenTabGuard } from './src/server/middleware/hiddenTabGuard.ts';
+import { getHiddenTabs } from './src/server/helpers/uiSettings.ts';
 import { validatePaymobEnv } from './src/server/services/paymob.ts';
 import { initTwoFactorKey } from './src/server/helpers/totp.ts';
 import { isTurnstileConfigured } from './src/server/helpers/turnstile.ts';
@@ -172,6 +174,9 @@ async function startServer() {
     }
     next();
   });
+
+  // Tabs an administrator hid in Admin are refused on the server too, not only in the browser.
+  app.use('/api', createHiddenTabGuard({ getHiddenTabs }));
 
   // API Routes
   app.use('/api/realtime', realtimeRoutes);
