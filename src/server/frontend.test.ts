@@ -156,6 +156,51 @@ test('production frontend: protected files return 404, public assets and SPA fal
   }
 });
 
+test('production frontend: unknown pages get a real 404 with the app, known pages get 200', async () => {
+  const dist = makeDist();
+  const app = express();
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'API endpoint not found.' }));
+  mountProductionFrontend(app, dist);
+  const srv = await startApp(app);
+  try {
+    for (const p of ['/', '/index.html', '/?billing=pending_verification', '/payment-result', '/payment-result/42', '/payment-result/42?success=true']) {
+      const r = await fetch(srv.base + p);
+      assert.equal(r.status, 200, `${p} should be 200 (got ${r.status})`);
+      assert.match(await r.text(), /id="root"/);
+    }
+
+    // Unknown page paths: 404 status, but the app's HTML so the "page not found" screen shows.
+    for (const p of ['/no-such-page', '/old/link', '/payment-result/abc', '/dashboard/extra']) {
+      const r = await fetch(srv.base + p);
+      assert.equal(r.status, 404, `${p} should be 404 (got ${r.status})`);
+      assert.match(await r.text(), /id="root"/, `${p} should still show the app`);
+      assert.equal(r.headers.get('cache-control'), 'no-cache');
+    }
+
+    // A screen name typed as a path redirects to the screen.
+    const typed = await fetch(srv.base + '/vocabulary/learn', { redirect: 'manual' });
+    assert.equal(typed.status, 302);
+    assert.equal(typed.headers.get('location'), '/#vocabulary/learn');
+    const upper = await fetch(srv.base + '/Settings/', { redirect: 'manual' });
+    assert.equal(upper.headers.get('location'), '/#settings');
+
+    // Missing files are a plain 404, never the page HTML (which would break as JS or CSS).
+    for (const p of ['/assets/index-old123.js', '/assets/missing.css', '/robots.txt', '/diagrams/none.svg']) {
+      const r = await fetch(srv.base + p);
+      const body = await r.text();
+      assert.equal(r.status, 404, `${p} should be 404 (got ${r.status})`);
+      assert.ok(!body.includes('id="root"'), `${p} should not get the app HTML`);
+    }
+
+    // Unknown API paths stay JSON 404s.
+    const api = await fetch(srv.base + '/api/does-not-exist');
+    assert.equal(api.status, 404);
+    assert.match(api.headers.get('content-type') || '', /json/);
+  } finally {
+    await srv.close();
+  }
+});
+
 test('production frontend without a build fails closed (503) instead of serving the repo', async () => {
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'satly-nodist-'));
   tmpDirs.push(empty);

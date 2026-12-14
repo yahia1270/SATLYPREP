@@ -215,7 +215,7 @@ export function ExamScoreReport({
                     <div className="text-6xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-1">
                       {attempt.totalEstimatedScore}
                     </div>
-                    <div className="text-xs text-slate-400 mt-1">400–1600</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">400–1600</div>
                   </div>
                   <div className="grid grid-cols-2 gap-4 mt-6 max-w-md mx-auto">
                     <div>
@@ -223,14 +223,14 @@ export function ExamScoreReport({
                       <div className="text-3xl font-display font-bold tabular-nums mt-1">
                         {attempt.rwEstimatedScore ?? '—'}
                       </div>
-                      <div className="text-xs text-slate-400">200–800</div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">200–800</div>
                     </div>
                     <div>
                       <div className="text-sm text-slate-500 dark:text-slate-400">Math</div>
                       <div className="text-3xl font-display font-bold tabular-nums mt-1">
                         {attempt.mathEstimatedScore ?? '—'}
                       </div>
-                      <div className="text-xs text-slate-400">200–800</div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">200–800</div>
                     </div>
                   </div>
                 </>
@@ -240,7 +240,7 @@ export function ExamScoreReport({
                   <div className="text-6xl font-display font-bold tabular-nums mt-1">
                     {summary.totalCorrect}/{totalQ}
                   </div>
-                  <div className="text-xs text-slate-400 mt-2">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-2">
                     Module practice — a scaled score needs both sections.
                     {attempt.rwEstimatedScore !== null ? ` R&W estimate ${attempt.rwEstimatedScore}.` : ''}
                     {attempt.mathEstimatedScore !== null ? ` Math estimate ${attempt.mathEstimatedScore}.` : ''}
@@ -262,15 +262,15 @@ export function ExamScoreReport({
           { label: 'Correct', value: `${summary.totalCorrect}`, suffix: `/${totalQ}`, icon: CheckCircle2, tone: 'text-[#10B981]' },
           { label: 'Wrong', value: `${summary.totalIncorrect}`, icon: XCircle, tone: 'text-[#EF4444]' },
           { label: 'Accuracy', value: `${accuracy}%`, hint: 'of answered questions', icon: Target, tone: 'text-[#2563EB]' },
-          { label: 'Unattempted', value: `${summary.totalUnanswered}`, icon: Circle, tone: 'text-slate-400' },
+          { label: 'Unattempted', value: `${summary.totalUnanswered}`, icon: Circle, tone: 'text-slate-500 dark:text-slate-400' },
         ].map((s) => (
           <div key={s.label} className="relative p-5">
             <div className="text-sm text-slate-500 dark:text-slate-400">{s.label}</div>
             <div className="text-3xl font-display font-bold tabular-nums mt-1">
               {s.value}
-              {s.suffix && <span className="text-slate-400 font-normal">{s.suffix}</span>}
+              {s.suffix && <span className="text-slate-500 dark:text-slate-400 font-normal">{s.suffix}</span>}
             </div>
-            {s.hint && <div className="text-[11px] text-slate-400">{s.hint}</div>}
+            {s.hint && <div className="text-[11px] text-slate-500 dark:text-slate-400">{s.hint}</div>}
             <s.icon className={`absolute right-4 bottom-4 h-8 w-8 opacity-25 ${s.tone}`} aria-hidden="true" />
           </div>
         ))}
@@ -324,7 +324,7 @@ export function ExamScoreReport({
               <div key={d.difficulty} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-center">
                 <div className="text-xs capitalize font-semibold text-slate-600 dark:text-slate-300">{d.difficulty}</div>
                 <div className="text-lg font-display font-bold tabular-nums mt-1">{d.accuracyPct}%</div>
-                <div className="text-[11px] text-slate-400 tabular-nums">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                   {d.correct}/{d.total}
                 </div>
               </div>
@@ -771,7 +771,7 @@ function QuestionReviewModal({
               </div>
             )}
 
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
               {item.topicName} · <span className="capitalize">{item.difficulty}</span> · {item.code}
               {item.selectedChoice && item.timeSpentMs > 0
                 ? ` · ${formatClock(item.timeSpentMs / 1000)} spent`

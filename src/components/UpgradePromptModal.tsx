@@ -76,7 +76,7 @@ export function UpgradePromptModal({ onNavigate }: UpgradePromptModalProps) {
             type="button"
             onClick={handleClose}
             aria-label="Close upgrade popup"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="h-4 w-4" />
           </button>

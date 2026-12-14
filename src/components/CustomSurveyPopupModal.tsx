@@ -222,7 +222,7 @@ export function CustomSurveyPopupModal() {
             type="button"
             onClick={handleClose}
             aria-label="Close survey popup"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 shrink-0"
+            className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
@@ -251,8 +251,8 @@ export function CustomSurveyPopupModal() {
                   className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/30 p-4 space-y-2.5"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <label className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug">
-                      <span className="font-mono text-xs text-slate-400 dark:text-slate-500 mr-2 tabular-nums">
+                    <label id={`survey-question-${q.id}`} className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                      <span className="font-mono text-xs text-slate-500 dark:text-slate-400 mr-2 tabular-nums">
                         {String(idx + 1).padStart(2, '0')}.
                       </span>
                       {q.questionText}
@@ -353,6 +353,7 @@ export function CustomSurveyPopupModal() {
 
                   {q.questionType === 'number' && (
                     <input
+                      aria-labelledby={`survey-question-${q.id}`}
                       type="number"
                       step="any"
                       disabled={isAlreadyAnswered || submitting}
@@ -365,6 +366,7 @@ export function CustomSurveyPopupModal() {
 
                   {q.questionType === 'short_text' && (
                     <input
+                      aria-labelledby={`survey-question-${q.id}`}
                       type="text"
                       maxLength={300}
                       disabled={isAlreadyAnswered || submitting}
@@ -377,6 +379,7 @@ export function CustomSurveyPopupModal() {
 
                   {q.questionType === 'long_text' && (
                     <textarea
+                      aria-labelledby={`survey-question-${q.id}`}
                       rows={3}
                       maxLength={4000}
                       disabled={isAlreadyAnswered || submitting}

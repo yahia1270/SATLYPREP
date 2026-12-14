@@ -38,7 +38,12 @@ export function ExamBreakScreen({
   const ss = String(remainingSec % 60).padStart(2, '0');
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950 text-slate-100">
+    <div
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-950 text-slate-100"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Break between test sections"
+    >
       <div className="min-h-full flex items-center justify-center px-4 py-10">
         <div className="w-full max-w-4xl grid gap-8 md:grid-cols-[18rem_1fr] items-start">
           <div className="space-y-4">

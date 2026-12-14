@@ -16,6 +16,7 @@ import type {
   VocabWordDTO,
 } from '../../lib/vocab.ts';
 import { VocabTranslationDisplay } from './VocabTranslationDisplay.tsx';
+import { EscapeToClose } from '../../hooks/useEscapeToClose.ts';
 
 type StatusFilter = 'all' | 'new' | 'learning' | 'due' | 'mastered';
 
@@ -242,6 +243,7 @@ export function VocabMyWordsTab({
                 {renamingColId === c.id ? (
                   <div className="flex items-center gap-1 flex-1">
                     <input
+                      aria-label="New collection name"
                       type="text"
                       value={renameValue}
                       onChange={(e) => setRenameValue(e.target.value)}
@@ -262,7 +264,7 @@ export function VocabMyWordsTab({
                     className="flex-1 text-left truncate cursor-pointer"
                   >
                     {c.name}{' '}
-                    <span className="text-slate-400 font-mono">({c.wordCount})</span>
+                    <span className="text-slate-500 dark:text-slate-400 font-mono">({c.wordCount})</span>
                   </button>
                 )}
 
@@ -274,7 +276,7 @@ export function VocabMyWordsTab({
                       setRenamingColId(c.id);
                       setRenameValue(c.name);
                     }}
-                    className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    className="p-1 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                   >
                     <Pencil className="h-3 w-3" />
                   </button>
@@ -282,7 +284,7 @@ export function VocabMyWordsTab({
                     type="button"
                     aria-label={`Delete ${c.name}`}
                     onClick={() => void handleDeleteCollection(c.id)}
-                    className="p-1 text-slate-400 hover:text-rose-600"
+                    className="p-1 text-slate-500 dark:text-slate-400 hover:text-rose-600"
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>
@@ -297,6 +299,7 @@ export function VocabMyWordsTab({
             className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2"
           >
             <input
+              aria-label="New collection name"
               type="text"
               value={newColName}
               onChange={(e) => setNewColName(e.target.value)}
@@ -314,7 +317,7 @@ export function VocabMyWordsTab({
             </button>
           </form>
 
-          <p className="text-[11px] text-slate-400 dark:text-slate-500">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
             Save any curated SatlyPrep vocabulary word into your personal collections to organize revision.
           </p>
         </div>
@@ -326,6 +329,7 @@ export function VocabMyWordsTab({
           <div className="relative">
             <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
+              aria-label="Search words"
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -416,7 +420,7 @@ export function VocabMyWordsTab({
                     <h4 className="text-base font-display font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400">
                       {w.word}
                     </h4>
-                    <span className="text-xs text-slate-400 italic">{w.partOfSpeech}</span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400 italic">{w.partOfSpeech}</span>
                     {statusBadge(w)}
                   </div>
                   <p className="text-sm text-slate-600 dark:text-slate-300 line-clamp-2">
@@ -424,6 +428,7 @@ export function VocabMyWordsTab({
                   </p>
                   {preferredLanguage !== 'none' && w.translations[preferredLanguage] && (
                     <p
+                      lang={preferredLanguage}
                       dir={preferredLanguage === 'ar' ? 'rtl' : 'ltr'}
                       className="text-xs text-blue-700 dark:text-blue-300"
                     >
@@ -504,7 +509,11 @@ export function VocabMyWordsTab({
         <div
           className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setDetailWord(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="vocab-word-detail-title"
         >
+          <EscapeToClose onClose={() => setDetailWord(null)} />
           <div
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-5 shadow-2xl"
@@ -518,7 +527,7 @@ export function VocabMyWordsTab({
                   <span>·</span>
                   {statusBadge(detailWord)}
                 </div>
-                <h3 className="text-3xl font-display font-bold text-slate-900 dark:text-white mt-1">
+                <h3 id="vocab-word-detail-title" className="text-3xl font-display font-bold text-slate-900 dark:text-white mt-1">
                   {detailWord.word}
                 </h3>
               </div>
@@ -526,14 +535,14 @@ export function VocabMyWordsTab({
                 type="button"
                 onClick={() => setDetailWord(null)}
                 aria-label="Close word details"
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 English Definition
               </div>
               <p className="text-base font-medium text-slate-900 dark:text-slate-100 mt-1">
@@ -547,7 +556,7 @@ export function VocabMyWordsTab({
             />
 
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
                 Example Sentence
               </div>
               <p className="text-sm text-slate-800 dark:text-slate-200">

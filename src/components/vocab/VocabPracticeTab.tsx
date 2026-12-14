@@ -209,10 +209,11 @@ export function VocabPracticeTab({
         <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+              <label htmlFor="vocab-practice-word-scope" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                 Word Scope
               </label>
               <select
+                id="vocab-practice-word-scope"
                 value={scope}
                 onChange={(e) => setScope(e.target.value as VocabScope)}
                 className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
@@ -229,10 +230,11 @@ export function VocabPracticeTab({
 
             {scope === 'collection' && collections.length > 0 && (
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                <label htmlFor="vocab-practice-personal-collection" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   Personal Collection
                 </label>
                 <select
+                  id="vocab-practice-personal-collection"
                   value={collectionId}
                   onChange={(e) =>
                     setCollectionId(e.target.value ? Number(e.target.value) : '')
@@ -250,10 +252,11 @@ export function VocabPracticeTab({
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+              <label htmlFor="vocab-practice-questions-per-session" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                 Questions per Session
               </label>
               <select
+                id="vocab-practice-questions-per-session"
                 value={questionCount}
                 onChange={(e) => setQuestionCount(Number(e.target.value))}
                 className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"

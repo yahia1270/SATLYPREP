@@ -274,7 +274,7 @@ export function VocabLearnTab({
           >
             1. Word Study ({words.length})
           </span>
-          <span className="text-slate-400">→</span>
+          <span className="text-slate-500 dark:text-slate-400">→</span>
           <span
             className={`px-2.5 py-1 rounded-md ${
               session.stage === 'quiz' || session.stage === 'completed'
@@ -339,7 +339,7 @@ export function VocabLearnTab({
               </div>
 
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   English Definition
                 </div>
                 <p className="text-lg font-medium text-slate-900 dark:text-slate-100 leading-relaxed">
@@ -353,7 +353,7 @@ export function VocabLearnTab({
               />
 
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-1">
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   SAT Example Sentence
                 </div>
                 <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
@@ -449,10 +449,10 @@ export function VocabLearnTab({
                       }`}
                     >
                       <span className="truncate">
-                        <span className="font-mono text-slate-400 mr-2">{idx + 1}.</span>
+                        <span className="font-mono text-slate-500 dark:text-slate-400 mr-2">{idx + 1}.</span>
                         {w.word}
                       </span>
-                      <span className="text-[11px] text-slate-400 capitalize shrink-0">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 capitalize shrink-0">
                         {w.partOfSpeech}
                       </span>
                     </button>

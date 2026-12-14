@@ -62,6 +62,7 @@ import {
   resolveExamCategory,
   sanitizeExamTags,
 } from '../lib/examCategories.ts';
+import { EscapeToClose } from '../hooks/useEscapeToClose.ts';
 
 interface ExamSummary {
   id: number;
@@ -932,7 +933,10 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                     </div>
                   </div>
                   {crossed && (
-                    <span className="pointer-events-none absolute left-1 right-1 top-1/2 h-0.5 bg-slate-800 dark:bg-slate-200" />
+                    <>
+                      <span className="pointer-events-none absolute left-1 right-1 top-1/2 h-0.5 bg-slate-800 dark:bg-slate-200" />
+                      <span className="sr-only"> (crossed out)</span>
+                    </>
                   )}
                 </button>
                 {eliminatorOn &&
@@ -940,6 +944,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                     <button
                       type="button"
                       onClick={() => toggleEliminated(q.id, c.label)}
+                      aria-label={`Undo cross-out of choice ${c.label}`}
                       className="w-10 text-xs font-bold underline text-slate-800 dark:text-slate-100"
                     >
                       Undo
@@ -1257,11 +1262,17 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
 
         {/* Submission Confirmation Modal */}
         {confirmOpen && (
-          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="submit-module-title"
+          >
+            <EscapeToClose onClose={() => setConfirmOpen(false)} />
             <div className="modal-panel w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-xl space-y-4">
               <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
                 <AlertTriangle className="h-5 w-5" />
-                <h3 className="text-lg font-display font-bold text-slate-900 dark:text-white">
+                <h3 id="submit-module-title" className="text-lg font-display font-bold text-slate-900 dark:text-white">
                   Submit {activeTest.module.title}?
                 </h3>
               </div>
@@ -1721,7 +1732,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                         <div className="text-5xl font-display font-bold tabular-nums text-slate-900 dark:text-white mt-1">
                           {att.totalEstimatedScore}
                         </div>
-                        <div className="text-xs text-slate-400 mt-0.5">400–1600</div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">400–1600</div>
                       </div>
                       <div className="grid grid-cols-2 gap-4">
                         <div>
@@ -1729,14 +1740,14 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                           <div className="text-2xl font-display font-bold tabular-nums">
                             {att.rwEstimatedScore ?? '—'}
                           </div>
-                          <div className="text-[11px] text-slate-400">200–800</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">200–800</div>
                         </div>
                         <div>
                           <div className="text-xs text-slate-500 dark:text-slate-400">Math</div>
                           <div className="text-2xl font-display font-bold tabular-nums">
                             {att.mathEstimatedScore ?? '—'}
                           </div>
-                          <div className="text-[11px] text-slate-400">200–800</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">200–800</div>
                         </div>
                       </div>
                     </div>

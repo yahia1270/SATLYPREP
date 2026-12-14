@@ -71,7 +71,7 @@ interface AnalyticsPayload {
 type SubjectTab = 'overall' | 'reading-writing' | 'math';
 
 function accuracyColorClass(pct: number | null) {
-  if (pct === null) return 'text-slate-400 dark:text-slate-500';
+  if (pct === null) return 'text-slate-400 dark:text-slate-400';
   if (pct >= 70) return 'text-emerald-600 dark:text-emerald-400';
   if (pct >= 50) return 'text-amber-600 dark:text-amber-400';
   return 'text-rose-600 dark:text-rose-400';
@@ -200,7 +200,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
           <div className="text-2xl font-display font-bold tabular-nums mt-1.5">
             {loading ? '—' : `${a?.uniqueCompleted ?? 0}/${a?.totalAvailable ?? 0}`}
           </div>
-          <div className="text-[11px] text-slate-400 tabular-nums mt-0.5">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
             {a ? `${a.completionPct}% of bank` : '—'}
           </div>
         </div>
@@ -213,7 +213,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
           <div className={`text-2xl font-display font-bold tabular-nums mt-1.5 ${accuracyColorClass(a?.overallAccuracy ?? null)}`}>
             {a?.overallAccuracy !== null && a?.overallAccuracy !== undefined ? `${a.overallAccuracy}%` : '—'}
           </div>
-          <div className="text-[11px] text-slate-400 tabular-nums mt-0.5">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
             {a ? `${a.correctCount} correct · ${a.incorrectCount} wrong` : '—'}
           </div>
         </div>
@@ -223,7 +223,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
           <div className={`text-2xl font-display font-bold tabular-nums mt-1.5 ${accuracyColorClass(a?.rwAccuracy ?? null)}`}>
             {a?.rwAccuracy !== null && a?.rwAccuracy !== undefined ? `${a.rwAccuracy}%` : '—'}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Reading &amp; Writing</div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Reading &amp; Writing</div>
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
@@ -231,7 +231,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
           <div className={`text-2xl font-display font-bold tabular-nums mt-1.5 ${accuracyColorClass(a?.mathAccuracy ?? null)}`}>
             {a?.mathAccuracy !== null && a?.mathAccuracy !== undefined ? `${a.mathAccuracy}%` : '—'}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Math</div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Math</div>
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
@@ -242,7 +242,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
           <div className="text-2xl font-display font-bold tabular-nums mt-1.5">
             {a?.avgSolvingTimeSec ? `${a.avgSolvingTimeSec}s` : '—'}
           </div>
-          <div className="text-[11px] text-slate-400 tabular-nums mt-0.5">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
             {a?.totalAttempted ?? 0} total attempts
           </div>
         </div>
@@ -255,7 +255,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
           <div className="text-2xl font-display font-bold tabular-nums mt-1.5">
             {a?.studyStreak ?? 0}d
           </div>
-          <div className="text-[11px] text-slate-400 tabular-nums mt-0.5">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
             {a?.rushSessionsCompleted ?? 0} FLASH · {a?.fullTestsCompleted ?? 0} Tests
           </div>
         </div>
@@ -272,7 +272,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
               <TrendingUp className="h-4 w-4 text-blue-600" />
               <span>Correct each day</span>
             </h2>
-            <span className="text-xs text-slate-400">Your last 14 study days</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">Your last 14 study days</span>
           </div>
 
           {a && a.dailyHistory.length > 0 ? (
@@ -324,7 +324,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
             <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
               Correct by area
             </h2>
-            <span className="text-xs text-slate-400">The main parts of the SAT</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">The main parts of the SAT</span>
           </div>
 
           {domainChartData.some((d) => d.attempts > 0) ? (

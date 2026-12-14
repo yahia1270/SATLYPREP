@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { hashRouteForPath, isKnownPagePath } from '../lib/siteRoutes.ts';
 
 export type ServerMode = 'development' | 'production';
 
@@ -130,7 +131,8 @@ export function createProtectedFileGuard(mode: ServerMode) {
 /**
  * Serves the built SPA from `distPath` in production. Only the Vite build output is served
  * (never the repository root), dotfiles are denied, and protected paths return 404 before any
- * static handler or SPA fallback runs. If the build is missing the server stays up for the API
+ * static handler or SPA fallback runs. Only real page paths (see src/lib/siteRoutes.ts) get the
+ * app with status 200; unknown pages get it with status 404 so the "page not found" screen shows. If the build is missing the server stays up for the API
  * but returns 503 for pages instead of exposing anything else.
  */
 export function mountProductionFrontend(app: Express, distPath: string): { built: boolean } {
@@ -159,9 +161,19 @@ export function mountProductionFrontend(app: Express, distPath: string): { built
     })
   );
   app.use(express.static(distPath, { maxAge: '1h', index: false, dotfiles: 'deny' }));
-  app.get('*', (_req, res) => {
+  app.get('*', (req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
-    res.sendFile(indexHtml);
+    if (isKnownPagePath(req.path)) return res.sendFile(indexHtml);
+    // A screen name typed as a path (/subscribe) goes to that screen (/#subscribe).
+    const typedRoute = hashRouteForPath(req.path);
+    if (typedRoute) return res.redirect(302, `/#${typedRoute}`);
+    // A missing file (an old JS chunk, a deleted image) gets a plain 404, never the page:
+    // HTML served as JavaScript only produces confusing errors in the browser.
+    if (path.extname(req.path)) {
+      return res.status(404).type('text/plain').send('Not found');
+    }
+    // Any other address: real 404 status, and the app shows its "page not found" screen.
+    return res.status(404).sendFile(indexHtml);
   });
   return { built };
 }

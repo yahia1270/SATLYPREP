@@ -304,7 +304,7 @@ export function VocabFlashcardsTab({
                 <h2 className="text-4xl sm:text-5xl font-display font-bold tracking-tight text-slate-900 dark:text-white">
                   {currentCard.word}
                 </h2>
-                <p className="text-xs text-slate-400 dark:text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Click card or press Space to reveal definition &amp; translations
                 </p>
               </div>
@@ -320,14 +320,14 @@ export function VocabFlashcardsTab({
                   <button
                     type="button"
                     onClick={() => setFlipped(false)}
-                    className="text-xs font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                    className="text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                   >
                     Show front
                   </button>
                 </div>
 
                 <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     English Definition
                   </div>
                   <p className="text-base font-medium text-slate-900 dark:text-slate-100 mt-0.5">
@@ -371,7 +371,7 @@ export function VocabFlashcardsTab({
               </div>
             )}
 
-            <div className="text-[11px] text-slate-400 dark:text-slate-500 text-center">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 text-center">
               Flashcards schedule spaced-repetition reviews; Mastery is earned through Practice &amp; Learn quizzes.
             </div>
           </div>

@@ -18,6 +18,7 @@ import { restoreActiveSession } from '../lib/engineSession.ts';
 import { GraphingCalculatorPanel } from '../components/GraphingCalculatorPanel.tsx';
 import { MathReferenceSheet, ReferenceSheetButton } from '../components/MathReferenceSheet.tsx';
 import { DailyGoalBar } from '../components/DailyGoalBar.tsx';
+import { EscapeToClose } from '../hooks/useEscapeToClose.ts';
 
 interface TopicItem {
   id: number;
@@ -261,7 +262,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
 
   const renderAccuracyCell = (accuracyPct: number | null, attempts: number) => {
     if (accuracyPct === null || attempts === 0) {
-      return <span className="text-xs text-slate-400 dark:text-slate-500">—</span>;
+      return <span className="text-xs text-slate-500 dark:text-slate-400">—</span>;
     }
     let colorClass = 'text-rose-600 dark:text-rose-400';
     let dotClass = 'bg-rose-500';
@@ -279,7 +280,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
       <div className="flex items-center justify-end gap-2 tabular-nums">
         <span className={`inline-block h-2 w-2 rounded-full ${dotClass}`} aria-hidden="true" />
         <span className={`text-sm font-semibold ${colorClass}`}>{accuracyPct}%</span>
-        <span className="hidden md:inline text-[11px] text-slate-400 dark:text-slate-500">
+        <span className="hidden md:inline text-[11px] text-slate-500 dark:text-slate-400">
           ({label})
         </span>
       </div>
@@ -473,10 +474,11 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           <div>
-            <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+            <label htmlFor="subject-bank-difficulty" className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
               Difficulty
             </label>
             <select
+              id="subject-bank-difficulty"
               value={difficulty}
               onChange={(e) => setDifficulty(e.target.value as typeof difficulty)}
               className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium"
@@ -498,10 +500,11 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+            <label htmlFor="subject-bank-completion" className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
               Completion
             </label>
             <select
+              id="subject-bank-completion"
               value={completion}
               onChange={(e) => setCompletion(e.target.value as typeof completion)}
               className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium"
@@ -515,10 +518,11 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+            <label htmlFor="subject-bank-order" className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
               Order
             </label>
             <select
+              id="subject-bank-order"
               value={order}
               onChange={(e) => setOrder(e.target.value as typeof order)}
               className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium"
@@ -533,10 +537,11 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+            <label htmlFor="subject-bank-area" className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
               Area
             </label>
             <select
+              id="subject-bank-area"
               value={domainIdFilter}
               onChange={(e) => {
                 const val = e.target.value === 'all' ? 'all' : Number(e.target.value);
@@ -555,10 +560,11 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+            <label htmlFor="subject-bank-topic" className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
               Topic
             </label>
             <select
+              id="subject-bank-topic"
               value={topicIdFilter}
               onChange={(e) =>
                 setTopicIdFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))
@@ -575,10 +581,11 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+            <label htmlFor="subject-bank-answer-type" className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
               Answer type
             </label>
             <select
+              id="subject-bank-answer-type"
               value={questionTypeFilter}
               onChange={(e) => setQuestionTypeFilter(e.target.value as typeof questionTypeFilter)}
               className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium"
@@ -641,7 +648,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
               <Layers className="h-4 w-4" />
               <span>Everything</span>
               {bank && (
-                <span className="font-mono tabular-nums text-slate-400 dark:text-slate-500">
+                <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
                   · All {bank.filteredAvailableCount} questions
                 </span>
               )}
@@ -756,7 +763,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
                                   >
                                     {topic.name}
                                   </button>
-                                  <div className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums mt-0.5">
+                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
                                     <span
                                       className={
                                         difficulty === 'easy'
@@ -881,10 +888,16 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
 
       {/* Custom Practice Configuration Modal */}
       {customModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="custom-practice-title"
+        >
+          <EscapeToClose onClose={() => setCustomModalOpen(false)} />
           <div className="modal-panel w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-xl space-y-5">
             <div>
-              <h3 className="text-lg font-display font-bold text-slate-900 dark:text-white">
+              <h3 id="custom-practice-title" className="text-lg font-display font-bold text-slate-900 dark:text-white">
                 Set up your practice
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
@@ -957,6 +970,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
                 )}
               </div>
               <input
+                aria-label="Custom number of questions"
                 type="number"
                 min={1}
                 max={customMaxQuantity}

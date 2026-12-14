@@ -85,7 +85,7 @@ export function VocabProgressTab() {
           <div className="text-2xl font-display font-bold tabular-nums mt-1.5">
             {s.totalStudied}/{s.totalWords}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Distinct words</div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Distinct words</div>
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
@@ -96,7 +96,7 @@ export function VocabProgressTab() {
           <div className="text-2xl font-display font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1.5">
             {s.wordsMastered}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Verified via quizzes</div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Verified via quizzes</div>
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
@@ -107,7 +107,7 @@ export function VocabProgressTab() {
           <div className="text-2xl font-display font-bold tabular-nums mt-1.5">
             {s.wordsLearning}
           </div>
-          <div className="text-[11px] text-slate-400 tabular-nums mt-0.5">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
             {s.wordsDue} due for review
           </div>
         </div>
@@ -120,7 +120,7 @@ export function VocabProgressTab() {
           <div className="text-2xl font-display font-bold tabular-nums mt-1.5">
             {s.overallAccuracy !== null ? `${s.overallAccuracy}%` : '—'}
           </div>
-          <div className="text-[11px] text-slate-400 tabular-nums mt-0.5">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
             {s.totalPracticeCorrect}/{s.totalPracticeAttempts} correct
           </div>
         </div>
@@ -133,7 +133,7 @@ export function VocabProgressTab() {
           <div className="text-2xl font-display font-bold tabular-nums mt-1.5">
             {s.dailyStreak}d
           </div>
-          <div className="text-[11px] text-slate-400 tabular-nums mt-0.5">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
             {s.totalFlashcardReviews} cards · {s.totalMatchingRounds} games
           </div>
         </div>
@@ -147,7 +147,7 @@ export function VocabProgressTab() {
               <TrendingUp className="h-4 w-4 text-blue-600" />
               <span>Daily Vocabulary Activity</span>
             </h3>
-            <span className="text-xs text-slate-400">Last 14 days</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">Last 14 days</span>
           </div>
 
           {data.dailyActivity.some((d) => d.totalActions > 0) ? (
@@ -206,7 +206,7 @@ export function VocabProgressTab() {
             <h3 className="text-base font-display font-bold text-slate-900 dark:text-white">
               Weekly Activity Overview
             </h3>
-            <span className="text-xs text-slate-400">Last 8 weeks</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">Last 8 weeks</span>
           </div>
 
           {data.weeklyActivity.some((w) => w.totalActions > 0) ? (
@@ -302,7 +302,7 @@ export function VocabProgressTab() {
                         {item.accuracyPct}%
                       </div>
                     )}
-                    <div className="text-[11px] text-slate-400 tabular-nums">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                       {new Date(item.createdAt).toLocaleDateString()}
                     </div>
                   </div>

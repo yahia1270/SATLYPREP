@@ -36,7 +36,7 @@ export function DailyGoalBar({ variant = 'card', className = '' }: DailyGoalBarP
           <Target className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0" />
           <span>
             <span className="font-semibold text-slate-900 dark:text-white">Daily Goal</span>
-            <span className="text-slate-400 mx-1.5" aria-hidden="true">
+            <span className="text-slate-500 dark:text-slate-400 mx-1.5" aria-hidden="true">
               ·
             </span>
             <span>Sign in to track your daily Question Bank progress.</span>
@@ -116,7 +116,7 @@ export function DailyGoalBar({ variant = 'card', className = '' }: DailyGoalBarP
           <span className="font-mono font-semibold text-slate-900 dark:text-white">
             {attempted}/{goal}
           </span>
-          <span className="text-slate-400 dark:text-slate-500" aria-hidden="true">
+          <span className="text-slate-500 dark:text-slate-400" aria-hidden="true">
             ·
           </span>
           <span
@@ -179,7 +179,7 @@ export function DailyGoalBar({ variant = 'card', className = '' }: DailyGoalBarP
               <span className="hidden sm:inline text-slate-300 dark:text-slate-700" aria-hidden="true">
                 ·
               </span>
-              <span className="hidden sm:inline text-xs text-slate-400 dark:text-slate-500 tabular-nums">
+              <span className="hidden sm:inline text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                 Free daily limit: {usage.dailyQuestionAttempts}/{usage.dailyQuestionLimit}
               </span>
             </>
@@ -219,7 +219,7 @@ export function DailyGoalBar({ variant = 'card', className = '' }: DailyGoalBarP
                   setSaveError(null);
                 }}
                 aria-label="Cancel editing daily goal"
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="p-1 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-3.5 w-3.5" />
               </button>

@@ -286,7 +286,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                       </span>
                       {item.promoCode && (
                         <>
-                          <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                          <span aria-hidden="true" className="text-slate-300 dark:text-slate-400">·</span>
                           <button
                             type="button"
                             onClick={() => {
@@ -805,7 +805,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                         {act.detail}
                       </p>
                     </div>
-                    <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                       {new Date(act.date).toLocaleDateString()}
                     </span>
                   </div>

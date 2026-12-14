@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { navLinkClick } from '../lib/navLink.ts';
 import {
   Award,
@@ -26,36 +26,11 @@ import { useTheme } from '../context/ThemeContext.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { isRouteHidden } from '../lib/uiSettings.ts';
 import { TopPromoBanner } from './TopPromoBanner.tsx';
+import { useEscapeToClose } from '../hooks/useEscapeToClose.ts';
+import type { PageRoute } from '../lib/siteRoutes.ts';
 
-export type NavRoute =
-  | 'dashboard'
-  | 'question-bank'
-  | 'question-bank-rw'
-  | 'question-bank-math'
-  | 'vocabulary'
-  | 'vocabulary/dashboard'
-  | 'vocabulary/learn'
-  | 'vocabulary/practice'
-  | 'vocabulary/flashcards'
-  | 'vocabulary/matching'
-  | 'vocabulary/my-words'
-  | 'vocabulary/progress'
-  | 'rush'
-  | 'tests'
-  | 'progress'
-  | 'saved'
-  | 'planner'
-  | 'student-grades'
-  | 'referral'
-  | 'settings'
-  | 'subscribe'
-  | 'payment-result'
-  | 'admin'
-  | 'review-bank'
-  | 'review-bank-rw'
-  | 'review-bank-math'
-  | 'terms'
-  | 'privacy';
+// Every screen the app can show (see src/lib/siteRoutes.ts), plus the "page not found" screen.
+export type NavRoute = PageRoute | 'not-found';
 
 interface SidebarLayoutProps {
   activeRoute: NavRoute;
@@ -75,6 +50,15 @@ export function SidebarLayout({
     useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [legalModalOpen, setLegalModalOpen] = useState(false);
+  const drawerRef = useRef<HTMLDivElement>(null);
+
+  // Escape closes the mobile menu and the legal info window; opening the menu moves keyboard
+  // focus into it so screen reader and keyboard users land on the links they asked for.
+  useEscapeToClose(mobileOpen, () => setMobileOpen(false));
+  useEscapeToClose(legalModalOpen, () => setLegalModalOpen(false));
+  useEffect(() => {
+    if (mobileOpen) drawerRef.current?.querySelector<HTMLElement>('a[href], button')?.focus();
+  }, [mobileOpen]);
 
   type NavItem = {
     id: NavRoute;
@@ -380,6 +364,17 @@ export function SidebarLayout({
 
   return (
     <div className="min-h-screen flex bg-[#F4F7FC] dark:bg-[#071426] text-[#0B1F3B] dark:text-slate-100">
+      {/* Keyboard users can jump past the menu straight to the page (hidden until focused). */}
+      <a
+        href="#main-content"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById('main-content')?.focus();
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-blue-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       {/* Desktop Sidebar */}
       {!focusMode && (
         <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-dvh overflow-hidden">
@@ -389,12 +384,18 @@ export function SidebarLayout({
 
       {/* Mobile Drawer Overlay */}
       {!focusMode && mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu"
+        >
           <div
             className="fixed inset-0 bg-[#0B1F3B]/60 backdrop-blur-xs"
+            aria-hidden="true"
             onClick={() => setMobileOpen(false)}
           />
-          <div className="relative w-72 max-w-[85vw] h-full overflow-hidden z-10">{sidebarContent}</div>
+          <div ref={drawerRef} className="relative w-72 max-w-[85vw] h-full overflow-hidden z-10">{sidebarContent}</div>
         </div>
       )}
 
@@ -443,6 +444,8 @@ export function SidebarLayout({
         )}
 
         <main
+          id="main-content"
+          tabIndex={-1}
           className={
             focusMode
               ? 'flex-1 w-full max-w-none px-4 sm:px-6 lg:px-10 py-6'
@@ -566,7 +569,7 @@ export function SidebarLayout({
               <button
                 type="button"
                 onClick={() => setLegalModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                 aria-label="Close legal notice"
               >
                 <X className="h-4 w-4" />

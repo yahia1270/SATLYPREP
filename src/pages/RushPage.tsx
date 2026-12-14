@@ -48,6 +48,7 @@ import { useQuestionAnnotations } from '../hooks/useQuestionAnnotations.ts';
 import type { HighlightColor } from '../types/annotations.ts';
 import rwIllustration from '../assets/images/rw_card_illustration_1794768269961.jpg';
 import mathIllustration from '../assets/images/math_card_illustration_1794768270276.jpg';
+import { EscapeToClose } from '../hooks/useEscapeToClose.ts';
 
 interface RushOverview {
   settings: {
@@ -857,7 +858,7 @@ export function RushPage({
                       : formatTimer(Math.max(0, qRemaining))}
                   </span>
                 </div>
-                <span className="text-xs font-mono text-slate-400 tabular-nums hidden sm:inline">
+                <span className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums hidden sm:inline">
                   Session: {formatTimer(sessionElapsedSec)}
                 </span>
               </>
@@ -1241,7 +1242,7 @@ export function RushPage({
                 {results.metrics.totalStarsEarned ?? 0}/{results.metrics.maxStarsPossible ?? results.session.questionCount * 3}
               </span>
             </div>
-            <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
               {results.metrics.overLimitCount} over time limit (0 ★)
             </div>
           </div>
@@ -1251,7 +1252,7 @@ export function RushPage({
             <div className="text-2xl font-display font-bold tabular-nums mt-1">
               {results.metrics.accuracyPct}%
             </div>
-            <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
               {results.metrics.correct} correct · {results.metrics.incorrect} wrong
             </div>
           </div>
@@ -1261,7 +1262,7 @@ export function RushPage({
             <div className="text-2xl font-display font-bold tabular-nums mt-1">
               {results.metrics.avgResponseTimeSec}s
             </div>
-            <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
               Attempted: {results.metrics.attempted}/{results.session.questionCount}
             </div>
           </div>
@@ -1407,11 +1408,11 @@ export function RushPage({
                         <span className="text-base font-display font-bold text-slate-900 dark:text-white">
                           Question {selectedItem.order}
                         </span>
-                        <span className="text-slate-400" aria-hidden="true">·</span>
+                        <span className="text-slate-500 dark:text-slate-400" aria-hidden="true">·</span>
                         <span className="text-slate-600 dark:text-slate-300">
                           {selectedItem.subjectName} · {selectedItem.topicName}
                         </span>
-                        <span className="text-slate-400" aria-hidden="true">·</span>
+                        <span className="text-slate-500 dark:text-slate-400" aria-hidden="true">·</span>
                         <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
                           {(selectedItem.timeSpentMs / 1000).toFixed(1)}s
                           {selectedItem.limitSec
@@ -1509,7 +1510,7 @@ export function RushPage({
                           type="button"
                           onClick={() => setSelectedReviewOrder(null)}
                           aria-label="Close question review"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                         >
                           <X className="h-4 w-4" />
                         </button>
@@ -1835,18 +1836,26 @@ export function RushPage({
 
       {/* FLASH Setup Configuration Modal */}
       {configOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="flash-setup-title"
+        >
+          <EscapeToClose onClose={() => setConfigOpen(false)} />
           <div className="modal-panel w-full max-w-xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Zap className="h-5 w-5 text-amber-500" />
-                <h2 className="text-lg font-display font-bold text-slate-900 dark:text-white">
+                <h2 id="flash-setup-title" className="text-lg font-display font-bold text-slate-900 dark:text-white">
                   Set up FLASH
                 </h2>
               </div>
               <button
+                type="button"
                 onClick={() => setConfigOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                aria-label="Close FLASH setup"
+                className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1854,10 +1863,11 @@ export function RushPage({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                <label htmlFor="rush-subject" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   Subject
                 </label>
                 <select
+                  id="rush-subject"
                   value={subjectSlug}
                   onChange={(e) => setSubjectSlug(e.target.value as typeof subjectSlug)}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
@@ -1869,10 +1879,11 @@ export function RushPage({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                <label htmlFor="rush-difficulty" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   Difficulty
                 </label>
                 <select
+                  id="rush-difficulty"
                   value={difficulty}
                   onChange={(e) => setDifficulty(e.target.value as typeof difficulty)}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
@@ -1897,10 +1908,11 @@ export function RushPage({
             {subjectMeta && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                  <label htmlFor="rush-area" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                     Area
                   </label>
                   <select
+                    id="rush-area"
                     value={domainId}
                     onChange={(e) => {
                       setDomainId(e.target.value === 'all' ? 'all' : Number(e.target.value));
@@ -1918,10 +1930,11 @@ export function RushPage({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                  <label htmlFor="rush-topics" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                     Topics ({selectedTopicIds.length === 0 ? 'All' : `${selectedTopicIds.length} selected`})
                   </label>
                   <select
+                    id="rush-topics"
                     value={selectedTopicIds[0] || 'all'}
                     onChange={(e) =>
                       setSelectedTopicIds(e.target.value === 'all' ? [] : [Number(e.target.value)])
@@ -1977,6 +1990,7 @@ export function RushPage({
                 <div className="mt-2.5 flex items-center gap-2 text-xs">
                   <span className="text-slate-500 dark:text-slate-400">Custom question count (1–50):</span>
                   <input
+                    aria-label="Custom question count, 1 to 50"
                     type="number"
                     min={1}
                     max={50}

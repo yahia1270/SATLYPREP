@@ -34,6 +34,7 @@ import {
   validateDisplayName,
 } from '../lib/usernameValidation.ts';
 import { getStartingPriceEgp } from '../lib/subscriptionPlans.ts';
+import { EscapeToClose } from '../hooks/useEscapeToClose.ts';
 
 interface BillingData {
   subscription: {
@@ -394,7 +395,7 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <div className="flex items-center justify-between gap-2 mb-1.5">
-              <label className="block text-xs font-medium text-slate-500 dark:text-slate-400">
+              <label htmlFor="account-settings-username" className="block text-xs font-medium text-slate-500 dark:text-slate-400">
                 Username
               </label>
               {usernameCooldown.isLocked && (
@@ -405,6 +406,7 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
               )}
             </div>
             <input
+              id="account-settings-username"
               type="text"
               required
               maxLength={40}
@@ -434,10 +436,11 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+              <label htmlFor="account-settings-wanted-score-400-1600" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
                 Wanted Score (400–1600)
               </label>
               <input
+                id="account-settings-wanted-score-400-1600"
                 type="number"
                 min={400}
                 max={1600}
@@ -448,10 +451,11 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+              <label htmlFor="account-settings-last-score-optional" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
                 Last Score (Optional)
               </label>
               <input
+                id="account-settings-last-score-optional"
                 type="number"
                 min={400}
                 max={1600}
@@ -465,10 +469,11 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+            <label htmlFor="account-settings-next-sat-exam-day" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
               Next SAT Exam Day
             </label>
             <select
+              id="account-settings-next-sat-exam-day"
               value={examSelection}
               onChange={(e) => setExamSelection(e.target.value)}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
@@ -483,6 +488,7 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
             </select>
             {examSelection === 'custom' && (
               <input
+                aria-label="Your SAT date"
                 type="date"
                 value={customExamDate}
                 onChange={(e) => setCustomExamDate(e.target.value)}
@@ -493,10 +499,11 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+              <label htmlFor="account-settings-daily-question-goal" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
                 Daily Question Goal
               </label>
               <input
+                id="account-settings-daily-question-goal"
                 type="number"
                 min={5}
                 max={200}
@@ -506,10 +513,11 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+              <label htmlFor="account-settings-weekly-study-hours" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
                 Weekly Study Hours
               </label>
               <input
+                id="account-settings-weekly-study-hours"
                 type="number"
                 min={1}
                 max={60}
@@ -521,10 +529,11 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+            <label htmlFor="account-settings-grade-level" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
               Grade Level
             </label>
             <select
+              id="account-settings-grade-level"
               value={gradeLevel}
               onChange={(e) => setGradeLevel(e.target.value)}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
@@ -539,10 +548,11 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+            <label htmlFor="account-settings-priority-focus-area" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
               Priority Focus Area
             </label>
             <select
+              id="account-settings-priority-focus-area"
               value={focusSection}
               onChange={(e) =>
                 setFocusSection(e.target.value as 'balanced' | 'reading-writing' | 'math')
@@ -558,10 +568,11 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
           </div>
 
           <div className="sm:col-span-2">
-            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+            <label htmlFor="account-settings-study-goal" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
               Study Goal
             </label>
             <input
+              id="account-settings-study-goal"
               type="text"
               value={studyGoal}
               onChange={(e) => setStudyGoal(e.target.value)}
@@ -943,7 +954,7 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
                       <span className="font-medium text-slate-900 dark:text-slate-100">
                         {p.description.replace(/ (\(|days )via Paymob\)/, (_, a) => (a === '(' ? '' : ' days)')).trim()}
                       </span>
-                      <span className="text-slate-400 ml-2">
+                      <span className="text-slate-500 dark:text-slate-400 ml-2">
                         · {p.billingType === 'recurring' ? 'Recurring' : 'One-Time'}
                         {p.paymentMethod && p.paymentMethod !== 'paymob' ? ` (${p.paymentMethod})` : ''} ·{' '}
                         {new Date(p.paidAt || p.createdAt).toLocaleDateString()}
@@ -1116,7 +1127,7 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
                 type="button"
                 disabled={deleting}
                 onClick={() => setDeleteModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                 aria-label="Cancel deletion"
               >
                 <X className="h-4 w-4" />
@@ -1128,10 +1139,11 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
             </p>
 
             <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+              <label htmlFor="account-settings-type-delete-to-confirm" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
                 Type <span className="font-mono font-bold text-rose-600 dark:text-rose-400">DELETE</span> to confirm
               </label>
               <input
+                id="account-settings-type-delete-to-confirm"
                 type="text"
                 value={deleteConfirmText}
                 onChange={(e) => setDeleteConfirmText(e.target.value)}
@@ -1166,7 +1178,13 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
 
       {/* REFUND POLICY MODAL */}
       {refundPolicyModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Refund policy"
+        >
+          <EscapeToClose onClose={() => setRefundPolicyModalOpen(false)} />
           <div className="modal-panel w-full max-w-2xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-6">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -1185,6 +1203,7 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
               <button
                 type="button"
                 onClick={() => setRefundPolicyModalOpen(false)}
+                aria-label="Close refund policy"
                 className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white p-1"
               >
                 <X className="h-5 w-5" />
