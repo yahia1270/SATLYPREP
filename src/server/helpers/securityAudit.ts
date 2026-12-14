@@ -3,6 +3,7 @@ import { db } from '../../db/index.ts';
 import { securityAuditLogs } from '../../db/schema.ts';
 import { isAdminUser } from './dbPermissions.ts';
 import { sanitizeAuditDetails } from './securityMonitor.ts';
+import { redactSecretParamsInText, redactUrlForLog } from './logRedaction.ts';
 import {
   createRateLimiter,
   getClientIp,
@@ -62,12 +63,14 @@ export async function logSecurityEvent(params: SecurityEventParams): Promise<voi
     // Never store or print secrets (passwords, tokens, tickets, signatures, card data) or raw
     // email addresses inside details, whatever a call site passes in.
     const details = sanitizeAuditDetails(params.details ?? {}) as Record<string, unknown>;
+    // Many call sites pass req.originalUrl; Paymob's signature travels in the query string.
+    const endpoint = redactSecretParamsInText(redactUrlForLog(params.endpoint));
 
     if (params.severity === 'warning' || params.severity === 'alert') {
       console.warn(
         `[SECURITY_AUDIT] severity=${params.severity} event=${params.eventType} userId=${
           resolvedUserId ?? 'anon'
-        } ip=${resolvedIp} endpoint="${params.endpoint}" questions=${qCount}`,
+        } ip=${resolvedIp} endpoint="${endpoint}" questions=${qCount}`,
         details
       );
     }
@@ -78,7 +81,7 @@ export async function logSecurityEvent(params: SecurityEventParams): Promise<voi
       userId: resolvedUserId,
       userEmail: resolvedEmail,
       ipAddress: resolvedIp,
-      endpoint: params.endpoint,
+      endpoint,
       questionCount: qCount,
       detailsJson: details,
     });

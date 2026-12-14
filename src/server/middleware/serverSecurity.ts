@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { getClientIp } from './rateLimit.ts';
 import { createAuditedRateLimiter, logAuditedAlert, logSecurityEvent } from '../helpers/securityAudit.ts';
 import { decideCsrf, isCsrfExemptApiPath, isMutationMethod } from '../helpers/csrf.ts';
+import { redactUrlForLog } from '../helpers/logRedaction.ts';
 import {
   buildEnforcedCsp,
   buildReportOnlyCsp,
@@ -472,7 +473,7 @@ export function apiErrorHandler(
   }
 
   const message = err instanceof Error ? err.message : 'Unexpected server error';
-  console.error(`[API_ERROR] ${req.method} ${req.originalUrl}:`, err);
+  console.error(`[API_ERROR] ${req.method} ${redactUrlForLog(req.originalUrl)}:`, err);
 
   void logSecurityEvent({
     eventType: 'SERVER_ERROR',
