@@ -72,6 +72,8 @@ import {
   isSprQuestionType,
 } from '../../lib/studentProducedResponse.ts';
 import { buildSprHint } from '../../lib/sprHint.ts';
+import { getHiddenTabs } from '../helpers/uiSettings.ts';
+import { practiceStartBlockedByHiddenTabs, sendFeatureHidden } from '../middleware/hiddenTabGuard.ts';
 
 const router = Router();
 
@@ -709,6 +711,15 @@ router.post('/practice/start', requireAuth, sessionStartLimiter, async (req: Aut
       .from(questionAttempts)
       .where(eq(questionAttempts.userId, userId))
       .orderBy(desc(questionAttempts.createdAt));
+
+    // A tab the administrator hid (Question Bank, Saved Questions) is refused here too, not only
+    // in the browser. Retries of already-attempted questions stay allowed for visible pages.
+    const blockedTab = practiceStartBlockedByHiddenTabs(input, {
+      hiddenTabs: await getHiddenTabs(),
+      isAdmin,
+      attemptedQuestionIds: new Set(userAttempts.map((a) => a.questionId)),
+    });
+    if (blockedTab) return sendFeatureHidden(res, blockedTab);
 
     const userBookmarks = await db
       .select({ questionId: bookmarks.questionId })
