@@ -1,0 +1,24 @@
+name: Weekly dependency scan
+# CI already runs the dependency gate on every pull request and push to main. That misses a new
+# advisory published against packages that have not changed, so this runs the same gate weekly.
+# It only reads the lockfile (no install, no database), so it takes about a minute.
+on:
+  schedule:
+    - cron: '0 6 * * 1' # Mondays 06:00 UTC (08:00 Cairo)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: npm audit gate (scheduled)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Dependency security gate (npm audit, lockfile drift)
+        run: node scripts/check-dependencies.mjs

@@ -1,6 +1,7 @@
 // Dependency security gate (V-18). Run before releases / in CI:
 //   node scripts/check-dependencies.mjs
 // Fails when:
+//  0. npm audit could not run at all (fails closed instead of reporting zero),
 //  1. npm audit reports any HIGH or CRITICAL advisory (all dependencies, incl. transitive),
 //  2. any audit finding remains in the production tree (--omit=dev),
 //  3. a second lockfile (bun.lock) resolves key packages differently from package-lock.json,
@@ -23,7 +24,14 @@ const npm = (args) => {
 // 1 + 2. npm audit
 for (const [label, extra] of [['all dependencies', []], ['production dependencies', ['--omit=dev']]]) {
   const report = JSON.parse(npm(['audit', '--package-lock-only', '--json', ...extra]) || '{}');
-  const v = report.metadata?.vulnerabilities || {};
+  // Fail closed: if the audit could not run (registry down, network error), npm prints an
+  // error object with no counts. Treating that as "0 advisories" would pass the gate silently.
+  if (report.error || !report.metadata?.vulnerabilities) {
+    problems.push(`${label}: npm audit did not run (${report.message || report.error?.summary || 'no result'}); retry the job`);
+    console.log(`npm audit, ${label}: did not run`);
+    continue;
+  }
+  const v = report.metadata.vulnerabilities;
   const names = Object.entries(report.vulnerabilities || {}).map(([n, x]) => `${n} (${x.severity})`);
   console.log(`npm audit, ${label}:`, JSON.stringify(v));
   if ((v.high || 0) + (v.critical || 0) > 0) problems.push(`${label}: high/critical advisories: ${names.join(', ')}`);
@@ -39,7 +47,7 @@ if (fs.existsSync(bunPath)) {
   for (const name of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies, ...(pkg.overrides || {}) })) {
     const npmV = lock.packages?.[`node_modules/${name}`]?.version;
     const m = new RegExp(`"${name.replace(/[/.@-]/g, (c) => `\\${c}`)}": \\["${name.replace(/[/.@-]/g, (c) => `\\${c}`)}@([^"]+)"`).exec(bun);
-    if (npmV && m && m[1] !== npmV) problems.push(`lockfiles disagree on ${name}: package-lock ${npmV} vs bun.lock ${m[1]}`);
+    if (npmV && m && m[1] !== npmV) problems.push(`lockfiles disagree on ${name}: package-lock ${npmV} vs bun.lock ${m[1]} (run \`bun install\` on this branch and commit bun.lock)`);
   }
 }
 

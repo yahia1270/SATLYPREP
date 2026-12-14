@@ -1,0 +1,33 @@
+# Dependabot config. Free for private repos.
+# It only takes effect once Dependabot alerts and Dependabot security updates are switched on in
+# GitHub: Settings -> Code security (or "Advanced Security") -> Dependabot. See
+# docs/security/DEPENDENCY_SCANNING.md.
+version: 2
+updates:
+  # npm: security fixes only. A pull request opens when a package has a known advisory and a
+  # fixed version exists. Routine version bumps are off (open-pull-requests-limit: 0), because
+  # every direct-dependency bump also needs bun.lock regenerated, and that would be weekly noise.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "08:00"
+      timezone: Africa/Cairo
+    open-pull-requests-limit: 0
+    labels: [dependencies, security]
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  # GitHub Actions used by CI (actions/checkout, setup-node, ...): one grouped PR a month.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    labels: [dependencies]
+    groups:
+      actions:
+        patterns: ["*"]
