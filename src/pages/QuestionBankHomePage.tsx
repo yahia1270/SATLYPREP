@@ -126,7 +126,7 @@ function TopicAccuracyList({
                 <div className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
                   {t.topicName}
                 </div>
-                <div className="text-[11px] text-slate-400 tabular-nums">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                   {t.attempts} {t.attempts === 1 ? 'attempt' : 'attempts'}
                 </div>
               </div>

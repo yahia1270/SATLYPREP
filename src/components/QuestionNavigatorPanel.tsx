@@ -152,7 +152,7 @@ export function QuestionNavigatorPanel({
             type="button"
             onClick={onClose}
             aria-label="Close navigator"
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-1 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="h-4 w-4" />
           </button>
@@ -213,7 +213,7 @@ export function QuestionNavigatorPanel({
               <span>Group by answer status</span>
             </button>
 
-            <span className="text-[11px] font-mono tabular-nums text-slate-400">
+            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
               {items.length} questions
             </span>
           </div>
@@ -231,7 +231,7 @@ export function QuestionNavigatorPanel({
                     <span className="font-semibold text-slate-700 dark:text-slate-300">
                       {group.label}
                     </span>
-                    <span className="font-mono tabular-nums text-slate-400">
+                    <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
                       {groupItems.length}
                     </span>
                   </div>

@@ -238,7 +238,7 @@ export function AuthModal() {
             disabled={busy}
             onClick={closeAuthModal}
             aria-label="Close authentication modal"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="h-4 w-4" />
           </button>
@@ -330,7 +330,7 @@ export function AuthModal() {
 
             <div className="relative flex items-center justify-center">
               <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
-              <span className="px-3 bg-white dark:bg-slate-900 text-[11px] font-medium uppercase tracking-wider text-slate-400 shrink-0">
+              <span className="px-3 bg-white dark:bg-slate-900 text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
                 or email &amp; password
               </span>
               <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
@@ -365,12 +365,13 @@ export function AuthModal() {
           <form onSubmit={handleSubmit} className="space-y-3.5">
             {mode === 'signup' && (
               <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                <label htmlFor="auth-your-name" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                   Your name
                 </label>
                 <div className="relative">
                   <UserIcon className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
+                    id="auth-your-name"
                     type="text"
                     required
                     maxLength={40}
@@ -384,12 +385,13 @@ export function AuthModal() {
             )}
 
             <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+              <label htmlFor="auth-email" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                 Email
               </label>
               <div className="relative">
                 <Mail className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
+                  id="auth-email"
                   type="email"
                   required
                   autoComplete="email"
@@ -404,7 +406,7 @@ export function AuthModal() {
             {mode !== 'reset' && (
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  <label htmlFor="auth-password" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                     Password
                   </label>
                   {mode === 'signin' && (
@@ -420,6 +422,7 @@ export function AuthModal() {
                 <div className="relative">
                   <Lock className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
+                    id="auth-password"
                     type={showPassword ? 'text' : 'password'}
                     required
                     autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
@@ -432,7 +435,7 @@ export function AuthModal() {
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -443,12 +446,13 @@ export function AuthModal() {
             {mode === 'signup' && (
               <>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                  <label htmlFor="auth-type-password-again" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                     Type password again
                   </label>
                   <div className="relative">
                     <KeyRound className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
+                      id="auth-type-password-again"
                       type={showPassword ? 'text' : 'password'}
                       required
                       autoComplete="new-password"

@@ -16,6 +16,9 @@
 
   /* Harmonize core Tailwind scales with production brand tokens */
   --color-slate-50: #F4F7FC;
+  /* Slightly darker than Tailwind's default so small grey text passes WCAG AA (4.5:1) on white,
+   * the #F4F7FC page background and the #E9EFF8 sidebar. */
+  --color-slate-500: #58687e;
   --color-slate-800: #163056;
   --color-slate-900: #0B1F3B;
   --color-slate-950: #071426;
@@ -95,6 +98,12 @@ summary:focus-visible,
 [tabindex]:focus-visible {
   outline: 2px solid #2563EB;
   outline-offset: 2px;
+}
+/* Containers that only receive focus from script (the main area after "Skip to main content",
+ * a page heading after navigation) don't need a ring around the whole block. */
+main[tabindex='-1']:focus-visible,
+h1[tabindex='-1']:focus-visible {
+  outline: none;
 }
 /* Answer-choice rows show focus as a ring on the whole row instead (see QuestionEngineModal),
  * so the inner button's offset outline doesn't overlap the row border. */

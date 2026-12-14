@@ -63,7 +63,7 @@ export function QuestionNotesPanel({
             type="button"
             onClick={onClose}
             aria-label="Close notes"
-            className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800"
+            className="p-1 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -71,6 +71,7 @@ export function QuestionNotesPanel({
       </div>
 
       <textarea
+        aria-label="Your note for this question"
         value={noteText}
         onChange={(e) => onChangeNote(e.target.value)}
         onBlur={onBlurNote}

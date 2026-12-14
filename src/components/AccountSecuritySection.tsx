@@ -375,6 +375,7 @@ export function AccountSecuritySection() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <input
+              aria-label="Current password"
               type={showPasswords ? 'text' : 'password'}
               required
               autoComplete="current-password"
@@ -384,6 +385,7 @@ export function AccountSecuritySection() {
               className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
             />
             <input
+              aria-label="New password"
               type={showPasswords ? 'text' : 'password'}
               required
               autoComplete="new-password"
@@ -393,6 +395,7 @@ export function AccountSecuritySection() {
               className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
             />
             <input
+              aria-label="Type new password again"
               type={showPasswords ? 'text' : 'password'}
               required
               autoComplete="new-password"
@@ -412,7 +415,7 @@ export function AccountSecuritySection() {
                 <span
                   key={c.id}
                   className={`inline-flex items-center gap-1 ${
-                    c.met ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+                    c.met ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
                   }`}
                 >
                   <Check className="h-3 w-3" />
@@ -608,11 +611,12 @@ export function AccountSecuritySection() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-900 dark:text-white mb-1">
+                    <label htmlFor="two-factor-enable-code" className="block text-xs font-semibold text-slate-900 dark:text-white mb-1">
                       2. Enter the 6-digit code from your app to activate
                     </label>
                     <div className="flex flex-wrap items-center gap-2">
                       <input
+                        id="two-factor-enable-code"
                         type="text"
                         required
                         inputMode="numeric"
@@ -700,6 +704,7 @@ export function AccountSecuritySection() {
               className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center gap-3"
             >
               <input
+                aria-label="Authenticator code to make new backup codes"
                 type="text"
                 required
                 value={regenCode}
@@ -724,6 +729,7 @@ export function AccountSecuritySection() {
               className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center gap-3"
             >
               <input
+                aria-label="Authenticator or backup code to turn off two-step sign-in"
                 type="text"
                 required
                 value={disableCode}

@@ -701,7 +701,12 @@ export function QuestionEngineModal({
         : 0;
 
     return (
-      <div className="fixed inset-0 z-50 flex flex-col bg-[#F4F7FC] dark:bg-[#071426] text-[#0B1F3B] dark:text-slate-100">
+      <div
+        className="fixed inset-0 z-50 flex flex-col bg-[#F4F7FC] dark:bg-[#071426] text-[#0B1F3B] dark:text-slate-100"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Practice results"
+      >
         <div className="flex items-center justify-between px-5 sm:px-8 py-3.5 border-b border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B]">
           <button
             onClick={() => {
@@ -791,7 +796,7 @@ export function QuestionEngineModal({
                         </span>
                       )
                     ) : (
-                      <span className="text-xs text-slate-400 shrink-0">Skipped</span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0">Skipped</span>
                     )}
                   </div>
                 );
@@ -848,7 +853,12 @@ export function QuestionEngineModal({
   if (!currentQ) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#F4F7FC] dark:bg-[#071426] text-[#0B1F3B] dark:text-slate-100">
+    <div
+      className="fixed inset-0 z-50 flex flex-col bg-[#F4F7FC] dark:bg-[#071426] text-[#0B1F3B] dark:text-slate-100"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Practice questions"
+    >
       {/* Full-Screen Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 sm:px-8 py-3 border-b border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B] shrink-0">
         {/* Left: exit + question counter + meta. Wraps under the tools instead of overlapping them. */}
@@ -905,7 +915,7 @@ export function QuestionEngineModal({
               {currentQ.difficulty}
             </span>
             {currentQ.communityStats && currentQ.communityStats.avgAccuracyPct !== null && (
-              <span className="hidden md:inline text-slate-400 dark:text-slate-500 tabular-nums">
+              <span className="hidden md:inline text-slate-500 dark:text-slate-400 tabular-nums">
                 {' '}
                 · Students Avg:{' '}
                 {currentQ.communityStats.avgTimeSec !== null
@@ -1210,6 +1220,7 @@ export function QuestionEngineModal({
                         <button
                           type="button"
                           disabled={!isClickable}
+                          aria-pressed={isClickable ? isSelected : undefined}
                           onClick={() => isClickable && setSelectedChoice(choice.label)}
                           className={`choice-btn flex-1 min-w-0 flex items-start gap-3 text-left p-3.5 rounded-xl ${
                             isClickable ? 'cursor-pointer' : 'cursor-default'
@@ -1227,13 +1238,19 @@ export function QuestionEngineModal({
                             }`}
                           >
                             {isCorrectChoice ? (
-                              <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                              <Check className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />
                             ) : isCheckedWrong ? (
-                              <X className="h-3.5 w-3.5 stroke-[2.5]" />
+                              <X className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />
                             ) : (
                               choice.label
                             )}
                           </span>
+                          {/* The letter is swapped for an icon once checked; screen readers still hear both. */}
+                          {(isCorrectChoice || isCheckedWrong) && (
+                            <span className="sr-only">
+                              {`Choice ${choice.label}, ${isCorrectChoice ? 'correct answer' : 'wrong answer'}: `}
+                            </span>
+                          )}
 
                           <div className="flex-1 min-w-0 pt-0.5">
                             <div
@@ -1330,7 +1347,7 @@ export function QuestionEngineModal({
                     explanationStepsLocked={currentProgress.explanationStepsLocked}
                     resetKey={`${sessionId}-${currentQ.id}`}
                   />
-                  <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-slate-400 dark:text-slate-500">
+                  <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                     <span>Code: {currentQ.code}</span>
                     {profile?.role === 'admin' && (
                       <button

@@ -324,7 +324,7 @@ export function DailyChallengePopup() {
                 type="button"
                 onClick={dismissPopup}
                 aria-label="Close daily challenge popup"
-                className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="shrink-0 p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -482,7 +482,7 @@ export function DailyQuestionsSection() {
               <h2 className="text-base font-display font-bold text-[#0B1F3B] dark:text-white">
                 Daily Questions · Reading &amp; Writing + Math
               </h2>
-              <span className="text-xs font-mono text-slate-400 dark:text-slate-500">
+              <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
                 {daily.dateKey}
               </span>
             </div>

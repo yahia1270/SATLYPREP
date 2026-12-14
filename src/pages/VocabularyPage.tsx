@@ -337,7 +337,7 @@ export function VocabularyPage({ subTab, onNavigate }: VocabularyPageProps) {
                           {w.partOfSpeech}
                         </span>
                       </div>
-                      <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                      <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
                         {w.difficulty}
                       </span>
                     </div>

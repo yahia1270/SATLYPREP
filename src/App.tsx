@@ -24,6 +24,14 @@ import { AuthModal } from './components/AuthModal.tsx';
 import { TrialActivationModal } from './components/TrialActivationModal.tsx';
 import { lazyWithRetry } from './lib/lazyWithRetry.ts';
 import { PageErrorBoundary } from './components/PageErrorBoundary.tsx';
+import { NotFoundPage } from './pages/NotFoundPage.tsx';
+import {
+  hashRouteForPath,
+  isInPageHash,
+  isKnownPagePath,
+  isPaymentResultPath,
+  resolveLocation,
+} from './lib/siteRoutes.ts';
 
 // Lazy: pulls in the question engine, KaTeX and annotation code, which shouldn't block first paint.
 const DailyChallengePopup = lazyWithRetry(() =>
@@ -81,36 +89,6 @@ const VocabularyPage = lazyWithRetry(() =>
   import('./pages/VocabularyPage.tsx').then((m) => ({ default: m.VocabularyPage }))
 );
 
-const VALID_ROUTES: NavRoute[] = [
-  'dashboard',
-  'question-bank',
-  'question-bank-rw',
-  'question-bank-math',
-  'vocabulary',
-  'vocabulary/dashboard',
-  'vocabulary/learn',
-  'vocabulary/practice',
-  'vocabulary/flashcards',
-  'vocabulary/matching',
-  'vocabulary/my-words',
-  'vocabulary/progress',
-  'rush',
-  'tests',
-  'progress',
-  'saved',
-  'planner',
-  'student-grades',
-  'referral',
-  'settings',
-  'subscribe',
-  'payment-result',
-  'admin',
-  'review-bank',
-  'review-bank-rw',
-  'review-bank-math',
-  'terms',
-  'privacy',
-];
 
 function parsePaymentResultIdFromLocation(): number | null {
   if (typeof window === 'undefined') return null;
@@ -129,11 +107,10 @@ function parsePaymentResultIdFromLocation(): number | null {
 
 function getInitialRoute(): NavRoute {
   if (typeof window === 'undefined') return 'dashboard';
-  if (/^\/payment-result(\/\d+)?\/?$/.test(window.location.pathname)) {
-    return 'payment-result';
-  }
-  const hash = window.location.hash.replace('#', '') as NavRoute;
-  return VALID_ROUTES.includes(hash) ? hash : 'dashboard';
+  // A screen name typed as a path (/subscribe) opens that screen (the server redirects too).
+  const typedRoute = hashRouteForPath(window.location.pathname);
+  if (typedRoute) return typedRoute;
+  return resolveLocation(window.location.pathname, window.location.hash);
 }
 
 function SatlyShell() {
@@ -249,20 +226,29 @@ function SatlyShell() {
   };
 
   useEffect(() => {
+    // Turn a screen name typed as a path (/subscribe) into the app's own address (/#subscribe).
+    const typedRoute = hashRouteForPath(window.location.pathname);
+    if (typedRoute) {
+      window.history.replaceState({}, '', `/${window.location.search}#${typedRoute}`);
+    }
+  }, []);
+
+  useEffect(() => {
     const syncLocation = () => {
-      if (/^\/payment-result(\/\d+)?\/?$/.test(window.location.pathname)) {
+      const { pathname, hash } = window.location;
+      if (isPaymentResultPath(pathname)) {
         setPaymentResultId(parsePaymentResultIdFromLocation());
         setRushFocusMode(false);
         setActiveRoute('payment-result');
         return;
       }
-      const hash = window.location.hash.replace('#', '') as NavRoute;
-      if (VALID_ROUTES.includes(hash)) {
-        if (hash !== 'rush') {
-          setRushFocusMode(false);
-        }
-        setActiveRoute(hash);
+      // In-page links (#main-content, #menu) and a bare "#" keep the current screen.
+      if (isKnownPagePath(pathname) && isInPageHash(hash)) return;
+      const next = resolveLocation(pathname, hash);
+      if (next !== 'rush') {
+        setRushFocusMode(false);
       }
+      setActiveRoute(next);
     };
     window.addEventListener('hashchange', syncLocation);
     window.addEventListener('popstate', syncLocation);
@@ -360,6 +346,8 @@ function SatlyShell() {
         return <PaymentResultPage paymentId={paymentResultId} onNavigate={navigate} />;
       case 'admin':
         return <AdminDashboardPage onNavigate={navigate} />;
+      case 'not-found':
+        return <NotFoundPage onNavigate={navigate} />;
       case 'review-bank':
         return profile?.role === 'admin' ? (
           <ReviewBankHomePage onNavigate={navigate} />
@@ -712,12 +700,13 @@ function SatlyShell() {
             )}
 
             <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+              <label htmlFor="email-login-code" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
                 6-Digit Verification Code
               </label>
               <div className="relative">
                 <KeyRound className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
+                  id="email-login-code"
                   type="text"
                   inputMode="numeric"
                   autoComplete="one-time-code"
@@ -799,12 +788,13 @@ function SatlyShell() {
             )}
 
             <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+              <label htmlFor="admin-two-factor-code" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
                 Authenticator Code or Recovery Backup Code
               </label>
               <div className="relative">
                 <KeyRound className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
+                  id="admin-two-factor-code"
                   type="text"
                   required
                   autoFocus
@@ -945,7 +935,7 @@ function SatlyShell() {
                 disabled={endingRushEarly}
                 onClick={() => setPendingNavRoute(null)}
                 aria-label="Stay in FLASH session"
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                className="p-1 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1124,7 +1114,7 @@ function SatlyShell() {
                 type="button"
                 onClick={dismissSessionTimedOutNotice}
                 aria-label="Close session timeout notice"
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
               >
                 <X className="h-4 w-4" />
               </button>

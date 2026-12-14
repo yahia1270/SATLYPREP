@@ -530,7 +530,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                               <div className="text-lg font-display font-bold tabular-nums text-slate-900 dark:text-white">
                                 {price(exam.priceEgp)}
                               </div>
-                              <div className="text-[11px] text-slate-400 dark:text-slate-500">
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
                                 Until test day
                               </div>
                             </div>
@@ -588,7 +588,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
               <>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-500 dark:text-slate-400">Full price</span>
-                  <span className="font-mono line-through tabular-nums text-slate-400 dark:text-slate-500">
+                  <span className="font-mono line-through tabular-nums text-slate-500 dark:text-slate-400">
                     {price(appliedDiscount.originalPriceEgp)}
                   </span>
                 </div>

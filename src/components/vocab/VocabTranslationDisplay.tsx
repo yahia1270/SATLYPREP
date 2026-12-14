@@ -84,6 +84,7 @@ export function VocabTranslationDisplay({
             )}
           </div>
           <p
+            lang={preferredLanguage}
             dir={langMeta.dir}
             className="text-base font-medium text-slate-900 dark:text-white leading-relaxed"
           >
@@ -121,6 +122,7 @@ export function VocabTranslationDisplay({
                 {lang.label} · {lang.nativeLabel}
               </div>
               <div
+                lang={lang.code}
                 dir={lang.dir}
                 className="text-sm font-medium text-slate-900 dark:text-slate-100 mt-0.5"
               >

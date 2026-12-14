@@ -97,7 +97,7 @@ export function TopPromoBanner({ onNavigate }: TopPromoBannerProps) {
         <span className="inline-flex items-center gap-1.5 font-medium text-slate-100">
           <Tag className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" />
           <span>{titlePrefix}</span>
-          <span aria-hidden="true" className="text-slate-400">·</span>
+          <span aria-hidden="true" className="text-slate-500 dark:text-slate-400">·</span>
           <span className="text-[#F59E0B] font-semibold">{priceText(discountText)}</span>
         </span>
         <span aria-hidden="true" className="text-slate-500">·</span>

@@ -39,7 +39,7 @@ export function WatermarkedGradeImage({
     >
       {loadFailed ? (
         <div className="w-full h-full min-h-[220px] flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-900 dark:to-slate-950">
-          <Award className="h-8 w-8 text-slate-400 dark:text-slate-500 mb-2" />
+          <Award className="h-8 w-8 text-slate-400 dark:text-slate-400 mb-2" />
           <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
             {studentName || 'Student Score Report'}
           </p>

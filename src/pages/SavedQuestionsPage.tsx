@@ -438,6 +438,7 @@ export function SavedQuestionsPage() {
           <div className="relative">
             <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
+              aria-label="Search saved questions"
               type="text"
               placeholder="Search prompt, topic, code..."
               value={searchQuery}
@@ -446,6 +447,7 @@ export function SavedQuestionsPage() {
             />
           </div>
           <select
+            aria-label="Filter by subject"
             value={subjectFilter}
             onChange={(e) => setSubjectFilter(e.target.value as typeof subjectFilter)}
             className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm"
@@ -455,6 +457,7 @@ export function SavedQuestionsPage() {
             <option value="math">Math</option>
           </select>
           <select
+            aria-label="Filter by difficulty"
             value={difficultyFilter}
             onChange={(e) => setDifficultyFilter(e.target.value as typeof difficultyFilter)}
             className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm"
@@ -558,7 +561,7 @@ export function SavedQuestionsPage() {
                       <button
                         onClick={() => removeBookmark(b.questionId)}
                         title="Remove bookmark"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                        className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>

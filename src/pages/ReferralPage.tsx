@@ -603,6 +603,7 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
 
           <form onSubmit={handleClaimManualCode} className="flex flex-col sm:flex-row gap-2.5">
             <input
+              aria-label={"Friend's invite code"}
               type="text"
               placeholder="e.g. SATLY-7K4M9P"
               value={claimCodeInput}
@@ -792,7 +793,7 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
                             +{row.rewardDaysGranted} days
                           </span>
                         ) : (
-                          <span className="text-slate-400 dark:text-slate-500 font-medium">
+                          <span className="text-slate-500 dark:text-slate-400 font-medium">
                             0 / +{rewardDaysPerSignup}d
                           </span>
                         )}

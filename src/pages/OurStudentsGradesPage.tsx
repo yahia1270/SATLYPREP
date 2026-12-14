@@ -245,6 +245,7 @@ export function OurStudentsGradesPage() {
         <div className="relative w-full sm:w-72">
           <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
+            aria-label="Search students or exam sessions"
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -396,7 +397,7 @@ export function OurStudentsGradesPage() {
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-slate-400 tabular-nums">
+                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                   {[
                     activeLightboxItem.examSession || null,
                     activeLightboxItem.rwScore ? `${activeLightboxItem.rwScore} R&W` : null,

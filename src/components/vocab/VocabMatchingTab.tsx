@@ -222,10 +222,11 @@ export function VocabMatchingTab({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                <label htmlFor="vocab-matching-match-mode" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   Match Mode
                 </label>
                 <select
+                  id="vocab-matching-match-mode"
                   value={matchType}
                   onChange={(e) => setMatchType(e.target.value as 'definition' | 'synonym')}
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
@@ -236,10 +237,11 @@ export function VocabMatchingTab({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                <label htmlFor="vocab-matching-word-scope" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   Word Scope
                 </label>
                 <select
+                  id="vocab-matching-word-scope"
                   value={scope}
                   onChange={(e) =>
                     setScope(e.target.value as 'all' | 'saved' | 'learning' | 'due')
@@ -272,7 +274,7 @@ export function VocabMatchingTab({
                   aria-label="Pairs per round"
                   className="w-full accent-blue-600"
                 />
-                <div className="flex justify-between text-[11px] text-slate-400 font-mono">
+                <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono">
                   <span>5</span>
                   <span>8</span>
                   <span>10</span>

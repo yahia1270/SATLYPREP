@@ -99,7 +99,7 @@ export function ExamStartWizardModal({
             onClick={onClose}
             disabled={starting}
             aria-label="Close"
-            className="p-1.5 -mr-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+            className="p-1.5 -mr-1 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
@@ -202,7 +202,7 @@ export function ExamStartWizardModal({
                           {name}
                         </span>
                       </div>
-                      <span className="text-xs font-mono tabular-nums text-slate-400 whitespace-nowrap shrink-0">
+                      <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
                         {mod.questionCount} Qs · {mod.durationMinutes}m
                       </span>
                     </button>

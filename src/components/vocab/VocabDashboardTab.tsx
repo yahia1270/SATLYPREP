@@ -286,7 +286,7 @@ export function VocabDashboardTab({
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-base font-display font-bold text-slate-900 dark:text-white">
             <span className="tabular-nums">{learned}</span>
-            <span className="text-slate-400 font-normal"> of </span>
+            <span className="text-slate-500 dark:text-slate-400 font-normal"> of </span>
             <span className="tabular-nums">{totalWords}</span>
             <span className="text-slate-500 dark:text-slate-400 font-normal text-sm"> words learned</span>
           </h3>

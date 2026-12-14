@@ -206,10 +206,11 @@ export function StudyPlannerPage() {
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="sm:col-span-2">
-            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+            <label htmlFor="study-planner-plan-name" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
               Plan name
             </label>
             <input
+              id="study-planner-plan-name"
               type="text"
               value={plan.title}
               onChange={(e) => setPlan({ ...plan, title: e.target.value })}
@@ -218,10 +219,11 @@ export function StudyPlannerPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+            <label htmlFor="study-planner-your-sat-date" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
               Your SAT date
             </label>
             <input
+              id="study-planner-your-sat-date"
               type="date"
               value={plan.targetDate || ''}
               onChange={(e) => setPlan({ ...plan, targetDate: e.target.value || null })}
@@ -230,10 +232,11 @@ export function StudyPlannerPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+            <label htmlFor="study-planner-hours-per-week" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
               Hours per week
             </label>
             <input
+              id="study-planner-hours-per-week"
               type="number"
               min={1}
               max={60}
@@ -281,6 +284,7 @@ export function StudyPlannerPage() {
 
         <form onSubmit={addTask} className="flex flex-wrap gap-2">
           <input
+            aria-label="New study task"
             type="text"
             placeholder="Add a study task (e.g., 20 Craft & Structure questions)..."
             value={newTaskTitle}
@@ -288,6 +292,7 @@ export function StudyPlannerPage() {
             className="flex-1 min-w-[220px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
           />
           <select
+            aria-label="Subject for the new task"
             value={newTaskSubject}
             onChange={(e) => setNewTaskSubject(e.target.value as StudyTask['subject'])}
             className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
@@ -297,6 +302,7 @@ export function StudyPlannerPage() {
             <option value="math">Math</option>
           </select>
           <select
+            aria-label="Day for the new task"
             value={newTaskDay}
             onChange={(e) => setNewTaskDay(e.target.value)}
             className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
@@ -339,7 +345,7 @@ export function StudyPlannerPage() {
                     <p
                       className={`text-sm font-medium truncate ${
                         task.completed
-                          ? 'line-through text-slate-400 dark:text-slate-500'
+                          ? 'line-through text-slate-500 dark:text-slate-400'
                           : 'text-slate-900 dark:text-slate-100'
                       }`}
                     >
@@ -357,7 +363,7 @@ export function StudyPlannerPage() {
                 </button>
                 <button
                   onClick={() => deleteTask(task.id)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                  className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                   aria-label="Delete task"
                 >
                   <Trash2 className="h-4 w-4" />

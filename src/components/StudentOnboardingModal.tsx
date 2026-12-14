@@ -489,7 +489,7 @@ export function StudentOnboardingModal() {
               <span className="font-mono text-5xl font-bold text-blue-600 dark:text-blue-400 tabular-nums">
                 {clampedTarget}
               </span>
-              <span className="text-sm text-slate-400 ml-1">/ 1600</span>
+              <span className="text-sm text-slate-500 dark:text-slate-400 ml-1">/ 1600</span>
             </div>
             <input
               type="range"
@@ -710,7 +710,7 @@ export function StudentOnboardingModal() {
                 htmlFor="survey-study-goal"
                 className="text-xs font-semibold text-slate-600 dark:text-slate-300 block mb-1"
               >
-                A note about your goal <span className="font-normal text-slate-400">(optional)</span>
+                A note about your goal <span className="font-normal text-slate-500 dark:text-slate-400">(optional)</span>
               </label>
               <input
                 id="survey-study-goal"
@@ -767,7 +767,7 @@ export function StudentOnboardingModal() {
                   disabled={submitting}
                   onClick={handleDismissOrClose}
                   aria-label="Close survey"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   <X className="h-4 w-4" />
                 </button>
