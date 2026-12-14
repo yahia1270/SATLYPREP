@@ -20,6 +20,7 @@ import realtimeRoutes from './src/server/routes/realtime.ts';
 import { studentGradesRouter } from './src/server/routes/studentGrades.ts';
 import vocabRoutes from './src/server/routes/vocab.ts';
 import { resolveTrustProxyConfig } from './src/server/middleware/rateLimit.ts';
+import { createCspReportRouter } from './src/server/middleware/contentSecurityPolicy.ts';
 import { createHiddenTabGuard } from './src/server/middleware/hiddenTabGuard.ts';
 import { getHiddenTabs } from './src/server/helpers/uiSettings.ts';
 import { validatePaymobEnv } from './src/server/services/paymob.ts';
@@ -158,6 +159,8 @@ async function startServer() {
     return globalApiDdosLimiter(req, res, next);
   });
   app.use('/api', wafGuardMiddleware);
+  // Browsers post Content Security Policy violation reports here (logged as CSP_VIOLATION).
+  app.use(createCspReportRouter());
 
   // Health check
   app.get('/api/health', (_req, res) => {

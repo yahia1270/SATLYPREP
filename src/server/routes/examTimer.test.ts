@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import test, { after, before } from 'node:test';
+import { withCsrf } from '../testing/csrf.ts';
 
 // Server-side exam module deadlines. Elapsed time is simulated by moving the attempt's
 // server-side moduleStartedAt into the past (the only clock the server trusts).
@@ -39,7 +40,7 @@ async function student(label: string) {
 async function call(cookie: string, path: string, body?: unknown) {
   const res = await fetch(base + path, {
     method: body !== undefined ? 'POST' : 'GET',
-    headers: { 'User-Agent': UA, 'X-Requested-With': 'XMLHttpRequest', Cookie: cookie, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    headers: withCsrf({ 'User-Agent': UA, 'X-Requested-With': 'XMLHttpRequest', Cookie: cookie, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }),
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   return { status: res.status, json: (await res.json().catch(() => ({}))) as Record<string, any> };

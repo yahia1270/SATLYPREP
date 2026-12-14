@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import test, { after, before } from 'node:test';
+import { withCsrf } from '../server/testing/csrf.ts';
 
 // Signing out must end the sign-in, not just delete the cookie: a Firebase ID token (and the
 // refresh token that mints new ones) from a signed-out sign-in must no longer call the API with a
@@ -49,7 +50,7 @@ async function call(
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   const res = await fetch(base + path, {
     method: opts.method || 'GET',
-    headers,
+    headers: withCsrf(headers),
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;

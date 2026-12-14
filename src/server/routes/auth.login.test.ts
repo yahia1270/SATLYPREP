@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import test, { after, before } from 'node:test';
+import { withCsrf } from '../testing/csrf.ts';
 
 // Server-side enforcement of sign-in / registration protections. Simulates attackers who call
 // Firebase Auth directly (skipping the app's login/register checks) and then present the
@@ -48,7 +49,7 @@ async function call(path: string, opts: { bearer?: string; cookie?: string; meth
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   const res = await fetch(base + path, {
     method: opts.method || (opts.body !== undefined ? 'POST' : 'GET'),
-    headers,
+    headers: withCsrf(headers),
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
