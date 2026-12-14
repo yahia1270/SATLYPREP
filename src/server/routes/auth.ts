@@ -264,7 +264,7 @@ router.post('/login-attempt', async (req, res) => {
   // Overall throughput per IP. Each sign-in makes 2 calls (check + success), and a class on one
   // school or carrier-NAT IP shares this budget, so it is generous; per-account limits below
   // (login-fail, login-check, keyed IP + email) and recordLoginFailure stop guessing.
-  const ipBudget = consumeRateLimit({
+  const ipBudget = await consumeRateLimit({
     bucket: 'login-ip',
     key: ip,
     maxAttempts: LOGIN_ATTEMPT_PER_IP,
@@ -290,15 +290,14 @@ router.post('/login-attempt', async (req, res) => {
   }
 
   if (parsed.data.action === 'success') {
-    clearRateLimit('login-fail', attemptKey);
-    clearRateLimit('login-check', attemptKey);
+    await Promise.all([clearRateLimit('login-fail', attemptKey), clearRateLimit('login-check', attemptKey)]);
     return res.json({ allowed: true });
   }
 
   if (parsed.data.action === 'failure') {
     // Detects credential stuffing / distributed guessing across accounts and networks.
     recordLoginFailure({ ip, email: normEmail, emit: monitorEmitter({ req }) });
-    const failBudget = consumeRateLimit({
+    const failBudget = await consumeRateLimit({
       bucket: 'login-fail',
       key: attemptKey,
       maxAttempts: 5,
@@ -331,7 +330,7 @@ router.post('/login-attempt', async (req, res) => {
   }
 
   // action === 'check' — check both prior failure lockout (without incrementing) and check frequency
-  const failPeek = consumeRateLimit({
+  const failPeek = await consumeRateLimit({
     bucket: 'login-fail',
     key: attemptKey,
     maxAttempts: 5,
@@ -351,7 +350,7 @@ router.post('/login-attempt', async (req, res) => {
     });
   }
 
-  const checkBudget = consumeRateLimit({
+  const checkBudget = await consumeRateLimit({
     bucket: 'login-check',
     key: attemptKey,
     maxAttempts: 15,
@@ -415,13 +414,13 @@ router.post('/register-attempt', async (req, res) => {
   const normEmail = parsed.data.email.toLowerCase();
   const canonicalEmail = canonicalizeEmail(normEmail);
 
-  const ipBudget = consumeRateLimit({
+  const ipBudget = await consumeRateLimit({
     bucket: 'register-ip',
     key: ip,
     maxAttempts: 8,
     windowMs: 60 * 60 * 1000,
   });
-  const emailBudget = consumeRateLimit({
+  const emailBudget = await consumeRateLimit({
     bucket: 'register-email',
     key: canonicalEmail || normEmail,
     maxAttempts: 4,
@@ -567,7 +566,7 @@ router.post('/register-attempt', async (req, res) => {
 });
 
 // 3. Strictly rate-limited password-reset guard (max 3 per 15 min per IP + email)
-router.post('/password-reset', (req, res) => {
+router.post('/password-reset', async (req, res) => {
   const schema = z.object({
     email: z.string().trim().email().max(200),
   });
@@ -579,18 +578,17 @@ router.post('/password-reset', (req, res) => {
   const ip = getClientIp(req);
   const normEmail = parsed.data.email.toLowerCase();
 
-  const perTarget = consumeRateLimit({
+  const [perTarget, perIp] = await Promise.all([consumeRateLimit({
     bucket: 'password-reset',
     key: `${ip}:${normEmail}`,
     maxAttempts: 3,
     windowMs: 15 * 60 * 1000,
-  });
-  const perIp = consumeRateLimit({
+  }), consumeRateLimit({
     bucket: 'password-reset-ip',
     key: ip,
     maxAttempts: 6,
     windowMs: 15 * 60 * 1000,
-  });
+  })]);
 
   const blocked = !perTarget.allowed ? perTarget : !perIp.allowed ? perIp : null;
   res.setHeader('RateLimit-Limit', '3');
@@ -623,13 +621,13 @@ router.post('/password-reset', (req, res) => {
 });
 
 // 4. Rate-limited email verification resend guard
-router.post('/verification-resend', (req, res) => {
+router.post('/verification-resend', async (req, res) => {
   const ip = getClientIp(req);
   const emailHint =
     typeof req.body?.email === 'string'
       ? req.body.email.trim().toLowerCase().slice(0, 200)
       : 'unknown';
-  const result = consumeRateLimit({
+  const result = await consumeRateLimit({
     bucket: 'verification-resend',
     key: `${ip}:${emailHint}`,
     maxAttempts: 3,
@@ -670,7 +668,7 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
 
   try {
     const decoded = await adminAuth.verifyIdToken(token);
-    const accountBudget = consumeRateLimit({
+    const accountBudget = await consumeRateLimit({
       bucket: 'auth-session-account',
       key: decoded.uid,
       windowMs: SESSION_MINT_WINDOW_MS,
@@ -1065,7 +1063,7 @@ router.post(
         .set({ consumedAt: now })
         .where(eq(emailLoginChallenges.id, challenge.id));
 
-      clearRateLimit('auth-email-login-verify', `${getClientIp(req)}:${user.id}`);
+      await clearRateLimit('auth-email-login-verify', `${getClientIp(req)}:${user.id}`);
 
       const rotated = await rotateDbSession({
         oldSessionId: session.id,
@@ -1106,7 +1104,7 @@ router.post(
         return res.status(400).json({ error: 'Email delivery is not configured.' });
       }
 
-      const rl = consumeRateLimit({
+      const rl = await consumeRateLimit({
         bucket: 'auth-email-login-resend',
         key: `${getClientIp(req)}:${user.id}`,
         maxAttempts: 3,
@@ -1458,7 +1456,7 @@ router.post(
         });
       }
 
-      clearRateLimit('auth-2fa-verify', `${getClientIp(req)}:${user.id}`);
+      await clearRateLimit('auth-2fa-verify', `${getClientIp(req)}:${user.id}`);
 
       const rotated = await rotateDbSession({
         oldSessionId: req.dbSession.id,
@@ -1697,7 +1695,7 @@ router.post(
         });
       }
 
-      clearRateLimit('auth-admin-gate-verify', `user:${user.id}`);
+      await clearRateLimit('auth-admin-gate-verify', `user:${user.id}`);
 
       // Rotate the session token and bind the elevated admin-gate unlock strictly to THIS session.
       // Any captured pre-unlock session token is immediately revoked.

@@ -1,5 +1,12 @@
 import net from 'node:net';
 import type { NextFunction, Request, Response } from 'express';
+import {
+  isSharedRateLimitEnabled,
+  sharedClear,
+  sharedHit,
+  sharedPeek,
+  sharedRefund,
+} from './sharedRateLimitStore.ts';
 
 interface WindowEntry {
   timestamps: number[];
@@ -151,13 +158,49 @@ export interface RateLimitStatus {
   retryAfterSeconds: number;
 }
 
-export function consumeRateLimit(params: {
+export interface RateLimitParams {
   bucket: string;
   key: string;
   windowMs: number;
   maxAttempts: number;
   increment?: boolean;
-}): RateLimitStatus {
+  /**
+   * Also count this bucket in the database, so the limit holds across every server instance.
+   * Default true. Pass false for limits that run on every request (the global API flood guard,
+   * catalog reads): a database write per request would add load exactly when the site is busiest,
+   * and those limits only need to slow one instance's traffic down.
+   */
+  shared?: boolean;
+}
+
+/** How long a shared check may take before the instance falls back to its own counters. */
+export const SHARED_RATE_LIMIT_TIMEOUT_MS = 1500;
+let lastSharedErrorLogAt = 0;
+
+function logSharedFailure(bucket: string, err: unknown) {
+  const now = Date.now();
+  if (now - lastSharedErrorLogAt < 60_000) return;
+  lastSharedErrorLogAt = now;
+  const message = err instanceof Error ? err.message : String(err);
+  console.warn(
+    `[SECURITY] Shared rate limit unavailable (bucket ${bucket}): ${message}. Using this instance's own counters.`
+  );
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms);
+    timer.unref?.();
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * This instance's own sliding-window counters (in memory). Synchronous and needs no database.
+ * Used directly for unshared limits, and as the first (cheap) check for shared ones.
+ */
+export function consumeLocalRateLimit(params: RateLimitParams): RateLimitStatus {
   const now = Date.now();
   const cutoff = now - params.windowMs;
   const store = getStore(params.bucket);
@@ -199,19 +242,102 @@ export function consumeRateLimit(params: {
   };
 }
 
-/** Gives back the most recent hit for a key (e.g. when a later check shows it shouldn't count). */
-export function refundRateLimit(bucket: string, key: string): void {
+function popLocal(bucket: string, key: string): void {
   const entry = stores.get(bucket)?.get(key);
   if (entry && entry.timestamps.length > 0) {
     entry.timestamps.pop();
   }
 }
 
-export function clearRateLimit(bucket: string, key: string): void {
+/**
+ * Counts one attempt against a limit (or only checks it, with increment: false).
+ *
+ * Shared limits (the default) are counted in the database, so every Cloud Run instance sees the
+ * same count. This instance's own counters are checked first: they never exceed the shared count,
+ * so when they already say "blocked" the database is not asked. If the database is slow or down,
+ * the instance's own counters decide, which is how every limit worked before they were shared.
+ */
+export async function consumeRateLimit(params: RateLimitParams): Promise<RateLimitStatus> {
+  const local = consumeLocalRateLimit(params);
+  if (!local.allowed || params.shared === false || !isSharedRateLimitEnabled()) {
+    return local;
+  }
+
+  const now = Date.now();
+  try {
+    if (params.increment === false) {
+      const peek = await withTimeout(
+        sharedPeek({ bucket: params.bucket, key: params.key, windowMs: params.windowMs, now }),
+        SHARED_RATE_LIMIT_TIMEOUT_MS
+      );
+      const blocked = peek.count >= params.maxAttempts;
+      return {
+        allowed: !blocked,
+        limit: params.maxAttempts,
+        remaining: Math.max(0, params.maxAttempts - peek.count),
+        retryAfterSeconds: blocked
+          ? Math.max(1, Math.ceil(((peek.oldestMs ?? now) + params.windowMs - now) / 1000))
+          : 0,
+      };
+    }
+
+    const hit = await withTimeout(
+      sharedHit({
+        bucket: params.bucket,
+        key: params.key,
+        windowMs: params.windowMs,
+        maxAttempts: params.maxAttempts,
+        now,
+      }),
+      SHARED_RATE_LIMIT_TIMEOUT_MS
+    );
+    if (!hit.allowed) {
+      // Blocked attempts are not counted, here or in the database.
+      popLocal(params.bucket, params.key);
+      return {
+        allowed: false,
+        limit: params.maxAttempts,
+        remaining: 0,
+        retryAfterSeconds: Math.max(
+          1,
+          Math.ceil(((hit.oldestMs ?? now) + params.windowMs - now) / 1000)
+        ),
+      };
+    }
+    return {
+      allowed: true,
+      limit: params.maxAttempts,
+      remaining: Math.max(0, params.maxAttempts - hit.count),
+      retryAfterSeconds: 0,
+    };
+  } catch (err) {
+    logSharedFailure(params.bucket, err);
+    return local;
+  }
+}
+
+function sharedBackground(bucket: string, op: () => Promise<void>): Promise<void> {
+  if (!isSharedRateLimitEnabled()) return Promise.resolve();
+  return withTimeout(op(), SHARED_RATE_LIMIT_TIMEOUT_MS).catch((err) => logSharedFailure(bucket, err));
+}
+
+/**
+ * Gives back the most recent hit for a key (e.g. when a later check shows it shouldn't count).
+ * The local counter changes at once; the returned promise settles when the shared one has too.
+ */
+export function refundRateLimit(bucket: string, key: string, opts: { shared?: boolean } = {}): Promise<void> {
+  popLocal(bucket, key);
+  if (opts.shared === false) return Promise.resolve();
+  return sharedBackground(bucket, () => sharedRefund(bucket, key));
+}
+
+export function clearRateLimit(bucket: string, key: string, opts: { shared?: boolean } = {}): Promise<void> {
   const store = stores.get(bucket);
   if (store) {
     store.delete(key);
   }
+  if (opts.shared === false) return Promise.resolve();
+  return sharedBackground(bucket, () => sharedClear(bucket, key));
 }
 
 export function userAwareKey(req: Request): string {
@@ -230,17 +356,10 @@ export function createRateLimiter(options: {
   keyFn?: (req: Request) => string;
   message?: string;
   onLimitReached?: (req: Request, status: RateLimitStatus) => void;
+  /** See RateLimitParams.shared. Default true. */
+  shared?: boolean;
 }) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const key = options.keyFn ? options.keyFn(req) : getClientIp(req);
-    const status = consumeRateLimit({
-      bucket: options.bucket,
-      key,
-      windowMs: options.windowMs,
-      maxAttempts: options.maxAttempts,
-      increment: true,
-    });
-
+  const respond = (req: Request, res: Response, next: NextFunction, status: RateLimitStatus) => {
     res.setHeader('RateLimit-Limit', String(status.limit));
     res.setHeader('RateLimit-Remaining', String(status.remaining));
 
@@ -263,5 +382,27 @@ export function createRateLimiter(options: {
     }
 
     next();
+  };
+
+  return (req: Request, res: Response, next: NextFunction) => {
+    const key = options.keyFn ? options.keyFn(req) : getClientIp(req);
+    const params: RateLimitParams = {
+      bucket: options.bucket,
+      key,
+      windowMs: options.windowMs,
+      maxAttempts: options.maxAttempts,
+      increment: true,
+      shared: options.shared,
+    };
+
+    // Unshared limits stay fully synchronous: no promise, no database.
+    if (options.shared === false) {
+      return respond(req, res, next, consumeLocalRateLimit(params));
+    }
+
+    consumeRateLimit(params).then(
+      (status) => respond(req, res, next, status),
+      (err) => next(err)
+    );
   };
 }

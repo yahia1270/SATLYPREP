@@ -256,6 +256,8 @@ export function createAuditedRateLimiter(options: {
   maxAttempts: number;
   message?: string;
   keyFn?: (req: Request) => string;
+  /** See RateLimitParams.shared in middleware/rateLimit.ts. Default true. */
+  shared?: boolean;
 }) {
   const keyFn = options.keyFn ?? userAwareKey;
   return createRateLimiter({
@@ -264,6 +266,7 @@ export function createAuditedRateLimiter(options: {
     maxAttempts: options.maxAttempts,
     keyFn,
     message: options.message,
+    shared: options.shared,
     onLimitReached: (req: Request, status: RateLimitStatus) => {
       const cooldownKey = `rl:${options.bucket}:${keyFn(req)}`;
       if (isCooldownActive(cooldownKey, 30 * 1000)) return;

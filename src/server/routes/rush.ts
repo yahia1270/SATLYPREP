@@ -47,6 +47,7 @@ const router = Router();
 
 const rushOverviewLimiter = createAuditedRateLimiter({
   bucket: 'rush:overview',
+  shared: false, // runs on (almost) every request: this instance's own counters only
   windowMs: 60_000,
   maxAttempts: 60,
 });
@@ -60,6 +61,7 @@ const rushSessionStartLimiter = createAuditedRateLimiter({
 
 const rushActionLimiter = createAuditedRateLimiter({
   bucket: 'rush:action',
+  shared: false, // runs on (almost) every request: this instance's own counters only
   windowMs: 60_000,
   maxAttempts: 60,
 });

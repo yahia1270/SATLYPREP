@@ -99,12 +99,14 @@ const checkoutLimiter = createAuditedRateLimiter({
 
 const billingActionLimiter = createAuditedRateLimiter({
   bucket: 'billing:action',
+  shared: false, // runs on (almost) every request: this instance's own counters only
   windowMs: 60_000,
   maxAttempts: 30,
 });
 
 const paymobWebhookLimiter = createRateLimiter({
   bucket: 'billing:paymob-webhook',
+  shared: false, // runs on (almost) every request: this instance's own counters only
   windowMs: 60_000,
   maxAttempts: 180,
 });
@@ -522,6 +524,7 @@ router.get('/analytics', requireAuth, async (req: AuthRequest, res) => {
 
 const skillReportLimiter = createAuditedRateLimiter({
   bucket: 'account:skill-report',
+  shared: false, // runs on (almost) every request: this instance's own counters only
   windowMs: 60_000,
   maxAttempts: 30,
   message: 'Too many report requests. Please wait a moment.',

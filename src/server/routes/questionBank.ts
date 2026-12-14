@@ -82,6 +82,7 @@ const MAX_REVIEW_PAGE_LIMIT = 50;
 
 const catalogReadLimiter = createAuditedRateLimiter({
   bucket: 'qb:catalog',
+  shared: false, // runs on (almost) every request: this instance's own counters only
   windowMs: 60_000,
   maxAttempts: 60,
   message: 'Too many Question Bank catalog requests. Please wait a moment.',
@@ -96,6 +97,7 @@ const sessionStartLimiter = createAuditedRateLimiter({
 
 const answerActionLimiter = createAuditedRateLimiter({
   bucket: 'qb:answer',
+  shared: false, // runs on (almost) every request: this instance's own counters only
   windowMs: 60_000,
   maxAttempts: 60,
   message: 'Too many answer requests. Please slow down briefly.',
@@ -103,6 +105,7 @@ const answerActionLimiter = createAuditedRateLimiter({
 
 const reviewReadLimiter = createAuditedRateLimiter({
   bucket: 'qb:review',
+  shared: false, // runs on (almost) every request: this instance's own counters only
   windowMs: 60_000,
   maxAttempts: 40,
   message: 'Too many saved/mistake review requests. Please wait a moment.',
