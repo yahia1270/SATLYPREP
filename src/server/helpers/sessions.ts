@@ -1,9 +1,9 @@
 import crypto from 'crypto';
 import net from 'node:net';
 import type { Request, Response } from 'express';
-import { and, desc, eq, gt, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, ne } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
-import { userSessions, users } from '../../db/schema.ts';
+import { endedSignIns, userSessions, users } from '../../db/schema.ts';
 import { getClientIp, normalizeIp } from '../middleware/rateLimit.ts';
 
 export const SATLY_SESSION_COOKIE = 'satly_session';
@@ -445,3 +445,131 @@ export async function revokeAllUserSessions(userId: number) {
   });
   return now;
 }
+
+/**
+ * Why a Firebase sign-in was ended. Stored for support and audits only; every reason has the same
+ * effect (see docs/security/SIGN_OUT_TOKENS.md).
+ */
+export type SignInEndReason = 'logout' | 'session_revoked' | 'password_changed';
+
+type DbOrTx = Pick<typeof db, 'insert' | 'select' | 'update'>;
+
+/**
+ * Records Firebase sign-ins (identified by the user and Firebase `auth_time`) as ended. A Firebase
+ * ID token keeps passing Firebase's own checks for up to an hour after the browser signs out, and
+ * its refresh token can keep minting new ones, so without this a copied token could still call the
+ * API with a Bearer header or open a brand-new session after the user logged out.
+ */
+export async function endFirebaseSignIns(
+  userId: number,
+  authTimes: ReadonlyArray<number | null | undefined>,
+  reason: SignInEndReason,
+  conn: DbOrTx = db
+): Promise<number> {
+  const unique = [
+    ...new Set(authTimes.map(normalizeAuthTime).filter((t): t is number => t !== null)),
+  ];
+  if (!unique.length) return 0;
+  await conn
+    .insert(endedSignIns)
+    .values(unique.map((firebaseAuthTime) => ({ userId, firebaseAuthTime, reason })))
+    .onConflictDoNothing();
+  return unique.length;
+}
+
+/** True when this Firebase sign-in of this user was signed out, revoked or ended by a password change. */
+export async function isFirebaseSignInEnded(
+  userId: number,
+  authTime: number | null | undefined
+): Promise<boolean> {
+  const t = normalizeAuthTime(authTime);
+  if (t === null) return false;
+  const [row] = await db
+    .select({ userId: endedSignIns.userId })
+    .from(endedSignIns)
+    .where(and(eq(endedSignIns.userId, userId), eq(endedSignIns.firebaseAuthTime, t)))
+    .limit(1);
+  return Boolean(row);
+}
+
+/**
+ * Signs one session out for good: revokes the session row AND ends the Firebase sign-in it belongs
+ * to, so that sign-in's tokens cannot open a new session afterwards. Use this for user-initiated
+ * sign-outs (logout, "Sign Out"/"Revoke" on the Security page). Rotation and the admin
+ * device-binding check keep using revokeSingleSession, which only retires the row.
+ */
+export async function signOutDbSession(
+  sessionId: number,
+  userId: number,
+  reason: SignInEndReason
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [revoked] = await tx
+      .update(userSessions)
+      .set({ revokedAt: new Date(), adminGateVerified: false, adminGateVerifiedAt: null })
+      .where(
+        and(
+          eq(userSessions.id, sessionId),
+          eq(userSessions.userId, userId),
+          isNull(userSessions.revokedAt)
+        )
+      )
+      .returning({ id: userSessions.id, firebaseAuthTime: userSessions.firebaseAuthTime });
+    if (!revoked) return false;
+    await endFirebaseSignIns(userId, [revoked.firebaseAuthTime], reason, tx);
+    return true;
+  });
+}
+
+/**
+ * After a password change: signs out every OTHER active session of the user (revoked and their
+ * sign-ins ended) and binds the current session to the Firebase sign-in the client now holds
+ * (re-entering the current password starts a new Firebase sign-in). Returns how many sessions
+ * were signed out.
+ */
+export async function signOutOtherSessionsAfterPasswordChange(params: {
+  userId: number;
+  currentSessionId: number | null;
+  currentAuthTime: number | null | undefined;
+}): Promise<number> {
+  const keepAuthTime = normalizeAuthTime(params.currentAuthTime);
+  return db.transaction(async (tx) => {
+    const now = new Date();
+    const others = await tx
+      .update(userSessions)
+      .set({ revokedAt: now, adminGateVerified: false, adminGateVerifiedAt: null })
+      .where(
+        and(
+          eq(userSessions.userId, params.userId),
+          isNull(userSessions.revokedAt),
+          ...(params.currentSessionId ? [ne(userSessions.id, params.currentSessionId)] : [])
+        )
+      )
+      .returning({ firebaseAuthTime: userSessions.firebaseAuthTime });
+
+    const toEnd: Array<number | null> = others.map((o) => o.firebaseAuthTime);
+    if (params.currentSessionId) {
+      const [current] = await tx
+        .select({ firebaseAuthTime: userSessions.firebaseAuthTime })
+        .from(userSessions)
+        .where(and(eq(userSessions.id, params.currentSessionId), eq(userSessions.userId, params.userId)))
+        .limit(1);
+      if (current && keepAuthTime !== null && current.firebaseAuthTime !== keepAuthTime) {
+        // The sign-in used before the password was re-entered is over too.
+        toEnd.push(current.firebaseAuthTime);
+        await tx
+          .update(userSessions)
+          .set({ firebaseAuthTime: keepAuthTime })
+          .where(eq(userSessions.id, params.currentSessionId));
+      }
+    }
+    await endFirebaseSignIns(
+      params.userId,
+      toEnd.filter((t) => t !== keepAuthTime),
+      'password_changed',
+      tx
+    );
+    return others.length;
+  });
+}
+

@@ -22,6 +22,7 @@ import {
   hashSessionToken,
   isAdminGateFresh,
   isAdminSessionBindingValid,
+  isFirebaseSignInEnded,
   isRawTokenRevoked,
   parseCookies,
   revokeSingleSession,
@@ -360,6 +361,18 @@ async function resolveAuth(
         ok: false,
         status: 401,
         error: 'Your session was signed out from all devices. Please sign in again.',
+        code: 'SESSION_REVOKED',
+      };
+    }
+
+    // This Firebase sign-in was signed out (logout, revoked on the Security page, or a password
+    // change). Its ID token still passes Firebase's own check until it expires, and its refresh
+    // token can mint new ones, so refuse it here.
+    if (await isFirebaseSignInEnded(dbUser.id, decoded.auth_time)) {
+      return {
+        ok: false,
+        status: 401,
+        error: 'You signed out on this device. Please sign in again.',
         code: 'SESSION_REVOKED',
       };
     }

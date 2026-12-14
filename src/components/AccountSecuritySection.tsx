@@ -162,7 +162,22 @@ export function AccountSecuritySection() {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmNewPassword('');
-      setSecFeedback('Password updated successfully.');
+      // Sign out every other device so a session or token taken before the change stops working.
+      let signedOutOthers = 0;
+      try {
+        const res = await apiFetch<{ signedOutOtherDevices: number }>('/api/auth/password-changed', {
+          method: 'POST',
+        });
+        signedOutOthers = res.signedOutOtherDevices || 0;
+      } catch {
+        // The password itself changed; "Log out of all devices" below still works.
+      }
+      setSecFeedback(
+        signedOutOthers > 0
+          ? `Password updated. Your other ${signedOutOthers === 1 ? 'device was' : `${signedOutOthers} devices were`} signed out.`
+          : 'Password updated successfully.'
+      );
+      void loadSessions();
     } catch (err) {
       setSecError(
         err instanceof Error

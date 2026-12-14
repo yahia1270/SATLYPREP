@@ -704,6 +704,24 @@ export const DATABASE_RBAC_POLICY: TablePermissionRule[] = [
       'Shared rate-limit counters for every server instance; keys are SHA-256 hashes, so no IPs or emails are stored. No client endpoints.',
   },
   {
+    table: 'ended_sign_ins',
+    category: 'Accounts & Auth',
+    student: {
+      read: 'None',
+      insert: 'Own sign-ins only (logout, DELETE /api/auth/sessions/:id, POST /api/auth/password-changed)',
+      update: 'None',
+      delete: 'None (removed with the account)',
+    },
+    admin: {
+      read: 'None (no admin endpoint)',
+      insert: 'Own sign-ins only',
+      update: 'None',
+      delete: 'None (removed with the account)',
+    },
+    enforcementSummary:
+      'Firebase sign-ins (user + auth_time) that were signed out; their leftover tokens are refused by requireAuth and POST /api/auth/session. No client read endpoints.',
+  },
+  {
     table: 'student_grade_images',
     category: 'Community & Feedback',
     student: {
