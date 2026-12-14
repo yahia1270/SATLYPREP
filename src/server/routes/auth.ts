@@ -67,18 +67,21 @@ import {
   clearSessionCookie,
   createDbSession,
   currentFirebaseAuthTime,
+  endFirebaseSignIns,
   findActiveDbSessionByRawToken,
   generateCsrfToken,
   isAdminGateFresh,
   isAdminSessionBindingValid,
+  isFirebaseSignInEnded,
   listActiveUserSessions,
   parseCookies,
   revokeAllUserSessions,
-  revokeSingleSession,
   rotateDbSession,
   selectBearerBoundSession,
   setCsrfCookie,
   setSessionCookie,
+  signOutDbSession,
+  signOutOtherSessionsAfterPasswordChange,
 } from '../helpers/sessions.ts';
 import {
   buildOtpAuthUri,
@@ -789,6 +792,17 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
       }
     }
 
+    // A sign-in that was signed out (logout, revoked device, password change) cannot open a new
+    // session with its leftover Firebase token. Signing in again starts a new sign-in.
+    if (await isFirebaseSignInEnded(dbUser.id, decoded.auth_time)) {
+      clearSessionCookie(res, req);
+      clearCsrfCookie(res, req);
+      return res.status(401).json({
+        error: 'You signed out on this device. Please sign in again.',
+        code: 'SESSION_REVOKED',
+      });
+    }
+
     // Check if an existing active HttpOnly session cookie already exists for this user
     const cookies = parseCookies(req.headers.cookie);
     const cookieSessionToken = String(cookies[SATLY_SESSION_COOKIE] || '').trim();
@@ -1130,7 +1144,10 @@ router.post(
   }
 );
 
-// 6. Log out current session & clear HttpOnly cookie
+// 6. Log out current session & clear HttpOnly cookie.
+// Also ends the Firebase sign-in behind it, so that sign-in's ID or refresh token cannot call the
+// API (Bearer) or open a new session afterwards. The client sends its Bearer token too, which
+// covers sessions created before sign-ins were recorded and requests that had no cookie.
 router.post('/logout', async (req, res) => {
   try {
     const cookies = parseCookies(req.headers.cookie);
@@ -1138,9 +1155,41 @@ router.post('/logout', async (req, res) => {
     if (cookieSessionToken) {
       const session = await findActiveDbSessionByRawToken(cookieSessionToken);
       if (session) {
-        await revokeSingleSession(session.id, session.userId);
+        await signOutDbSession(session.id, session.userId, 'logout');
       }
     }
+
+    const authHeader = req.headers.authorization;
+    const bearerToken =
+      authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice('Bearer '.length).trim() : '';
+    if (bearerToken) {
+      try {
+        const decoded = await adminAuth.verifyIdToken(bearerToken);
+        const [appUser] = await db
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.uid, decoded.uid))
+          .limit(1);
+        if (appUser) {
+          await endFirebaseSignIns(appUser.id, [decoded.auth_time], 'logout');
+          // The same sign-in may also hold a session that this request had no cookie for.
+          const bound = await db
+            .select({ id: userSessions.id })
+            .from(userSessions)
+            .where(
+              and(
+                eq(userSessions.userId, appUser.id),
+                eq(userSessions.firebaseAuthTime, decoded.auth_time),
+                isNull(userSessions.revokedAt)
+              )
+            );
+          for (const b of bound) await signOutDbSession(b.id, appUser.id, 'logout');
+        }
+      } catch {
+        // An expired or invalid token cannot be used anyway; the cookie part above still ran.
+      }
+    }
+
     clearSessionCookie(res, req);
     clearCsrfCookie(res, req);
     res.json({ loggedOut: true });
@@ -1210,7 +1259,7 @@ router.delete('/sessions/:id', requireAuthAllowUnverified, async (req: AuthReque
       return res.status(400).json({ error: 'Invalid session ID.' });
     }
     const user = req.dbUser!;
-    const ok = await revokeSingleSession(sessionId, user.id);
+    const ok = await signOutDbSession(sessionId, user.id, 'session_revoked');
     if (!ok) {
       return res.status(404).json({ error: 'Active session not found.' });
     }
@@ -1225,6 +1274,54 @@ router.delete('/sessions/:id', requireAuthAllowUnverified, async (req: AuthReque
     res.status(500).json({ error: 'Failed to revoke session.' });
   }
 });
+
+// 9b. After the password is changed in the browser (Firebase updatePassword), sign out every
+// OTHER device: their sessions are revoked and their sign-ins ended, so a token or cookie taken
+// before the change stops working. This device stays signed in. It only ever signs out the
+// caller's own other devices, which "Revoke" on the Security page already allows one by one.
+router.post(
+  '/password-changed',
+  requireAuth,
+  logoutAllLimiter,
+  async (req: AuthRequest, res) => {
+    try {
+      const user = req.dbUser!;
+      // Re-entering the current password starts a new Firebase sign-in; keep this device bound to it.
+      let currentAuthTime: number | null = req.firebaseUser?.auth_time ?? null;
+      if (currentAuthTime === null) {
+        const authHeader = req.headers.authorization;
+        const bearerToken =
+          authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice('Bearer '.length).trim() : '';
+        if (bearerToken) {
+          try {
+            const decoded = await adminAuth.verifyIdToken(bearerToken);
+            if (decoded.uid === user.uid) currentAuthTime = decoded.auth_time ?? null;
+          } catch {
+            // Keep the session's own sign-in time.
+          }
+        }
+      }
+      const signedOut = await signOutOtherSessionsAfterPasswordChange({
+        userId: user.id,
+        currentSessionId: req.dbSession?.id ?? null,
+        currentAuthTime: currentAuthTime ?? req.dbSession?.firebaseAuthTime ?? null,
+      });
+      void logSecurityEvent({
+        eventType: 'PASSWORD_CHANGED_SESSIONS_ENDED',
+        severity: 'info',
+        req,
+        userId: user.id,
+        userEmail: user.email,
+        endpoint: '/api/auth/password-changed',
+        details: { signedOutSessions: signedOut },
+      });
+      res.json({ signedOutOtherDevices: signedOut });
+    } catch (error) {
+      console.error('Error in POST /api/auth/password-changed:', error);
+      res.status(500).json({ error: 'Failed to sign out your other devices.' });
+    }
+  }
+);
 
 // 10. Administrator Two-Factor Authentication (TOTP + bcrypt-hashed backup codes)
 router.post('/2fa/setup', requireAuth, async (req: AuthRequest, res) => {

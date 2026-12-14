@@ -58,6 +58,18 @@ export async function ensureSchemaColumns(): Promise<void> {
         sql`CREATE INDEX IF NOT EXISTS "auth_tickets_expires_idx" ON "auth_tickets" ("expires_at");`
       );
       await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "ended_sign_ins" (
+          "user_id" integer NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
+          "firebase_auth_time" bigint NOT NULL,
+          "reason" text DEFAULT 'logout' NOT NULL,
+          "ended_at" timestamp DEFAULT now() NOT NULL,
+          CONSTRAINT "ended_sign_ins_pkey" PRIMARY KEY ("user_id", "firebase_auth_time")
+        );
+      `);
+      await db.execute(
+        sql`CREATE INDEX IF NOT EXISTS "ended_sign_ins_ended_at_idx" ON "ended_sign_ins" ("ended_at");`
+      );
+      await db.execute(sql`
         CREATE TABLE IF NOT EXISTS "rate_limit_buckets" (
           "bucket" text NOT NULL,
           "key_hash" text NOT NULL,

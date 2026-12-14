@@ -1272,6 +1272,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (csrfToken) {
           headers['X-CSRF-Token'] = csrfToken;
         }
+        // Lets the server end this Firebase sign-in even without a session cookie, so the token
+        // cannot be reused after signing out.
+        const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+        if (idToken) {
+          headers.Authorization = `Bearer ${idToken}`;
+        }
         await fetch('/api/auth/logout', {
           method: 'POST',
           credentials: 'include',

@@ -121,6 +121,27 @@ export const authTickets = pgTable(
 // Rate-limit counters shared by every server instance (src/server/middleware/sharedRateLimitStore.ts).
 // One row per bucket + hashed key; hits holds the ms timestamps of allowed attempts still inside the
 // window. Rows past expires_at_ms are deleted in small batches by the app.
+// Firebase sign-ins (user + Firebase `auth_time`) that were ended by signing out, by revoking that
+// device on the Security page, or by a password change. A Firebase ID token or refresh token from an
+// ended sign-in keeps passing Firebase's own checks, so the server refuses it here instead: it can no
+// longer open a new session (POST /api/auth/session) or call the API with a Bearer header.
+// See docs/security/SIGN_OUT_TOKENS.md.
+export const endedSignIns = pgTable(
+  'ended_sign_ins',
+  {
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    firebaseAuthTime: bigint('firebase_auth_time', { mode: 'number' }).notNull(),
+    reason: text('reason').notNull().default('logout'),
+    endedAt: timestamp('ended_at').defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.firebaseAuthTime], name: 'ended_sign_ins_pkey' }),
+    index('ended_sign_ins_ended_at_idx').on(table.endedAt),
+  ]
+);
+
 export const rateLimitBuckets = pgTable(
   'rate_limit_buckets',
   {
