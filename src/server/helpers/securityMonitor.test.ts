@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import test, { after, before } from 'node:test';
+import { withCsrf } from '../testing/csrf.ts';
 
 // Security monitoring: suspicious-activity detectors and log hygiene.
 // Needs a DISPOSABLE Postgres (DATABASE_URL). External services are mocked.
@@ -47,11 +48,11 @@ async function user(label: string, opts: { admin?: boolean } = {}) {
 async function call(path: string, opts: { body?: unknown; ip?: string; cookie?: string; method?: string } = {}) {
   const res = await fetch(base + path, {
     method: opts.method || (opts.body !== undefined ? 'POST' : 'GET'),
-    headers: {
+    headers: withCsrf({
       'User-Agent': UA, 'X-Requested-With': 'XMLHttpRequest', 'X-Forwarded-For': opts.ip ?? '198.51.100.9',
       ...(opts.cookie ? { Cookie: opts.cookie } : {}),
       ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-    },
+    }),
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
   return { status: res.status, json: (await res.json().catch(() => ({}))) as Record<string, any> };

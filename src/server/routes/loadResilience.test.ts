@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import test, { after, before } from 'node:test';
+import { withCsrf } from '../testing/csrf.ts';
 
 // Behaviour found by the 100-students-at-once load test (2026-12-07):
 // - starting practice read the whole question bank per request and exhausted the DB pool;
@@ -136,14 +137,14 @@ async function student(label: string) {
 async function call(path: string, opts: { cookie?: string; bearer?: string; body?: unknown; ip?: string } = {}) {
   const res = await fetch(base + path, {
     method: opts.body !== undefined ? 'POST' : 'GET',
-    headers: {
+    headers: withCsrf({
       'User-Agent': UA,
       'X-Requested-With': 'XMLHttpRequest',
       'X-Forwarded-For': opts.ip ?? '198.51.100.7',
       ...(opts.cookie ? { Cookie: opts.cookie } : {}),
       ...(opts.bearer ? { Authorization: `Bearer ${opts.bearer}` } : {}),
       ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-    },
+    }),
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
   return { status: res.status, json: (await res.json().catch(() => ({}))) as Record<string, any> };

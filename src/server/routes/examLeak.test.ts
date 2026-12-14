@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import test, { after, before } from 'node:test';
+import { withCsrf } from '../testing/csrf.ts';
 
 // Full-length exams reuse question-bank questions. While a student has an exam attempt in
 // progress, no question-bank / FLASH endpoint may reveal answers to that exam's questions.
@@ -69,12 +70,12 @@ async function student(label: string) {
 async function call(cookie: string, path: string, body?: unknown, method?: string) {
   const res = await fetch(base + path, {
     method: method || (body !== undefined ? 'POST' : 'GET'),
-    headers: {
+    headers: withCsrf({
       'User-Agent': UA,
       'X-Requested-With': 'XMLHttpRequest',
       Cookie: cookie,
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-    },
+    }),
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   return { status: res.status, json: (await res.json().catch(() => ({}))) as Record<string, any> };

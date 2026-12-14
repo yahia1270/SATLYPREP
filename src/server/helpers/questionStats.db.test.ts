@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import test, { after, before } from 'node:test';
+import { withCsrf } from '../testing/csrf.ts';
 
 // Student "report a question" endpoint and admin per-question accuracy stats.
 // Needs a DISPOSABLE Postgres (DATABASE_URL).
@@ -60,7 +61,7 @@ async function student(label: string) {
 async function post(cookie: string, path: string, body: unknown) {
   const res = await fetch(base + path, {
     method: 'POST',
-    headers: { 'User-Agent': UA, 'X-Requested-With': 'XMLHttpRequest', Cookie: cookie, 'Content-Type': 'application/json' },
+    headers: withCsrf({ 'User-Agent': UA, 'X-Requested-With': 'XMLHttpRequest', Cookie: cookie, 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
   });
   return { status: res.status, json: (await res.json().catch(() => ({}))) as Record<string, any> };

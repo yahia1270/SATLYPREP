@@ -1,13 +1,14 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { getClientIp } from './rateLimit.ts';
-import { createAuditedRateLimiter, logSecurityEvent } from '../helpers/securityAudit.ts';
+import { createAuditedRateLimiter, logAuditedAlert, logSecurityEvent } from '../helpers/securityAudit.ts';
+import { decideCsrf, isCsrfExemptApiPath, isMutationMethod } from '../helpers/csrf.ts';
 import {
-  SATLY_CSRF_COOKIE,
-  SATLY_SESSION_COOKIE,
-  parseCookies,
-  timingSafeCsrfMatch,
-} from '../helpers/sessions.ts';
+  buildEnforcedCsp,
+  buildReportOnlyCsp,
+  inlineScriptsAllowed,
+  realtimeOriginsFromEnv,
+} from './contentSecurityPolicy.ts';
 
 const DANGEROUS_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -129,7 +130,6 @@ export function securityHeadersMiddleware(req: Request, res: Response, next: Nex
       'https://oman.paymob.com',
     ])
   );
-  const paymobJoin = paymobOrigins.join(' ');
   const paymobPerm = paymobOrigins.map((o) => `"${o}"`).join(' ');
 
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -157,26 +157,17 @@ export function securityHeadersMiddleware(req: Request, res: Response, next: Nex
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
 
-  // Baseline CSP that blocks dangerous <object>/<base> vectors while preserving iframe previews,
-  // Vite dev HMR/inline scripts, Google/Firebase auth popups and Paymob Checkout.
-  res.setHeader(
-    'Content-Security-Policy',
-    [
-      "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://apis.google.com https://www.gstatic.com https://*.firebaseapp.com https://www.google.com https://challenges.cloudflare.com https://www.desmos.com",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://www.desmos.com",
-      "img-src 'self' data: blob: https: https://*.googleusercontent.com https://lh3.googleusercontent.com https://*.gstatic.com https://www.google.com https://www.desmos.com",
-      "media-src 'self' blob: https:",
-      "font-src 'self' data: https://fonts.gstatic.com https://www.desmos.com",
-      "worker-src 'self' blob:",
-      "connect-src 'self' https: wss:",
-      "object-src 'none'",
-      "base-uri 'self'",
-      `frame-ancestors ${frameAncestors.join(' ')}`,
-      `form-action 'self' ${paymobJoin}`,
-      `frame-src 'self' ${paymobJoin} https://*.firebaseapp.com https://accounts.google.com https://challenges.cloudflare.com https://www.google.com https://apis.google.com https://www.desmos.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.loom.com`,
-    ].join('; ')
-  );
+  // Content Security Policy: see contentSecurityPolicy.ts for what each policy allows and why.
+  const cspContext = {
+    frameAncestors,
+    paymobOrigins,
+    allowInlineScripts: inlineScriptsAllowed(),
+    realtimeOrigins: realtimeOriginsFromEnv(),
+  };
+  res.setHeader('Content-Security-Policy', buildEnforcedCsp(cspContext));
+  if (process.env.NODE_ENV !== 'development') {
+    res.setHeader('Content-Security-Policy-Report-Only', buildReportOnlyCsp(cspContext));
+  }
 
   next();
 }
@@ -245,86 +236,29 @@ export function corsPolicyMiddleware(req: Request, res: Response, next: NextFunc
   next();
 }
 
-const CSRF_MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-
 export function csrfProtectionMiddleware(req: Request, res: Response, next: NextFunction) {
-  if (!CSRF_MUTATION_METHODS.has(req.method.toUpperCase())) {
-    return next();
-  }
-
-  // External server-to-server payment webhooks/callbacks use signature verification instead of cookies
-  if (
-    req.path.startsWith('/webhooks/') ||
-    req.path === '/account/billing/paymob/callback'
-  ) {
-    return next();
-  }
+  if (!isMutationMethod(req.method)) return next();
+  // Server-to-server webhooks/callbacks verify signatures instead of cookies.
+  if (isCsrfExemptApiPath(req.path)) return next();
 
   const allowedOrigins = getAllowedCorsOrigins(req);
-  const rawOrigin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
-  const rawReferer = typeof req.headers.referer === 'string' ? req.headers.referer.trim() : '';
+  const decision = decideCsrf(req, (origin) => allowedOrigins.has(origin));
+  if (decision.ok) return next();
 
-  let hasTrustedOrigin = false;
-  if (rawOrigin) {
-    try {
-      const originOrigin = new URL(rawOrigin).origin;
-      if (!allowedOrigins.has(originOrigin)) {
-        return res.status(403).json({
-          error: 'Cross-origin request rejected by CSRF protection.',
-          code: 'CSRF_FAILED',
-        });
-      }
-      hasTrustedOrigin = true;
-    } catch {
-      return res.status(403).json({
-        error: 'Malformed Origin header.',
-        code: 'CSRF_FAILED',
-      });
-    }
-  } else if (rawReferer) {
-    try {
-      const refererOrigin = new URL(rawReferer).origin;
-      if (!allowedOrigins.has(refererOrigin)) {
-        return res.status(403).json({
-          error: 'Cross-origin Referer rejected by CSRF protection.',
-          code: 'CSRF_FAILED',
-        });
-      }
-      hasTrustedOrigin = true;
-    } catch {
-      return res.status(403).json({
-        error: 'Malformed Referer header.',
-        code: 'CSRF_FAILED',
-      });
-    }
-  }
-
-  const cookies = parseCookies(req.headers.cookie);
-  const hasSessionCookie = Boolean(cookies[SATLY_SESSION_COOKIE]);
-  const authHeader = String(req.headers.authorization || '').trim();
-  const hasBearer = authHeader.startsWith('Bearer ') && authHeader.length > 7;
-  const xrw = String(req.headers['x-requested-with'] || '').trim().toLowerCase() === 'xmlhttprequest';
-
-  if (hasSessionCookie && !hasBearer) {
-    if (!hasTrustedOrigin && !xrw) {
-      return res.status(403).json({
-        error: 'Missing trusted Origin, Referer, or CSRF request header.',
-        code: 'CSRF_FAILED',
-      });
-    }
-    const csrfCookie = cookies[SATLY_CSRF_COOKIE];
-    if (csrfCookie) {
-      const headerCsrf = String(req.headers['x-csrf-token'] || '');
-      if (!timingSafeCsrfMatch(csrfCookie, headerCsrf)) {
-        return res.status(403).json({
-          error: 'Invalid or missing CSRF token.',
-          code: 'CSRF_FAILED',
-        });
-      }
-    }
-  }
-
-  next();
+  // One audit row per network and reason every 10 minutes: enough to spot an attack or a
+  // client that lost its token, without flooding the log.
+  logAuditedAlert(`csrf:${decision.reason}:${getClientIp(req)}`, 10 * 60_000, {
+    eventType: 'CSRF_BLOCKED',
+    severity: 'warning',
+    req,
+    endpoint: req.originalUrl || req.path,
+    details: {
+      method: req.method,
+      reason: decision.reason,
+      origin: typeof req.headers.origin === 'string' ? req.headers.origin.slice(0, 200) : null,
+    },
+  });
+  return res.status(403).json({ error: decision.error, code: 'CSRF_FAILED' });
 }
 
 function hasDangerousKeyOrNullByte(value: unknown, depth = 0): string | null {

@@ -10,19 +10,7 @@
     <meta property="og:type" content="website" />
     <meta name="theme-color" content="#0B1F3B" />
     <meta name="twitter:card" content="summary_large_image" />
-    <script>
-      (function () {
-        try {
-          var saved = localStorage.getItem('satly-theme');
-          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-          if (saved === 'dark' || (!saved && prefersDark)) {
-            document.documentElement.classList.add('dark');
-          } else {
-            document.documentElement.classList.remove('dark');
-          }
-        } catch (e) {}
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

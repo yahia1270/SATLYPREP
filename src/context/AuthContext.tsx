@@ -352,6 +352,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return readCookieValue('satly_csrf') || csrfTokenRef.current;
   }, []);
 
+  /** Asks the server for the CSRF token cookie (it issues one if missing) and remembers it. */
+  const fetchCsrfToken = useCallback(async (): Promise<string | null> => {
+    try {
+      const res = await fetch('/api/auth/csrf', {
+        credentials: 'include',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && typeof data?.csrfToken === 'string' && data.csrfToken) {
+        csrfTokenRef.current = data.csrfToken;
+        return data.csrfToken;
+      }
+    } catch {
+      // Network error: the caller's request fails as before.
+    }
+    return null;
+  }, []);
+
+  /** Headers for the few raw fetch() calls that do not go through apiFetch. */
+  const csrfHeaders = useCallback((): Record<string, string> => {
+    const token = getActiveCsrfToken();
+    return token ? { 'X-CSRF-Token': token } : {};
+  }, [getActiveCsrfToken]);
+
   const openAuthModal = useCallback((mode: AuthModalMode = 'signin') => {
     setSessionTimedOutNotice(null);
     setAuthModalMode(mode);
@@ -510,12 +534,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const token = await currentUser.getIdToken();
         headers.set('Authorization', `Bearer ${token}`);
       }
-      const res = await fetch(url, {
+      let res = await fetch(url, {
         ...options,
         headers,
         credentials: 'include',
       });
-      const data = await res.json().catch(() => ({}));
+      let data = await res.json().catch(() => ({}));
+      if (
+        res.status === 403 &&
+        data?.code === 'CSRF_FAILED' &&
+        method !== 'GET' &&
+        method !== 'HEAD' &&
+        method !== 'OPTIONS'
+      ) {
+        // The CSRF token cookie can be missing (cleared, or from an older session): fetch a
+        // fresh one and try once more.
+        const fresh = await fetchCsrfToken();
+        if (fresh) {
+          headers.set('X-CSRF-Token', fresh);
+          res = await fetch(url, { ...options, headers, credentials: 'include' });
+          data = await res.json().catch(() => ({}));
+        }
+      }
       if (typeof data?.csrfToken === 'string' && data.csrfToken) {
         csrfTokenRef.current = data.csrfToken;
       }
@@ -548,7 +588,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return data as T;
     },
-    [clearSignedInState, getActiveCsrfToken]
+    [clearSignedInState, fetchCsrfToken, getActiveCsrfToken]
   );
 
   const apiFetch = useCallback(
@@ -924,6 +964,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
+        ...csrfHeaders(),
       },
       body: JSON.stringify({
         email: cleanEmail,
@@ -959,6 +1000,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             headers: {
               'Content-Type': 'application/json',
               'X-Requested-With': 'XMLHttpRequest',
+              ...csrfHeaders(),
             },
             body: JSON.stringify({ email: cleanEmail, action: 'failure' }),
           }).catch(() => null);
@@ -979,6 +1021,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         headers: {
           'Content-Type': 'application/json',
           'X-Requested-With': 'XMLHttpRequest',
+          ...csrfHeaders(),
         },
         body: JSON.stringify({ email: cleanEmail, action: 'success' }),
       }).catch(() => {});
@@ -992,6 +1035,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             headers: {
               'Content-Type': 'application/json',
               'X-Requested-With': 'XMLHttpRequest',
+              ...csrfHeaders(),
             },
             body: JSON.stringify({ email: cred.user.email || cleanEmail }),
           });
@@ -1047,6 +1091,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
+        ...csrfHeaders(),
       },
       body: JSON.stringify({
         password: params.password,
@@ -1066,6 +1111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
+        ...csrfHeaders(),
       },
       body: JSON.stringify({
         email: cleanEmail,
@@ -1126,6 +1172,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
+        ...csrfHeaders(),
       },
       body: JSON.stringify({ email: cleanEmail }),
     });
@@ -1158,6 +1205,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
+        ...csrfHeaders(),
       },
       body: JSON.stringify({ email: auth.currentUser.email || '' }),
     });

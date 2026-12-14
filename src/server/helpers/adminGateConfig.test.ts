@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import test, { after, before } from 'node:test';
+import { withCsrf } from '../testing/csrf.ts';
 
 // Admin access code + mandatory administrator 2FA. DB-backed parts need a DISPOSABLE Postgres
 // (DATABASE_URL): they replace the single admin_gate_settings row. Never run against production.
@@ -73,12 +74,12 @@ async function session(userId: number, opts: Record<string, unknown>) {
 async function call(p: string, cookie: string, method = 'GET', body?: unknown) {
   const res = await fetch(base + p, {
     method,
-    headers: {
+    headers: withCsrf({
       'User-Agent': UA,
       'X-Requested-With': 'XMLHttpRequest',
       Cookie: cookie,
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-    },
+    }),
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;

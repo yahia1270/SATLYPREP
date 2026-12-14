@@ -15,7 +15,6 @@ import {
 import { subscriptions, userSessions, users } from '../db/schema.ts';
 import { logSecurityEvent } from '../server/helpers/securityAudit.ts';
 import {
-  SATLY_CSRF_COOKIE,
   SATLY_SESSION_COOKIE,
   clearCsrfCookie,
   clearSessionCookie,
@@ -27,10 +26,15 @@ import {
   parseCookies,
   revokeSingleSession,
   selectBearerBoundSession,
-  timingSafeCsrfMatch,
   touchDbSession,
 } from '../server/helpers/sessions.ts';
 import { isEmailConfigured } from '../server/services/email.ts';
+import {
+  classifyRequestOrigin,
+  hasValidCsrfToken,
+  hasXRequestedWith,
+  isMutationMethod,
+} from '../server/helpers/csrf.ts';
 
 export interface AuthRequest extends Request {
   firebaseUser?: DecodedIdToken;
@@ -57,49 +61,17 @@ export function requiresEmailLoginOtp(
   );
 }
 
-const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-
+/**
+ * Second line of CSRF defence for cookie sessions (the /api middleware is the first): the request
+ * must come from this host (or carry X-Requested-With) and must echo the satly_csrf token.
+ */
 function passesCsrfCheck(req: Request, cookies: Record<string, string>): boolean {
-  if (!MUTATION_METHODS.has(req.method.toUpperCase())) {
-    return true;
-  }
+  if (!isMutationMethod(req.method)) return true;
   const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
-  const origin = String(req.headers.origin || '').trim();
-  const referer = String(req.headers.referer || '').trim();
-
-  let hasTrustedOrigin = false;
-  if (origin) {
-    if (!host) return false;
-    try {
-      if (new URL(origin).host !== host) return false;
-      hasTrustedOrigin = true;
-    } catch {
-      return false;
-    }
-  } else if (referer) {
-    if (!host) return false;
-    try {
-      if (new URL(referer).host !== host) return false;
-      hasTrustedOrigin = true;
-    } catch {
-      return false;
-    }
-  }
-
-  const xrw = String(req.headers['x-requested-with'] || '').trim().toLowerCase() === 'xmlhttprequest';
-  if (!hasTrustedOrigin && !xrw) {
-    return false;
-  }
-
-  const csrfCookie = cookies[SATLY_CSRF_COOKIE];
-  if (csrfCookie) {
-    const headerCsrf = String(req.headers['x-csrf-token'] || '');
-    if (!timingSafeCsrfMatch(csrfCookie, headerCsrf)) {
-      return false;
-    }
-  }
-
-  return true;
+  const verdict = classifyRequestOrigin(req, (origin) => Boolean(host) && new URL(origin).host === host);
+  if (verdict === 'untrusted' || verdict === 'malformed') return false;
+  if (verdict === 'absent' && !hasXRequestedWith(req)) return false;
+  return hasValidCsrfToken(req, cookies);
 }
 
 function isTokenInvalidatedByLogoutAll(

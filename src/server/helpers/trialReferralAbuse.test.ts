@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import test, { after, before } from 'node:test';
+import { withCsrf } from '../testing/csrf.ts';
 
 // Free-trial and referral abuse prevention, through the real /api/account routes.
 // Client networks are simulated with X-Forwarded-For; devices with the server-issued
@@ -53,10 +54,10 @@ async function account(email: string, device: string) {
 async function call(cookie: string, path: string, body?: unknown, ip = '198.51.100.1') {
   const res = await fetch(base + path, {
     method: body !== undefined ? 'POST' : 'GET',
-    headers: {
+    headers: withCsrf({
       'User-Agent': UA, 'X-Requested-With': 'XMLHttpRequest', 'X-Forwarded-For': ip, Cookie: cookie,
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-    },
+    }),
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   return { status: res.status, json: (await res.json().catch(() => ({}))) as Record<string, any> };
