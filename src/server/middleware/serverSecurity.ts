@@ -495,6 +495,7 @@ export function globalApiClientKey(req: Request): string {
 
 const globalApiPerClientLimiter = createAuditedRateLimiter({
   bucket: 'global-api-ddos',
+  shared: false, // runs on (almost) every request: this instance's own counters only
   windowMs: 60 * 1000,
   maxAttempts: GLOBAL_API_PER_CLIENT_PER_MIN,
   message: GLOBAL_API_MESSAGE,
@@ -503,6 +504,7 @@ const globalApiPerClientLimiter = createAuditedRateLimiter({
 
 const globalApiPerNetworkLimiter = createAuditedRateLimiter({
   bucket: 'global-api-ddos-network',
+  shared: false, // runs on (almost) every request: this instance's own counters only
   windowMs: 60 * 1000,
   maxAttempts: GLOBAL_API_PER_NETWORK_PER_MIN,
   message: GLOBAL_API_MESSAGE,

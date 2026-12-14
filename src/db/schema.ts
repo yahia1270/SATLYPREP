@@ -5,6 +5,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   serial,
   text,
   timestamp,
@@ -114,6 +115,24 @@ export const authTickets = pgTable(
   (table) => [
     uniqueIndex('auth_tickets_hash_idx').on(table.ticketHash),
     index('auth_tickets_expires_idx').on(table.expiresAt),
+  ]
+);
+
+// Rate-limit counters shared by every server instance (src/server/middleware/sharedRateLimitStore.ts).
+// One row per bucket + hashed key; hits holds the ms timestamps of allowed attempts still inside the
+// window. Rows past expires_at_ms are deleted in small batches by the app.
+export const rateLimitBuckets = pgTable(
+  'rate_limit_buckets',
+  {
+    bucket: text('bucket').notNull(),
+    keyHash: text('key_hash').notNull(),
+    hits: bigint('hits', { mode: 'number' }).array().notNull().default(sql`'{}'::bigint[]`),
+    lastAllowed: boolean('last_allowed').notNull().default(true),
+    expiresAtMs: bigint('expires_at_ms', { mode: 'number' }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.bucket, table.keyHash], name: 'rate_limit_buckets_pkey' }),
+    index('rate_limit_buckets_expires_idx').on(table.expiresAtMs),
   ]
 );
 

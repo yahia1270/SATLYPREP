@@ -46,6 +46,7 @@ const router = Router();
 
 const examsCatalogLimiter = createAuditedRateLimiter({
   bucket: 'exams:catalog',
+  shared: false, // runs on (almost) every request: this instance's own counters only
   windowMs: 60_000,
   maxAttempts: 60,
 });
@@ -59,6 +60,7 @@ const examStartLimiter = createAuditedRateLimiter({
 
 const examActionLimiter = createAuditedRateLimiter({
   bucket: 'exams:action',
+  shared: false, // runs on (almost) every request: this instance's own counters only
   windowMs: 60_000,
   maxAttempts: 60,
 });

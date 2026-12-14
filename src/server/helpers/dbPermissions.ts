@@ -686,6 +686,24 @@ export const DATABASE_RBAC_POLICY: TablePermissionRule[] = [
       'No client write endpoints; GET /api/admin/security-logs sits behind requireAuth + requireAdmin.',
   },
   {
+    table: 'rate_limit_buckets',
+    category: 'Accounts & Auth',
+    student: {
+      read: 'None',
+      insert: 'System rate limiter only (one row per limit and hashed key)',
+      update: 'System rate limiter only',
+      delete: 'None',
+    },
+    admin: {
+      read: 'None (no admin endpoint)',
+      insert: 'System-only',
+      update: 'System-only',
+      delete: 'System cleanup of expired rows',
+    },
+    enforcementSummary:
+      'Shared rate-limit counters for every server instance; keys are SHA-256 hashes, so no IPs or emails are stored. No client endpoints.',
+  },
+  {
     table: 'student_grade_images',
     category: 'Community & Feedback',
     student: {

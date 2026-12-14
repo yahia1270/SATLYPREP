@@ -21,6 +21,7 @@ const checkoutLimiter = createAuditedRateLimiter({
 
 const statusLimiter = createAuditedRateLimiter({
   bucket: 'billing:action',
+  shared: false, // runs on (almost) every request: this instance's own counters only
   windowMs: 60_000,
   maxAttempts: 60,
 });

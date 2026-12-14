@@ -122,6 +122,7 @@ export async function getAdminGateLockout(userId: number): Promise<{
 
 const verifiedAdminLimiter = createRateLimiter({
   bucket: 'admin-verified-api',
+  shared: false, // runs on (almost) every request: this instance's own counters only
   windowMs: 60_000,
   maxAttempts: 1200,
   keyFn: (req) => `admin:${(req as AuthRequest).dbUser?.id ?? 'anon'}`,
@@ -134,6 +135,6 @@ const verifiedAdminLimiter = createRateLimiter({
  * so bulk operations and dashboard reloads don't hit RATE_LIMIT_EXCEEDED.
  */
 export function verifiedAdminRateLimit(req: AuthRequest, res: Response, next: NextFunction) {
-  refundRateLimit('global-api-ddos', `ip:${getClientIp(req)}`);
+  void refundRateLimit('global-api-ddos', `ip:${getClientIp(req)}`, { shared: false });
   return verifiedAdminLimiter(req, res, next);
 }

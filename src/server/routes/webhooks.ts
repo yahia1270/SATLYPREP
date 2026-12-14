@@ -6,6 +6,7 @@ const router = Router();
 
 const paymobWebhookLimiter = createRateLimiter({
   bucket: 'billing:paymob-webhook',
+  shared: false, // runs on (almost) every request: this instance's own counters only
   windowMs: 60_000,
   maxAttempts: 180,
 });

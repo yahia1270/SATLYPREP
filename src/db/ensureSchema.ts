@@ -58,6 +58,19 @@ export async function ensureSchemaColumns(): Promise<void> {
         sql`CREATE INDEX IF NOT EXISTS "auth_tickets_expires_idx" ON "auth_tickets" ("expires_at");`
       );
       await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "rate_limit_buckets" (
+          "bucket" text NOT NULL,
+          "key_hash" text NOT NULL,
+          "hits" bigint[] DEFAULT '{}'::bigint[] NOT NULL,
+          "last_allowed" boolean DEFAULT true NOT NULL,
+          "expires_at_ms" bigint NOT NULL,
+          CONSTRAINT "rate_limit_buckets_pkey" PRIMARY KEY ("bucket", "key_hash")
+        );
+      `);
+      await db.execute(
+        sql`CREATE INDEX IF NOT EXISTS "rate_limit_buckets_expires_idx" ON "rate_limit_buckets" ("expires_at_ms");`
+      );
+      await db.execute(sql`
         CREATE TABLE IF NOT EXISTS "desmos_guide_media" (
           "id" serial PRIMARY KEY NOT NULL,
           "mime_type" text NOT NULL,

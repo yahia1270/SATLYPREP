@@ -61,8 +61,10 @@ MAX_INSTANCES=3 bash scripts/cloud-run/cap-instances.sh
 ```
 
 Sets max instances (default 3), 80 concurrent requests per instance and a 60 s request timeout.
-A flood then slows the site down instead of multiplying the bill. Sign-in rate limits are kept per
-instance (`docs/security/SECURITY_MONITORING.md`), so fewer instances also keeps them tighter.
+A flood then slows the site down instead of multiplying the bill. Sign-in, sign-up, 2FA, checkout
+and other sensitive rate limits are shared by every instance through the database
+(`docs/security/SHARED_RATE_LIMITS.md`); the per-request flood guard stays per instance, so fewer
+instances also keeps that one tighter.
 Run it again after every redeploy from AI Studio, which may reset scaling settings.
 
 ## 4. Cloudflare in front
