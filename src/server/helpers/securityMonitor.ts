@@ -15,7 +15,7 @@ const SENSITIVE_KEY =
 const VALUE_REDACTIONS: Array<[RegExp, string]> = [
   [/eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g, '[REDACTED_JWT]'],
   [/\bBearer\s+\S+/gi, 'Bearer [REDACTED]'],
-  [/\b(token|secret|password|ticket|key|otp|code)=([^\s&]+)/gi, '$1=[REDACTED]'],
+  [/\b(token|secret|password|ticket|key|otp|code|hmac|signature|sig)=([^\s&]+)/gi, '$1=[REDACTED]'],
   [/\b(?:\d[ -]?){13,19}\b/g, '[REDACTED_NUMBER]'],
   [/\b[A-Fa-f0-9]{32,}\b/g, '[REDACTED_HEX]'],
 ];

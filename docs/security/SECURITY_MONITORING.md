@@ -13,6 +13,8 @@ key every 30 minutes.
 - JWTs, `Bearer …` values, `token=`/`password=`-style pairs, 13–19 digit card-like numbers, long hex
   strings and random-looking 32+ character tokens → redacted wherever they appear;
 - email addresses inside details are masked (`J***@example.com`).
+The `endpoint` column and the `[SLOW]`/`[API_ERROR]` log lines never keep query-string secrets such as
+Paymob's `?hmac=` (see `LOG_REDACTION.md`, which also covers Cloud Run's own request logs).
 The `user_email` and `ip_address` columns are kept for investigations and are only visible to admins.
 Request bodies of admin actions are never logged.
 

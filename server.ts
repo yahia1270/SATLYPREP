@@ -31,6 +31,7 @@ import { getDatabaseConnectionInfo, pool } from './src/db/index.ts';
 import { ensurePerformanceIndexes } from './src/db/ensureIndexes.ts';
 import { ensureSchemaColumns } from './src/db/ensureSchema.ts';
 import { ensureUserEmailUniqueIndex } from './src/db/emailUniqueness.ts';
+import { redactUrlForLog } from './src/server/helpers/logRedaction.ts';
 import {
   apiErrorHandler,
   corsPolicyMiddleware,
@@ -137,7 +138,7 @@ async function startServer() {
     }) as typeof res.writeHead;
     res.on('finish', () => {
       const ms = performance.now() - start;
-      if (ms > 800) console.warn(`[SLOW] ${req.method} ${req.originalUrl} ${res.statusCode} ${ms.toFixed(0)}ms`);
+      if (ms > 800) console.warn(`[SLOW] ${req.method} ${redactUrlForLog(req.originalUrl)} ${res.statusCode} ${ms.toFixed(0)}ms`);
     });
     next();
   });
