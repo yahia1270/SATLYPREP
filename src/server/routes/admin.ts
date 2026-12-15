@@ -1913,7 +1913,7 @@ router.post('/questions/skill-tags', async (req: AuthRequest, res) => {
   }
 });
 
-router.post('/questions/import-preview', adminImportJsonParser, async (req: AuthRequest, res) => {
+router.post('/questions/import-preview', adminImportJsonParser, async (req: AuthRequest, res: Response) => {
   try {
     await ensureSeeded();
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
@@ -1973,7 +1973,7 @@ router.post('/questions/import-preview', adminImportJsonParser, async (req: Auth
   }
 });
 
-router.post('/questions/import', adminImportJsonParser, async (req: AuthRequest, res) => {
+router.post('/questions/import', adminImportJsonParser, async (req: AuthRequest, res: Response) => {
   try {
     await ensureSeeded();
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
