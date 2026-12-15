@@ -36,7 +36,8 @@ async function ensureDiscountsAndNewsSeeded(): Promise<void> {
     .select({ value: count() })
     .from(discountCodes);
 
-  if (Number(existingDiscountCount) === 0) {
+  // Never in production: deleting every code there must not bring back a live 50% code.
+  if (Number(existingDiscountCount) === 0 && process.env.NODE_ENV !== 'production') {
     await db.insert(discountCodes).values({
       code: 'WELCOME50',
       description: 'Black Friday & Welcome Sale 50% Off',

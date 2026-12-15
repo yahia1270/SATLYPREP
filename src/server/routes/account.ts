@@ -484,7 +484,7 @@ router.post('/legal/accept', requireAuthAllowUnverified, async (req: AuthRequest
   }
 });
 
-router.delete('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
+router.delete('/me', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = req.dbUser!;
 

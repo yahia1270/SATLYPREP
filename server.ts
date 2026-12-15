@@ -144,11 +144,8 @@ async function startServer() {
   });
   app.use('/api', corsPolicyMiddleware);
   app.use('/api', csrfProtectionMiddleware);
-  app.use(
-    ['/api/admin/questions/import', '/api/admin/questions/import-preview'],
-    express.json({ limit: '50mb' })
-  );
-  app.use(express.json({ limit: '5mb' }));
+  // Rate limit before any body is read, so oversized or repeated bodies are counted and refused
+  // without being parsed first.
   app.use('/api', (req, res, next) => {
     if (
       req.path === '/health' ||
@@ -159,6 +156,11 @@ async function startServer() {
     }
     return globalApiDdosLimiter(req, res, next);
   });
+  // The two question-import routes take bodies up to 50mb. That parser is mounted inside the admin
+  // router, after requireAuth/requireAdmin, so a signed-out caller can't make the server read 50mb.
+  const largeBodyAdminPaths = new Set(['/api/admin/questions/import', '/api/admin/questions/import-preview']);
+  const defaultJsonParser = express.json({ limit: '5mb' });
+  app.use((req, res, next) => (largeBodyAdminPaths.has(req.path) ? next() : defaultJsonParser(req, res, next)));
   app.use('/api', wafGuardMiddleware);
   // Browsers post Content Security Policy violation reports here (logged as CSP_VIOLATION).
   app.use(createCspReportRouter());

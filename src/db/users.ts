@@ -230,7 +230,9 @@ export async function getOrCreateUser(params: {
       const promoteToAdmin =
         isConfiguredAdminEmail(normEmail) &&
         user.role !== 'admin' &&
-        (params.emailVerified === true || user.emailVerified);
+        // Only the address in this very sign-in counts: user.emailVerified belongs to the old
+        // address, so an unverified change to an admin email must not grant the role.
+        params.emailVerified === true;
       const promoteEmailVerified =
         params.emailVerified === true && !user.emailVerified;
       const demoteEmailVerified =

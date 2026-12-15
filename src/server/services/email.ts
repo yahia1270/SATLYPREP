@@ -244,7 +244,17 @@ export async function sendAdminSecurityEmail(params: {
     }
   }
 
-  // 5. System Mailer (Dispatches to server logs so admins are never blocked in development/preview)
+  // 5. System Mailer (Dispatches to server logs so admins are never blocked in development/preview).
+  // Never in production: the body can hold a sign-in code, which must not land in Cloud Run logs.
+  if (process.env.NODE_ENV === 'production') {
+    console.error('[EMAIL] No complete email provider is configured; message to a user was not sent.');
+    return {
+      ok: false,
+      provider: 'System Mailer',
+      error: 'Email delivery is not configured.',
+      code: 'EMAIL_SEND_FAILED',
+    };
+  }
   console.log(
     `[SECURITY EMAIL DISPATCH -> ${targetEmail}] Subject: "${params.subject}"\n${params.text}`
   );

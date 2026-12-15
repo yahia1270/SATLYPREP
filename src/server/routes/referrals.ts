@@ -14,7 +14,7 @@ import {
   maskReferredEmail,
   normalizeReferralCode,
 } from '../../lib/referrals.ts';
-import { AuthRequest, requireAuth } from '../../middleware/auth.ts';
+import { AuthRequest, requireAuth, requireVerifiedEmail } from '../../middleware/auth.ts';
 import { getEffectiveSubscription } from '../helpers/analytics.ts';
 import {
   creditReferralProDays,
@@ -290,7 +290,7 @@ router.post('/generate', requireAuth, async (req: AuthRequest, res) => {
 });
 
 // Claim a referral code as a newly signed-up user (credits immediately if threshold met, else pending until solved)
-router.post('/claim', requireAuth, async (req: AuthRequest, res) => {
+router.post('/claim', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     const schema = z.object({
       code: z.string().min(4).max(32),
