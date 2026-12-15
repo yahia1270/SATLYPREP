@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Papa from 'papaparse';
+import { CSV_FORMULA_PATTERN } from '../lib/csvSafety.ts';
 import {
   ArrowDown,
   ArrowLeft,
@@ -417,7 +418,7 @@ export function AdminSurveysTab({
       });
       return record;
     });
-    const csv = Papa.unparse(rows);
+    const csv = Papa.unparse(rows, { escapeFormulae: CSV_FORMULA_PATTERN });
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

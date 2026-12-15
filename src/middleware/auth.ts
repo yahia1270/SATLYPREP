@@ -14,6 +14,7 @@ import {
 } from '../db/users.ts';
 import { subscriptions, userSessions, users } from '../db/schema.ts';
 import { logSecurityEvent } from '../server/helpers/securityAudit.ts';
+import { checkNewNonPasswordAccount } from '../server/helpers/signInProviders.ts';
 import {
   SATLY_SESSION_COOKIE,
   clearCsrfCookie,
@@ -300,6 +301,17 @@ async function resolveAuth(
           error: 'Please sign in again from the SatlyPrep sign-in form.',
           code: 'SIGN_IN_VERIFICATION_REQUIRED',
         };
+      }
+    }
+    if (!isPasswordSignIn) {
+      // Same new-account checks as POST /api/auth/session, so a bare bearer token can't skip them.
+      const refusal = await checkNewNonPasswordAccount({
+        uid: decoded.uid,
+        email: decoded.email,
+        provider: decoded.firebase?.sign_in_provider,
+      });
+      if (refusal) {
+        return { ok: false, status: refusal.status, error: refusal.error, code: refusal.code };
       }
     }
     await getOrCreateUser({

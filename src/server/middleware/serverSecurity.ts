@@ -112,6 +112,16 @@ export function resolveFrameAncestors(
   return ["'self'", ...extra];
 }
 
+/**
+ * API answers are personal (account, progress, payments), so by default no browser or shared
+ * proxy may keep a copy, e.g. on a library computer after sign-out. A route that serves public
+ * data can still set its own Cache-Control later, which replaces this one.
+ */
+export function apiNoStoreMiddleware(_req: Request, res: Response, next: NextFunction) {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+}
+
 export function securityHeadersMiddleware(req: Request, res: Response, next: NextFunction) {
   let paymobOrigin = 'https://accept.paymob.com';
   const configuredPaymobBase = process.env.PAYMOB_BASE_URL?.trim();

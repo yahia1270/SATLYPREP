@@ -124,7 +124,10 @@ async function mods() {
   return { db, ...schema, ...orm };
 }
 
-async function makeUser(label: string, opts: { emailVerified?: boolean; role?: string; ip?: string } = {}) {
+async function makeUser(
+  label: string,
+  opts: { emailVerified?: boolean; role?: string; ip?: string; emailLoginVerified?: boolean } = {}
+) {
   const { getOrCreateUser } = await import('../db/users.ts');
   const { createDbSession } = await import('./helpers/sessions.ts');
   const { db, users, eq } = await mods();
@@ -136,7 +139,7 @@ async function makeUser(label: string, opts: { emailVerified?: boolean; role?: s
     userId: u.id,
     userAgent: UA,
     ipAddress: opts.ip ?? '198.51.100.1',
-    emailLoginVerified: true,
+    emailLoginVerified: opts.emailLoginVerified ?? true,
   });
   return { user: u, sessionId: session.id, cookie: `satly_session=${rawToken}` };
 }
@@ -232,6 +235,7 @@ before(async () => {
   app.set('trust proxy', ['loopback']);
   app.use(sec.enforceHttpsInProduction);
   app.use(sec.securityHeadersMiddleware);
+  app.use('/api', sec.apiNoStoreMiddleware);
   app.use('/api', sec.corsPolicyMiddleware);
   app.use('/api', sec.csrfProtectionMiddleware);
   app.use('/api', (req, res, next) => (req.path === '/webhooks/paymob' ? next() : sec.globalApiDdosLimiter(req, res, next)));
@@ -620,4 +624,88 @@ test('#19 Prototype pollution: __proto__ / constructor keys in JSON are refused 
   assert.ok(q.status < 500, `query pollution -> ${q.status}`);
   assert.equal(({} as Record<string, unknown>).isAdmin, undefined);
   assert.equal(({} as Record<string, unknown>).role, undefined);
+});
+
+// ------------------------------------------------------------------ full sweep (round 2)
+
+test('CSV formula injection (static): survey answers that start with = + @ are neutralised on export', async () => {
+  const { CSV_FORMULA_PATTERN, neutralizeCsvFormula } = await import('../lib/csvSafety.ts');
+  for (const evil of ['=HYPERLINK("https://evil.example","x")', '+1+cmd|calc', '@SUM(A1)', '\t=1', '-2+3+cmd|x']) {
+    assert.ok(CSV_FORMULA_PATTERN.test(evil), evil);
+    assert.equal(neutralizeCsvFormula(evil), `'${evil}`);
+  }
+  for (const ok of ['Ali', '-5', '-0.5', '42', 'I like math = fun']) assert.equal(neutralizeCsvFormula(ok), ok);
+  const survey = fs.readFileSync(path.join(process.cwd(), 'src/components/AdminSurveysTab.tsx'), 'utf8');
+  assert.match(survey, /Papa\.unparse\(rows, \{ escapeFormulae: CSV_FORMULA_PATTERN \}\)/);
+});
+
+test('Race on the emailed sign-in code: 30 parallel guesses from 30 networks get at most 5 tries', { skip }, async () => {
+  const { db, emailLoginChallenges, eq } = await mods();
+  const { hashOtpCode } = await import('./helpers/otp.ts');
+  const v = await makeUser('otprace', { emailLoginVerified: false });
+  const [ch] = await db
+    .insert(emailLoginChallenges)
+    .values({
+      userId: v.user.id,
+      sessionId: v.sessionId,
+      otpHash: hashOtpCode('246810'),
+      expiresAt: new Date(Date.now() + 10 * 60_000),
+    })
+    .returning();
+  const guesses = Array.from({ length: 30 }, (_, i) =>
+    call('/api/auth/email-login/verify', {
+      cookie: v.cookie,
+      body: { code: String(100000 + i) },
+      ip: `203.0.113.${10 + i}`,
+    })
+  );
+  const results = await Promise.all(guesses);
+  const checked = results.filter((r) => r.status === 400).length;
+  assert.ok(checked <= 5, `only 5 wrong codes may be checked, got ${checked}`);
+  assert.ok(results.every((r) => [400, 429].includes(r.status)), JSON.stringify(results.map((r) => r.status)));
+  const [after] = await db.select().from(emailLoginChallenges).where(eq(emailLoginChallenges.id, ch.id));
+  assert.ok(after.attempts <= 5, `attempts ${after.attempts}`);
+  // The real code no longer works once the 5 tries are used up (even with the network limits reset).
+  const { clearRateLimit } = await import('./middleware/rateLimit.ts');
+  await clearRateLimit('auth-email-login-verify-account', `user:${v.user.id}`);
+  const right = await call('/api/auth/email-login/verify', { cookie: v.cookie, body: { code: '246810' }, ip: '203.0.113.200' });
+  assert.equal(right.status, 429);
+  assert.equal(after.consumedAt, null);
+});
+
+test('Sign-in method abuse: tokens from methods the app does not offer cannot create accounts', { skip }, async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const mint = (uid: string, email: string | undefined, provider: string) => {
+    createdUids.push(uid);
+    const t = `tok-${uid}`;
+    tokens.set(t, { uid, email, email_verified: Boolean(email), auth_time: now, iat: now, exp: now + 3600, firebase: { sign_in_provider: provider } });
+    return { Authorization: `Bearer ${t}` };
+  };
+  const anon = await call('/api/account/me', { headers: mint(`atk-${run}-anon`, undefined, 'anonymous') });
+  assert.equal(anon.status, 403);
+  assert.equal(anon.json.code, 'SIGN_IN_METHOD_NOT_ALLOWED');
+  const phone = await call('/api/auth/session', { headers: mint(`atk-${run}-phone`, undefined, 'phone'), body: {} });
+  assert.equal(phone.status, 403);
+  assert.equal(phone.json.code, 'SIGN_IN_METHOD_NOT_ALLOWED');
+  // A bare bearer token on a throwaway domain gets the same refusal as the sign-in route.
+  const throwaway = await call('/api/account/me', { headers: mint(`atk-${run}-tmp`, `x.${run}@mailinator.com`, 'google.com') });
+  assert.equal(throwaway.status, 403);
+  assert.equal(throwaway.json.code, 'DISPOSABLE_EMAIL_NOT_ALLOWED');
+  // Normal Google sign-ins still work.
+  const google = await call('/api/account/me', { headers: mint(`atk-${run}-gog`, `gog.${run}@example.com`, 'google.com') });
+  assert.equal(google.status, 200, google.text);
+  const { db, users, eq } = await mods();
+  const made = await db.select({ id: users.id }).from(users).where(eq(users.uid, `atk-${run}-anon`));
+  assert.equal(made.length, 0);
+});
+
+test('Cache attacks: personal API answers tell browsers and proxies not to keep a copy', { skip }, async () => {
+  const s = await makeUser('cache');
+  const me = await call('/api/account/me', { cookie: s.cookie });
+  assert.equal(me.status, 200);
+  assert.equal(me.headers.get('cache-control'), 'no-store');
+  const missing = await call('/api/nope');
+  assert.equal(missing.headers.get('cache-control'), 'no-store');
+  const counts = await call('/api/question-bank/difficulty-counts');
+  if (counts.status === 200) assert.equal(counts.headers.get('cache-control'), 'public, max-age=300');
 });

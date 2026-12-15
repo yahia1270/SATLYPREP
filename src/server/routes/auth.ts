@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
-import { and, count, desc, eq, gt, gte, isNull, ne } from 'drizzle-orm';
+import { and, count, desc, eq, gt, gte, isNull, lt, ne, sql } from 'drizzle-orm';
 import QRCode from 'qrcode';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
@@ -15,7 +15,6 @@ import { ensureSeeded } from '../../db/seed.ts';
 import {
   BannedAccountError,
   EmailAlreadyRegisteredError,
-  emailEquals,
   findBanRecord,
   getOrCreateUser,
   getUserWithSubscription,
@@ -97,6 +96,7 @@ import { generateSixDigitOtp, hashOtpCode, verifyOtpCodeHash } from '../helpers/
 import { isLegacyDefaultGateHash, validateAdminAccessCode } from '../helpers/adminGateConfig.ts';
 import { consumeAuthTicket, issueAuthTicket } from '../helpers/authTickets.ts';
 import { ensureDeviceId, hashDeviceId } from '../helpers/deviceId.ts';
+import { checkNewNonPasswordAccount } from '../helpers/signInProviders.ts';
 import { isEmailConfigured, sendTransactionalEmail } from '../services/email.ts';
 
 const router = Router();
@@ -172,6 +172,18 @@ const twoFactorAccountLimiter = createRateLimiter({
   windowMs: 60 * 60 * 1000,
   keyFn: (req) => `user:${(req as AuthRequest).dbUser?.id ?? 'anon'}`,
   message: 'Too many two-factor attempts on this account. Please wait an hour and try again.',
+});
+
+// Same idea for the emailed sign-in code: a per-account cap across every network, so rotating
+// addresses can't multiply the per-IP allowance.
+export const EMAIL_LOGIN_PER_ACCOUNT_PER_HOUR = 20;
+export const EMAIL_LOGIN_MAX_ATTEMPTS_PER_CODE = 5;
+const emailLoginAccountLimiter = createRateLimiter({
+  bucket: 'auth-email-login-verify-account',
+  maxAttempts: EMAIL_LOGIN_PER_ACCOUNT_PER_HOUR,
+  windowMs: 60 * 60 * 1000,
+  keyFn: (req) => `user:${(req as AuthRequest).dbUser?.id ?? 'anon'}`,
+  message: 'Too many sign-in code attempts on this account. Please wait an hour and try again.',
 });
 
 const adminGateVerifyLimiter = createRateLimiter({
@@ -744,29 +756,34 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
           : null;
         if (!consumedTicket) return refuse('REGISTRATION_VERIFICATION_REQUIRED');
       }
-    } else if (decoded.email && isDisposableEmailDomain(decoded.email)) {
-      // Google and other providers skip /register-attempt, so new accounts on throwaway domains are
-      // refused here. Existing accounts (matched by Firebase uid or email) keep signing in as before.
-      const [existingByUid] = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.uid, decoded.uid))
-        .limit(1);
-      const [existingByEmail] = existingByUid
-        ? [existingByUid]
-        : await db
-            .select({ id: users.id })
-            .from(users)
-            .where(emailEquals(users.email, decoded.email))
-            .limit(1);
-      if (!existingByEmail) {
-        logDisposableEmailBlocked({
-          req,
-          email: decoded.email.toLowerCase(),
-          endpoint: '/api/auth/session',
-          provider: decoded.firebase?.sign_in_provider || null,
-        });
-        return res.status(403).json({ error: DISPOSABLE_EMAIL_MESSAGE, code: 'DISPOSABLE_EMAIL_NOT_ALLOWED' });
+    } else {
+      // Google (and anything else) skips /register-attempt, so new accounts from a sign-in method
+      // the app doesn't offer, or on throwaway domains, are refused here. Existing accounts keep
+      // signing in as before.
+      const refusal = await checkNewNonPasswordAccount({
+        uid: decoded.uid,
+        email: decoded.email,
+        provider: decoded.firebase?.sign_in_provider,
+      });
+      if (refusal) {
+        if (refusal.code === 'DISPOSABLE_EMAIL_NOT_ALLOWED') {
+          logDisposableEmailBlocked({
+            req,
+            email: (decoded.email || '').toLowerCase(),
+            endpoint: '/api/auth/session',
+            provider: decoded.firebase?.sign_in_provider || null,
+          });
+        } else {
+          void logSecurityEvent({
+            eventType: 'SIGN_IN_METHOD_REFUSED',
+            severity: 'warning',
+            req,
+            userEmail: decoded.email || null,
+            endpoint: '/api/auth/session',
+            details: { provider: decoded.firebase?.sign_in_provider || null },
+          });
+        }
+        return res.status(refusal.status).json({ error: refusal.error, code: refusal.code });
       }
     }
     // Risk score is computed by the server at register-attempt, never taken from the client.
@@ -1035,6 +1052,7 @@ router.post(
   '/email-login/verify',
   requireAuthAllowUnverified,
   emailLoginVerifyLimiter,
+  emailLoginAccountLimiter,
   async (req: AuthRequest, res) => {
     try {
       const user = req.dbUser!;
@@ -1071,7 +1089,20 @@ router.post(
         return res.status(400).json({ error: 'Verification code expired. Click Resend Code to get a new one.' });
       }
 
-      if (challenge.attempts >= 5) {
+      // Reserve this guess atomically before checking it. A read-then-write counter let parallel
+      // requests all see the same count and together make far more than 5 guesses on one code.
+      const [reserved] = await db
+        .update(emailLoginChallenges)
+        .set({ attempts: sql`${emailLoginChallenges.attempts} + 1` })
+        .where(
+          and(
+            eq(emailLoginChallenges.id, challenge.id),
+            isNull(emailLoginChallenges.consumedAt),
+            lt(emailLoginChallenges.attempts, EMAIL_LOGIN_MAX_ATTEMPTS_PER_CODE)
+          )
+        )
+        .returning({ attempts: emailLoginChallenges.attempts });
+      if (!reserved) {
         return res.status(429).json({
           error: 'Too many incorrect codes. Click Resend Code to generate a fresh verification code.',
         });
@@ -1079,19 +1110,23 @@ router.post(
 
       const matches = verifyOtpCodeHash(parsed.data.code, challenge.otpHash);
       if (!matches) {
-        await db
-          .update(emailLoginChallenges)
-          .set({ attempts: challenge.attempts + 1 })
-          .where(eq(emailLoginChallenges.id, challenge.id));
         return res.status(400).json({ error: 'Invalid verification code. Please try again.' });
       }
 
-      await db
+      // Consume once: a second parallel request with the same right code finds it already used.
+      const [consumed] = await db
         .update(emailLoginChallenges)
         .set({ consumedAt: now })
-        .where(eq(emailLoginChallenges.id, challenge.id));
+        .where(and(eq(emailLoginChallenges.id, challenge.id), isNull(emailLoginChallenges.consumedAt)))
+        .returning({ id: emailLoginChallenges.id });
+      if (!consumed) {
+        return res.status(400).json({ error: 'Verification code expired. Click Resend Code to get a new one.' });
+      }
 
-      await clearRateLimit('auth-email-login-verify', `${getRateLimitClientIp(req)}:${user.id}`);
+      await Promise.all([
+        clearRateLimit('auth-email-login-verify', `${getRateLimitClientIp(req)}:${user.id}`),
+        clearRateLimit('auth-email-login-verify-account', `user:${user.id}`),
+      ]);
 
       const rotated = await rotateDbSession({
         oldSessionId: session.id,
