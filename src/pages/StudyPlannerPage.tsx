@@ -248,14 +248,14 @@ export function StudyPlannerPage() {
         </div>
 
         <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-500 dark:text-slate-400 font-medium">Main focus:</span>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-slate-500 dark:text-slate-400 font-medium whitespace-nowrap">Main focus:</span>
             {(['balanced', 'reading-writing', 'math'] as const).map((focus) => (
               <button
                 key={focus}
                 type="button"
                 onClick={() => setPlan({ ...plan, focusSubject: focus })}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition-colors ${
+                className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-colors ${
                   plan.focusSubject === focus
                     ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
@@ -323,9 +323,9 @@ export function StudyPlannerPage() {
         </form>
 
         {loading ? (
-          <p className="text-sm text-slate-500">Loading tasks...</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Loading tasks...</p>
         ) : plan.tasksJson.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center text-sm text-slate-500">
+          <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
             Nothing here yet. Add what you want to study this week.
           </div>
         ) : (
@@ -343,7 +343,7 @@ export function StudyPlannerPage() {
                   )}
                   <div className="min-w-0">
                     <p
-                      className={`text-sm font-medium truncate ${
+                      className={`text-sm font-medium line-clamp-2 break-words ${
                         task.completed
                           ? 'line-through text-slate-500 dark:text-slate-400'
                           : 'text-slate-900 dark:text-slate-100'

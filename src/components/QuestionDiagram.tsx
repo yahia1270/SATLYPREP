@@ -24,7 +24,7 @@ export function QuestionDiagram({ url, className = '' }: { url: string; classNam
       className={`rounded-xl border border-slate-200 dark:border-slate-800 p-3 bg-white dark:bg-slate-950 ${className}`}
     >
       {failed ? (
-        <div role="img" aria-label={alt} className="text-xs text-slate-500 text-center py-6">
+        <div role="img" aria-label={alt} className="text-xs text-slate-500 dark:text-slate-400 text-center py-6">
           The figure couldn’t be loaded. ({alt})
         </div>
       ) : (

@@ -511,7 +511,7 @@ export function AdminStudentGradesPanel({
                     <button
                       type="button"
                       onClick={resetForm}
-                      className="text-slate-500 hover:text-rose-600 font-medium"
+                      className="text-slate-500 dark:text-slate-400 hover:text-rose-600 font-medium"
                     >
                       Clear
                     </button>

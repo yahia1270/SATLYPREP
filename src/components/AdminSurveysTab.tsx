@@ -453,7 +453,7 @@ export function AdminSurveysTab({
     <div className="space-y-6">
       {/* Sub-mode switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800">
+        <div className="inline-flex max-w-full overflow-x-auto items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800">
           <button
             type="button"
             onClick={() => {
@@ -499,7 +499,7 @@ export function AdminSurveysTab({
       {sectionMode === 'custom' && viewMode === 'list' && (
         <div className="space-y-4">
           {loadingList ? (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
               Loading surveys...
             </div>
           ) : surveys.length === 0 ? (
@@ -1078,7 +1078,7 @@ export function AdminSurveysTab({
       {sectionMode === 'custom' && viewMode === 'summary' && (
         <div className="space-y-6">
           {loadingSummary || !summary ? (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center text-sm text-slate-500">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center text-sm text-slate-500 dark:text-slate-400">
               Loading answer brief and full responses...
             </div>
           ) : (
@@ -1298,7 +1298,7 @@ export function AdminSurveysTab({
                                       style={{ width: `${d.pct}%` }}
                                     />
                                   </div>
-                                  <span className="w-16 text-right font-mono tabular-nums text-slate-500">
+                                  <span className="w-16 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
                                     {d.count} ({d.pct}%)
                                   </span>
                                 </div>
@@ -1315,25 +1315,25 @@ export function AdminSurveysTab({
                         <div className="space-y-3 max-w-xl">
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                             <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-                              <div className="text-slate-500">Average</div>
+                              <div className="text-slate-500 dark:text-slate-400">Average</div>
                               <div className="text-base font-mono font-bold tabular-nums mt-0.5">
                                 {b.numberStats.average ?? '—'}
                               </div>
                             </div>
                             <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-                              <div className="text-slate-500">Median</div>
+                              <div className="text-slate-500 dark:text-slate-400">Median</div>
                               <div className="text-base font-mono font-bold tabular-nums mt-0.5">
                                 {b.numberStats.median ?? '—'}
                               </div>
                             </div>
                             <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-                              <div className="text-slate-500">Minimum</div>
+                              <div className="text-slate-500 dark:text-slate-400">Minimum</div>
                               <div className="text-base font-mono font-bold tabular-nums mt-0.5">
                                 {b.numberStats.min ?? '—'}
                               </div>
                             </div>
                             <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-                              <div className="text-slate-500">Maximum</div>
+                              <div className="text-slate-500 dark:text-slate-400">Maximum</div>
                               <div className="text-base font-mono font-bold tabular-nums mt-0.5">
                                 {b.numberStats.max ?? '—'}
                               </div>
@@ -1358,7 +1358,7 @@ export function AdminSurveysTab({
                             >
                               <div className="font-semibold text-slate-800 dark:text-slate-200">
                                 {item.displayName} ·{' '}
-                                <span className="font-normal text-slate-500">{item.email}</span>
+                                <span className="font-normal text-slate-500 dark:text-slate-400">{item.email}</span>
                               </div>
                               <p className="text-slate-700 dark:text-slate-300 mt-1 whitespace-pre-wrap">
                                 {item.text}
@@ -1366,7 +1366,7 @@ export function AdminSurveysTab({
                             </div>
                           ))}
                           {b.textHighlights.length > 6 && (
-                            <p className="text-xs text-slate-500">
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
                               +{b.textHighlights.length - 6} more written response(s) in Full Student Responses and PDF.
                             </p>
                           )}
@@ -1419,7 +1419,7 @@ export function AdminSurveysTab({
                 </div>
 
                 {filteredResponses.length === 0 ? (
-                  <p className="text-sm text-slate-500 py-6 text-center">
+                  <p className="text-sm text-slate-500 dark:text-slate-400 py-6 text-center">
                     No matching student submissions yet.
                   </p>
                 ) : (
@@ -1494,7 +1494,7 @@ export function AdminSurveysTab({
       {sectionMode === 'onboarding' && (
         <div className="space-y-6">
           {loadingOnboarding || !onboardingSummary ? (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center text-sm text-slate-500">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center text-sm text-slate-500 dark:text-slate-400">
               Loading Student Onboarding Survey brief...
             </div>
           ) : (
@@ -1593,7 +1593,7 @@ export function AdminSurveysTab({
                       {block.title}
                     </h3>
                     {block.rows.length === 0 ? (
-                      <p className="text-xs text-slate-500">No completed responses yet.</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">No completed responses yet.</p>
                     ) : (
                       <div className="space-y-2">
                         {block.rows.map((r) => (
@@ -1602,7 +1602,7 @@ export function AdminSurveysTab({
                               <span className="text-slate-700 dark:text-slate-200 font-medium truncate pr-2">
                                 {r.label}
                               </span>
-                              <span className="font-mono tabular-nums text-slate-500 shrink-0">
+                              <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
                                 {r.count} ({r.pct}%)
                               </span>
                             </div>
@@ -1661,7 +1661,7 @@ export function AdminSurveysTab({
                             <div className="font-semibold text-slate-900 dark:text-white">
                               #{r.memberNumber} · {r.displayName}
                             </div>
-                            <div className="text-[11px] text-slate-500">{r.email}</div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">{r.email}</div>
                           </td>
                           <td className="py-2.5 pr-3">
                             <span
@@ -1680,12 +1680,12 @@ export function AdminSurveysTab({
                           <td className="py-2.5 pr-3 text-right font-mono tabular-nums font-semibold">
                             {r.targetScore}
                           </td>
-                          <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-slate-500">
+                          <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
                             {r.previousScore ?? '—'}
                           </td>
                           <td className="py-2.5 pr-3">
                             <div>{r.gradeLevel || '—'}</div>
-                            <div className="text-[11px] text-slate-500 capitalize">
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 capitalize">
                               {r.focusSection || '—'}
                             </div>
                           </td>

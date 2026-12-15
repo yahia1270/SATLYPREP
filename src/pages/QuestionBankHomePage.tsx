@@ -240,7 +240,7 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
           <div className="flex-1 min-w-0 z-10 space-y-4">
             <div>
               <h2 className="text-xl font-display font-bold">Reading &amp; Writing</h2>
-              <div className="flex items-center justify-between text-xs text-purple-100/95 mt-2 tabular-nums">
+              <div className="flex items-center justify-between text-xs text-violet-100/95 mt-2 tabular-nums">
                 <span>
                   {loading ? '—' : `${rw.uniqueSolved} of ${rw.totalQuestions} solved`}
                 </span>
@@ -259,7 +259,7 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
             <a
               href="#question-bank-rw"
             onClick={(e) => navLinkClick(e, () => onNavigate('question-bank-rw'))}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-purple-700 hover:bg-purple-50 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-violet-700 hover:bg-violet-50 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
             >
               <span>Open</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -392,14 +392,14 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
           </p>
           <div className="flex flex-wrap items-center gap-5 mt-3">
             <div className="inline-flex items-center gap-1.5 text-sm">
-              <CheckCircle2 className="h-4 w-4 text-[#10B981]" />
+              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
               <span className="font-display font-bold text-lg tabular-nums text-slate-900 dark:text-white">
                 {stats.correctCount ?? 0}
               </span>
               <span className="text-xs text-slate-500 dark:text-slate-400">Correct</span>
             </div>
             <div className="inline-flex items-center gap-1.5 text-sm">
-              <XCircle className="h-4 w-4 text-[#EF4444]" />
+              <XCircle className="h-4 w-4 text-red-500" />
               <span className="font-display font-bold text-lg tabular-nums text-slate-900 dark:text-white">
                 {stats.incorrectCount ?? 0}
               </span>

@@ -715,7 +715,7 @@ export function AdminNewsTab({
                         {audienceLabel}
                       </span>
                       {item.showAsPopup && (
-                        <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300">
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300">
                           Pop-Up
                         </span>
                       )}

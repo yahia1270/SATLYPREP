@@ -199,7 +199,7 @@ export function VocabularyPage({ subTab, onNavigate }: VocabularyPageProps) {
       {/* Header Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-display font-bold text-[#0B1F3B] dark:text-white tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-display font-bold text-slate-900 dark:text-white tracking-tight">
             SAT Vocabulary
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
@@ -269,7 +269,7 @@ export function VocabularyPage({ subTab, onNavigate }: VocabularyPageProps) {
         <div className="space-y-6">
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="space-y-3 max-w-2xl">
-              <p className="text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA]">
+              <p className="text-xs font-semibold text-blue-600 dark:text-blue-400">
                 Curated SAT Curriculum · {overview?.totalWords ?? 40} Core Words
               </p>
               <h2 className="text-xl sm:text-2xl font-display font-bold text-slate-900 dark:text-white">

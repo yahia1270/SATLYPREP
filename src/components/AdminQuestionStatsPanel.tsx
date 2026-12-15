@@ -104,7 +104,7 @@ export function AdminQuestionStatsPanel({ onEditQuestion }: { onEditQuestion: (q
             <option value="attempts">Most answered first</option>
           </select>
           <label className="inline-flex items-center gap-1.5">
-            <span className="text-slate-500">Min. students</span>
+            <span className="text-slate-500 dark:text-slate-400">Min. students</span>
             <input
               type="number"
               min={1}
@@ -133,7 +133,7 @@ export function AdminQuestionStatsPanel({ onEditQuestion }: { onEditQuestion: (q
       {error && <p className="text-rose-600 dark:text-rose-400">{error}</p>}
 
       {data && data.rows.length === 0 && !loading && (
-        <p className="text-slate-500">No questions match these filters yet.</p>
+        <p className="text-slate-500 dark:text-slate-400">No questions match these filters yet.</p>
       )}
 
       {data && data.rows.length > 0 && (
@@ -156,16 +156,16 @@ export function AdminQuestionStatsPanel({ onEditQuestion }: { onEditQuestion: (q
                 <tr key={r.questionId} className="align-top">
                   <td className="py-2 pr-3">
                     <div className="font-mono font-semibold text-slate-900 dark:text-white">{r.code}</div>
-                    <div className="text-slate-500">{r.topicName}</div>
+                    <div className="text-slate-500 dark:text-slate-400">{r.topicName}</div>
                     {!r.choiceCounts && (
-                      <div className="text-slate-500 font-mono">key: {r.correctAnswer}</div>
+                      <div className="text-slate-500 dark:text-slate-400 font-mono">key: {r.correctAnswer}</div>
                     )}
                   </td>
                   <td className="py-2 px-3 capitalize">
                     {r.difficulty}
                     {r.suggestedDifficulty &&
                       r.suggestedDifficulty !== (r.difficulty === 'boss' ? 'hard' : r.difficulty) && (
-                      <div className="text-slate-500 normal-case">data says {r.suggestedDifficulty}</div>
+                      <div className="text-slate-500 dark:text-slate-400 normal-case">data says {r.suggestedDifficulty}</div>
                     )}
                   </td>
                   <td className="py-2 px-3 text-right tabular-nums">{r.attempts}</td>

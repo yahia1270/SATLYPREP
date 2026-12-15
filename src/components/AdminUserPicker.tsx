@@ -255,7 +255,7 @@ export function AdminUserPicker({
                   <span
                     className={`px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase ${
                       u.role === 'admin'
-                        ? 'bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300'
+                        ? 'bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300'
                         : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                     }`}
                   >

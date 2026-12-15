@@ -59,7 +59,7 @@ export class PageErrorBoundary extends React.Component<
     const chunkErr = isChunkLoadError(error);
     const wrapperClass =
       variant === 'shell'
-        ? 'min-h-screen flex items-center justify-center p-6 bg-[#F4F7FC] dark:bg-[#071426] text-[#0B1F3B] dark:text-slate-100'
+        ? 'min-h-screen flex items-center justify-center p-6 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100'
         : 'py-16 px-4 flex items-center justify-center';
 
     return (

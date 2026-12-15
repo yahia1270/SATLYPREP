@@ -460,7 +460,8 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                         </div>
 
                         <div>
-                          <div className="text-2xl font-display font-bold tabular-nums text-slate-900 dark:text-white">
+                          {/* Four cards share one row on laptops, so the price steps down a size there to stay on one line. */}
+                          <div className="text-2xl xl:text-xl 2xl:text-2xl font-display font-bold tabular-nums whitespace-nowrap text-slate-900 dark:text-white">
                             {price(plan.priceEgp)}
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">

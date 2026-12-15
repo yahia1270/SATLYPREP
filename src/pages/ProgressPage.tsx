@@ -237,7 +237,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>Time per question</span>
-            <Clock className="h-3.5 w-3.5 text-purple-500" />
+            <Clock className="h-3.5 w-3.5 text-violet-500" />
           </div>
           <div className="text-2xl font-display font-bold tabular-nums mt-1.5">
             {a?.avgSolvingTimeSec ? `${a.avgSolvingTimeSec}s` : '—'}

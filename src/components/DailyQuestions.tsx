@@ -86,7 +86,7 @@ function DailySubjectMiniCard({
         <div className="flex items-center justify-between gap-2">
           <span
             className={`inline-flex items-center gap-1.5 text-xs font-bold ${
-              isRw ? 'text-purple-700 dark:text-purple-300' : 'text-blue-700 dark:text-blue-300'
+              isRw ? 'text-violet-700 dark:text-violet-300' : 'text-blue-700 dark:text-blue-300'
             }`}
           >
             {isRw ? <BookOpen className="h-3.5 w-3.5" /> : <Calculator className="h-3.5 w-3.5" />}
@@ -111,14 +111,14 @@ function DailySubjectMiniCard({
         </div>
       </div>
 
-      <div className="space-y-3 pt-3 border-t border-slate-200/80 dark:border-[#163056]">
+      <div className="space-y-3 pt-3 border-t border-slate-200/80 dark:border-slate-800">
         {item.stats.avgAccuracyPct !== null ? (
         <div className="grid grid-cols-2 gap-4">
           <div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
               Student Avg Time
             </div>
-            <div className="text-sm font-mono font-bold text-[#0B1F3B] dark:text-white tabular-nums mt-0.5">
+            <div className="text-sm font-mono font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
               {formatAvgTime(item.stats.avgTimeSec)}
             </div>
           </div>
@@ -127,7 +127,7 @@ function DailySubjectMiniCard({
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
               Avg Accuracy
             </div>
-            <div className="text-sm font-mono font-bold text-[#0B1F3B] dark:text-white tabular-nums mt-0.5">
+            <div className="text-sm font-mono font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
               {item.stats.avgAccuracyPct}%
             </div>
           </div>
@@ -138,7 +138,7 @@ function DailySubjectMiniCard({
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
               SAT Pace Target
             </div>
-            <div className="text-sm font-mono font-bold text-[#0B1F3B] dark:text-white tabular-nums mt-0.5">
+            <div className="text-sm font-mono font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
               {formatAvgTime(SAT_PACE_SEC[item.subjectSlug])}
             </div>
           </div>
@@ -147,7 +147,7 @@ function DailySubjectMiniCard({
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
               Skill Area
             </div>
-            <div className="text-sm font-semibold text-[#0B1F3B] dark:text-white mt-0.5 truncate" title={item.domainName}>
+            <div className="text-sm font-semibold text-slate-900 dark:text-white mt-0.5 truncate" title={item.domainName}>
               {item.domainName || item.topicName}
             </div>
           </div>
@@ -299,7 +299,7 @@ export function DailyChallengePopup() {
           >
             <div className="modal-sticky-header bg-white dark:bg-slate-900 p-4 sm:p-6 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4">
               <div>
-                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA]">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-blue-600 dark:text-blue-400">
                   <Calendar className="h-3.5 w-3.5" />
                   <span>Daily SAT Warm-Up · {daily.dateKey}</span>
                   {daily.studyStreak > 0 && (
@@ -478,11 +478,11 @@ export function DailyQuestionsSection() {
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-display font-bold text-[#0B1F3B] dark:text-white">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
                 Daily Questions · Reading &amp; Writing + Math
               </h2>
-              <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
                 {daily.dateKey}
               </span>
             </div>

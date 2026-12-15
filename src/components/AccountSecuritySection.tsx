@@ -360,13 +360,13 @@ export function AccountSecuritySection() {
         >
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-display font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-              <Lock className="h-3.5 w-3.5 text-slate-500" />
+              <Lock className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
               <span>Change Account Password</span>
             </h3>
             <button
               type="button"
               onClick={() => setShowPasswords((v) => !v)}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
             >
               {showPasswords ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
               <span>{showPasswords ? 'Hide' : 'Show'}</span>
@@ -442,7 +442,7 @@ export function AccountSecuritySection() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-xs font-display font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-              <Laptop className="h-3.5 w-3.5 text-slate-500" />
+              <Laptop className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
               <span>Active Device Sessions ({sessions.length})</span>
             </h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -519,11 +519,11 @@ export function AccountSecuritySection() {
 
       {/* Administrator Two-Factor Authentication (2FA) */}
       {profile.role === 'admin' && (
-        <div className="rounded-xl border border-purple-200/80 dark:border-purple-900/60 bg-purple-50/40 dark:bg-purple-950/20 p-5 space-y-4">
+        <div className="rounded-xl border border-violet-200/80 dark:border-violet-900/60 bg-violet-50/40 dark:bg-violet-950/20 p-5 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h3 className="text-sm font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Smartphone className="h-4 w-4 text-purple-600 dark:text-purple-400" />
+                <Smartphone className="h-4 w-4 text-violet-600 dark:text-violet-400" />
                 <span>Administrator Two-Factor Authentication (2FA)</span>
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
@@ -538,7 +538,7 @@ export function AccountSecuritySection() {
                 type="button"
                 disabled={twoFactorBusy}
                 onClick={handleStart2FASetup}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
               >
                 <KeyRound className="h-3.5 w-3.5" />
                 <span>{twoFactorBusy ? 'Preparing...' : 'Set Up 2FA'}</span>
@@ -575,7 +575,7 @@ export function AccountSecuritySection() {
           {setupData && (
             <form
               onSubmit={handleEnable2FA}
-              className="rounded-xl border border-purple-200 dark:border-purple-800/70 bg-white dark:bg-slate-900 p-4 space-y-4"
+              className="rounded-xl border border-violet-200 dark:border-violet-800/70 bg-white dark:bg-slate-900 p-4 space-y-4"
             >
               <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start">
                 <img
@@ -629,7 +629,7 @@ export function AccountSecuritySection() {
                       <button
                         type="submit"
                         disabled={twoFactorBusy || enableCode.trim().length < 6}
-                        className="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-xs font-semibold"
+                        className="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-semibold"
                       >
                         {twoFactorBusy ? 'Verifying...' : 'Verify & Enable 2FA'}
                       </button>
@@ -715,7 +715,7 @@ export function AccountSecuritySection() {
               <button
                 type="submit"
                 disabled={twoFactorBusy}
-                className="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-xs font-semibold"
+                className="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-semibold"
               >
                 {twoFactorBusy ? 'Generating...' : 'Confirm & Regenerate'}
               </button>

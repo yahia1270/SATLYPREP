@@ -680,7 +680,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
 
       {/* Detailed Topic Table by Domain */}
       {loading && !bank ? (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center text-sm text-slate-500">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
           Loading {subjectTitle} skills...
         </div>
       ) : (
@@ -717,9 +717,9 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                        <th className="py-2.5 pl-5 pr-3 w-[48%]">Topic</th>
-                        <th className="py-2.5 px-3 w-[32%]">Progress</th>
-                        <th className="py-2.5 pl-3 pr-5 text-right w-[20%]">Accuracy</th>
+                        <th className="py-2.5 pl-5 pr-3 sm:w-[48%]">Topic</th>
+                        <th className="py-2.5 px-3 sm:w-[32%]">Progress</th>
+                        <th className="py-2.5 pl-3 pr-5 text-right sm:w-[20%]">Accuracy</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
@@ -763,7 +763,7 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
                                   >
                                     {topic.name}
                                   </button>
-                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 whitespace-nowrap">
                                     <span
                                       className={
                                         difficulty === 'easy'
@@ -814,7 +814,8 @@ export function SubjectBankPage({ subjectSlug, onNavigate, reviewMode = false }:
                             </td>
                             <td className="py-3 px-3">
                               <div className="flex items-center gap-3">
-                                <div className="flex-1 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden min-w-[80px]">
+                                {/* Phones show the count only, so the topic name keeps room to read on one or two lines. */}
+                                <div className="hidden sm:block flex-1 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden min-w-[80px]">
                                   <div
                                     className="h-full rounded-full bg-blue-600 dark:bg-blue-500 transition-all"
                                     style={{ width: `${topic.completionPct}%` }}

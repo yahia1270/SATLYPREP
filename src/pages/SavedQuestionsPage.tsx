@@ -478,7 +478,7 @@ export function SavedQuestionsPage() {
       )}
 
       {loading ? (
-        <div className="py-12 text-center text-sm text-slate-500">Loading questions...</div>
+        <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">Loading questions...</div>
       ) : activeTab === 'saved' ? (
         filteredBookmarks.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-10 text-center">
