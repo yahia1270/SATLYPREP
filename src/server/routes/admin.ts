@@ -1,4 +1,5 @@
-import { Router, type Response } from 'express';
+import express, { Router, type Response } from 'express';
+import { wafGuardMiddleware } from '../middleware/serverSecurity.ts';
 import { invalidateQuestionCatalog } from '../helpers/questionCatalogCache.ts';
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -128,6 +129,8 @@ import { applySkillTagImport, expectedTimeField, skillTagField } from '../helper
 const router = Router();
 
 const MAX_ADMIN_QUESTION_PAGE_LIMIT = 200;
+// Question imports can be large. Parsed only here, after requireAuth/requireAdmin below.
+const adminImportJsonParser = [express.json({ limit: '50mb' }), wafGuardMiddleware];
 
 router.use(requireAuth, requireAdmin, verifiedAdminRateLimit);
 // Any admin write may change questions or the taxonomy: drop this instance's practice catalog
@@ -1910,7 +1913,7 @@ router.post('/questions/skill-tags', async (req: AuthRequest, res) => {
   }
 });
 
-router.post('/questions/import-preview', async (req: AuthRequest, res) => {
+router.post('/questions/import-preview', adminImportJsonParser, async (req: AuthRequest, res: Response) => {
   try {
     await ensureSeeded();
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
@@ -1970,7 +1973,7 @@ router.post('/questions/import-preview', async (req: AuthRequest, res) => {
   }
 });
 
-router.post('/questions/import', async (req: AuthRequest, res) => {
+router.post('/questions/import', adminImportJsonParser, async (req: AuthRequest, res: Response) => {
   try {
     await ensureSeeded();
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];

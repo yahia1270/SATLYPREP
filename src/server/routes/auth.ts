@@ -1204,7 +1204,7 @@ router.post('/logout', async (req, res) => {
 // 7. Log out from ALL devices (revokes all DB sessions + invalidates prior Firebase auth_time tokens)
 router.post(
   '/logout-all',
-  requireAuthAllowUnverified,
+  requireAuth,
   logoutAllLimiter,
   async (req: AuthRequest, res) => {
     try {
@@ -1252,7 +1252,7 @@ router.get('/sessions', requireAuthAllowUnverified, async (req: AuthRequest, res
 });
 
 // 9. Revoke a single active session
-router.delete('/sessions/:id', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
+router.delete('/sessions/:id', requireAuth, async (req: AuthRequest, res) => {
   try {
     const sessionId = Number(req.params.id);
     if (!Number.isInteger(sessionId) || sessionId <= 0) {
