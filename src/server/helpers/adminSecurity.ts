@@ -3,7 +3,8 @@ import { and, desc, eq, gte, inArray } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { appSettings, securityAuditLogs } from '../../db/schema.ts';
 import type { AuthRequest } from '../../middleware/auth.ts';
-import { createRateLimiter, getClientIp, refundRateLimit } from '../middleware/rateLimit.ts';
+import { createRateLimiter, refundRateLimit } from '../middleware/rateLimit.ts';
+import { globalApiClientKey } from '../middleware/serverSecurity.ts';
 import { logSecurityEvent } from './securityAudit.ts';
 
 // ---------------------------------------------------------------------------
@@ -135,6 +136,7 @@ const verifiedAdminLimiter = createRateLimiter({
  * so bulk operations and dashboard reloads don't hit RATE_LIMIT_EXCEEDED.
  */
 export function verifiedAdminRateLimit(req: AuthRequest, res: Response, next: NextFunction) {
-  void refundRateLimit('global-api-ddos', `ip:${getClientIp(req)}`, { shared: false });
+  // Same key the per-client global limiter used for this request (cookie sessions included).
+  void refundRateLimit('global-api-ddos', globalApiClientKey(req), { shared: false });
   return verifiedAdminLimiter(req, res, next);
 }

@@ -143,6 +143,50 @@ export function getClientIp(req: Request): string {
   return normalizeIp(req.socket?.remoteAddress);
 }
 
+/**
+ * The first four 16-bit groups of an IPv6 address (its /64 network), lower-case, unpadded.
+ * Handles "::" compression and a dotted IPv4 tail (64:ff9b::192.0.2.1).
+ */
+function ipv6Slash64(ip: string): string | null {
+  let text = ip.toLowerCase();
+  const zone = text.indexOf('%');
+  if (zone >= 0) text = text.slice(0, zone);
+  const dotted = /(\d{1,3}(?:\.\d{1,3}){3})$/.exec(text);
+  if (dotted) {
+    const b = dotted[1].split('.').map(Number);
+    text = `${text.slice(0, -dotted[1].length)}${((b[0] << 8) | b[1]).toString(16)}:${((b[2] << 8) | b[3]).toString(16)}`;
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const missing = 8 - head.length - tail.length;
+  if (halves.length === 1 ? missing !== 0 : missing < 1) return null;
+  const groups = [...head, ...Array(halves.length === 2 ? missing : 0).fill('0'), ...tail];
+  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return null;
+  return groups
+    .slice(0, 4)
+    .map((g) => g.replace(/^0+(?=.)/, ''))
+    .join(':');
+}
+
+/**
+ * Client address for rate-limit and abuse-counter KEYS (never for logs). IPv4 stays as it is.
+ * IPv6 is cut to its /64 network: a home line, phone or cloud server is normally handed a whole
+ * /64 and can pick a fresh address from it for every request, which would otherwise give each
+ * request its own empty budget.
+ */
+export function rateLimitIpKey(rawIp: string | undefined | null): string {
+  const ip = normalizeIp(rawIp);
+  if (net.isIP(ip) !== 6) return ip;
+  const prefix = ipv6Slash64(ip);
+  return prefix ? `${prefix}::/64` : ip;
+}
+
+export function getRateLimitClientIp(req: Request): string {
+  return rateLimitIpKey(getClientIp(req));
+}
+
 function pruneOld(timestamps: number[], cutoff: number): number[] {
   let idx = 0;
   while (idx < timestamps.length && timestamps[idx] <= cutoff) {
@@ -341,7 +385,7 @@ export function clearRateLimit(bucket: string, key: string, opts: { shared?: boo
 }
 
 export function userAwareKey(req: Request): string {
-  const ip = getClientIp(req);
+  const ip = getRateLimitClientIp(req);
   const dbUser = (req as Request & { dbUser?: { id?: number } }).dbUser;
   if (dbUser?.id) {
     return `u:${dbUser.id}:${ip}`;
@@ -385,7 +429,7 @@ export function createRateLimiter(options: {
   };
 
   return (req: Request, res: Response, next: NextFunction) => {
-    const key = options.keyFn ? options.keyFn(req) : getClientIp(req);
+    const key = options.keyFn ? options.keyFn(req) : getRateLimitClientIp(req);
     const params: RateLimitParams = {
       bucket: options.bucket,
       key,

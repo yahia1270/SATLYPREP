@@ -45,6 +45,7 @@ import {
   consumeRateLimit,
   createRateLimiter,
   getClientIp,
+  getRateLimitClientIp,
 } from '../middleware/rateLimit.ts';
 import {
   logAuditedAlert,
@@ -146,7 +147,7 @@ const logoutAllLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   keyFn: (req) => {
     const authReq = req as AuthRequest;
-    return `${getClientIp(req)}:${authReq.dbUser?.id ?? 'anon'}`;
+    return `${getRateLimitClientIp(req)}:${authReq.dbUser?.id ?? 'anon'}`;
   },
   message: 'Too many logout-all requests. Please wait a moment before retrying.',
 });
@@ -157,9 +158,20 @@ const twoFactorVerifyLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   keyFn: (req) => {
     const authReq = req as AuthRequest;
-    return `${getClientIp(req)}:${authReq.dbUser?.id ?? 'anon'}`;
+    return `${getRateLimitClientIp(req)}:${authReq.dbUser?.id ?? 'anon'}`;
   },
   message: 'Too many two-factor verification attempts. Please wait 15 minutes and try again.',
+});
+
+// Per-account cap across every network. The per-IP limit above alone let someone who rotates
+// addresses (or an IPv6 /64) keep guessing the 6-digit authenticator code.
+export const TWO_FACTOR_PER_ACCOUNT_PER_HOUR = 20;
+const twoFactorAccountLimiter = createRateLimiter({
+  bucket: 'auth-2fa-verify-account',
+  maxAttempts: TWO_FACTOR_PER_ACCOUNT_PER_HOUR,
+  windowMs: 60 * 60 * 1000,
+  keyFn: (req) => `user:${(req as AuthRequest).dbUser?.id ?? 'anon'}`,
+  message: 'Too many two-factor attempts on this account. Please wait an hour and try again.',
 });
 
 const adminGateVerifyLimiter = createRateLimiter({
@@ -170,7 +182,7 @@ const adminGateVerifyLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   keyFn: (req) => {
     const authReq = req as AuthRequest;
-    return authReq.dbUser?.id ? `user:${authReq.dbUser.id}` : `ip:${getClientIp(req)}`;
+    return authReq.dbUser?.id ? `user:${authReq.dbUser.id}` : `ip:${getRateLimitClientIp(req)}`;
   },
   message: 'Too many administrator access code attempts. Please wait 15 minutes and try again.',
 });
@@ -181,7 +193,7 @@ const emailLoginVerifyLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   keyFn: (req) => {
     const authReq = req as AuthRequest;
-    return `${getClientIp(req)}:${authReq.dbUser?.id ?? 'anon'}`;
+    return `${getRateLimitClientIp(req)}:${authReq.dbUser?.id ?? 'anon'}`;
   },
   message: 'Too many email login verification attempts. Please wait 15 minutes and try again.',
 });
@@ -261,20 +273,22 @@ router.post('/login-attempt', async (req, res) => {
   }
 
   const ip = getClientIp(req);
+  // Keys use the /64 network for IPv6 clients (see getRateLimitClientIp).
+  const rlIp = getRateLimitClientIp(req);
   const normEmail = parsed.data.email.toLowerCase();
-  const attemptKey = `${ip}:${normEmail}`;
+  const attemptKey = `${rlIp}:${normEmail}`;
 
   // Overall throughput per IP. Each sign-in makes 2 calls (check + success), and a class on one
   // school or carrier-NAT IP shares this budget, so it is generous; per-account limits below
   // (login-fail, login-check, keyed IP + email) and recordLoginFailure stop guessing.
   const ipBudget = await consumeRateLimit({
     bucket: 'login-ip',
-    key: ip,
+    key: rlIp,
     maxAttempts: LOGIN_ATTEMPT_PER_IP,
     windowMs: 15 * 60 * 1000,
   });
   if (!ipBudget.allowed) {
-    logAuditedAlert(`auth-rl:login-ip:${ip}`, 60_000, {
+    logAuditedAlert(`auth-rl:login-ip:${rlIp}`, 60_000, {
       eventType: 'AUTH_RATE_LIMIT_EXCEEDED',
       severity: 'alert',
       req,
@@ -299,7 +313,7 @@ router.post('/login-attempt', async (req, res) => {
 
   if (parsed.data.action === 'failure') {
     // Detects credential stuffing / distributed guessing across accounts and networks.
-    recordLoginFailure({ ip, email: normEmail, emit: monitorEmitter({ req }) });
+    recordLoginFailure({ ip: rlIp, email: normEmail, emit: monitorEmitter({ req }) });
     const failBudget = await consumeRateLimit({
       bucket: 'login-fail',
       key: attemptKey,
@@ -419,7 +433,7 @@ router.post('/register-attempt', async (req, res) => {
 
   const ipBudget = await consumeRateLimit({
     bucket: 'register-ip',
-    key: ip,
+    key: getRateLimitClientIp(req),
     maxAttempts: 8,
     windowMs: 60 * 60 * 1000,
   });
@@ -578,7 +592,7 @@ router.post('/password-reset', async (req, res) => {
     return res.status(400).json({ error: 'Please enter a valid email address.' });
   }
 
-  const ip = getClientIp(req);
+  const ip = getRateLimitClientIp(req);
   const normEmail = parsed.data.email.toLowerCase();
 
   const [perTarget, perIp] = await Promise.all([consumeRateLimit({
@@ -625,7 +639,7 @@ router.post('/password-reset', async (req, res) => {
 
 // 4. Rate-limited email verification resend guard
 router.post('/verification-resend', async (req, res) => {
-  const ip = getClientIp(req);
+  const ip = getRateLimitClientIp(req);
   const emailHint =
     typeof req.body?.email === 'string'
       ? req.body.email.trim().toLowerCase().slice(0, 200)
@@ -1077,7 +1091,7 @@ router.post(
         .set({ consumedAt: now })
         .where(eq(emailLoginChallenges.id, challenge.id));
 
-      await clearRateLimit('auth-email-login-verify', `${getClientIp(req)}:${user.id}`);
+      await clearRateLimit('auth-email-login-verify', `${getRateLimitClientIp(req)}:${user.id}`);
 
       const rotated = await rotateDbSession({
         oldSessionId: session.id,
@@ -1120,7 +1134,7 @@ router.post(
 
       const rl = await consumeRateLimit({
         bucket: 'auth-email-login-resend',
-        key: `${getClientIp(req)}:${user.id}`,
+        key: `${getRateLimitClientIp(req)}:${user.id}`,
         maxAttempts: 3,
         windowMs: 10 * 60 * 1000,
       });
@@ -1389,6 +1403,7 @@ router.post(
   '/2fa/enable',
   requireAuth,
   twoFactorVerifyLimiter,
+  twoFactorAccountLimiter,
   async (req: AuthRequest, res) => {
     try {
       const user = req.dbUser!;
@@ -1484,6 +1499,7 @@ router.post(
   '/2fa/verify',
   requireAuth,
   twoFactorVerifyLimiter,
+  twoFactorAccountLimiter,
   async (req: AuthRequest, res) => {
     try {
       const user = req.dbUser!;
@@ -1553,7 +1569,10 @@ router.post(
         });
       }
 
-      await clearRateLimit('auth-2fa-verify', `${getClientIp(req)}:${user.id}`);
+      await Promise.all([
+        clearRateLimit('auth-2fa-verify', `${getRateLimitClientIp(req)}:${user.id}`),
+        clearRateLimit('auth-2fa-verify-account', `user:${user.id}`),
+      ]);
 
       const rotated = await rotateDbSession({
         oldSessionId: req.dbSession.id,
@@ -1586,6 +1605,7 @@ router.post(
   '/2fa/disable',
   requireAuth,
   twoFactorVerifyLimiter,
+  twoFactorAccountLimiter,
   async (req: AuthRequest, res) => {
     try {
       const user = req.dbUser!;
@@ -1656,6 +1676,7 @@ router.post(
   '/2fa/backup-codes/regenerate',
   requireAuth,
   twoFactorVerifyLimiter,
+  twoFactorAccountLimiter,
   async (req: AuthRequest, res) => {
     try {
       const user = req.dbUser!;
