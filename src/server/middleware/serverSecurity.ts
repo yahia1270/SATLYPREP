@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { getClientIp } from './rateLimit.ts';
+import { getClientIp, getRateLimitClientIp } from './rateLimit.ts';
 import { createAuditedRateLimiter, logAuditedAlert, logSecurityEvent } from '../helpers/securityAudit.ts';
 import { decideCsrf, isCsrfExemptApiPath, isMutationMethod } from '../helpers/csrf.ts';
 import { redactUrlForLog } from '../helpers/logRedaction.ts';
@@ -419,7 +419,7 @@ function sessionCookieValue(req: Request): string {
 }
 
 export function globalApiClientKey(req: Request): string {
-  const ip = getClientIp(req);
+  const ip = getRateLimitClientIp(req);
   const raw = sessionCookieValue(req);
   if (raw.length >= 32) {
     const digest = crypto.createHash('sha256').update(raw).digest('hex').slice(0, 32);
@@ -443,7 +443,7 @@ const globalApiPerNetworkLimiter = createAuditedRateLimiter({
   windowMs: 60 * 1000,
   maxAttempts: GLOBAL_API_PER_NETWORK_PER_MIN,
   message: GLOBAL_API_MESSAGE,
-  keyFn: (req) => `ip:${getClientIp(req)}`,
+  keyFn: (req) => `ip:${getRateLimitClientIp(req)}`,
 });
 
 export function globalApiDdosLimiter(req: Request, res: Response, next: NextFunction) {
