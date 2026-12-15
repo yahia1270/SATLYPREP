@@ -68,12 +68,12 @@ export function AuthModal() {
 
   const strengthColor =
     passwordCheck.strengthLabel === 'Very Strong'
-      ? 'bg-[#10B981]'
+      ? 'bg-emerald-500'
       : passwordCheck.strengthLabel === 'Strong'
-      ? 'bg-[#2563EB]'
+      ? 'bg-blue-600'
       : passwordCheck.strengthLabel === 'Fair'
-      ? 'bg-[#F59E0B]'
-      : 'bg-[#EF4444]';
+      ? 'bg-amber-500'
+      : 'bg-red-500';
 
   const switchMode = (nextMode: AuthModalMode) => {
     setMode(nextMode);

@@ -89,25 +89,25 @@ export function TopPromoBanner({ onNavigate }: TopPromoBannerProps) {
 
   return (
     <div
-      className="w-full bg-[#0B1F3B] text-white border-b border-white/10 px-4 py-2 text-xs select-none"
+      className="w-full bg-slate-900 text-white border-b border-white/10 px-4 py-2 text-xs select-none"
       role="banner"
       aria-label="Promotional Announcement"
     >
       <div className="max-w-[1280px] mx-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
         <span className="inline-flex items-center gap-1.5 font-medium text-slate-100">
-          <Tag className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" />
+          <Tag className="w-3.5 h-3.5 text-blue-400 shrink-0" />
           <span>{titlePrefix}</span>
           <span aria-hidden="true" className="text-slate-500 dark:text-slate-400">·</span>
-          <span className="text-[#F59E0B] font-semibold">{priceText(discountText)}</span>
+          <span className="text-amber-500 font-semibold">{priceText(discountText)}</span>
         </span>
-        <span aria-hidden="true" className="text-slate-500">·</span>
+        <span aria-hidden="true" className="text-slate-500 dark:text-slate-400">·</span>
         <span className="font-mono tabular-nums text-slate-300">
           Ends in {pad(timeLeft.hours)}:{pad(timeLeft.minutes)}:{pad(timeLeft.seconds)}
         </span>
         <button
           type="button"
           onClick={handleClaim}
-          className="inline-flex items-center gap-0.5 font-semibold text-[#60A5FA] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center gap-0.5 font-semibold text-blue-400 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
         >
           <span>Get {priceText(discountText)}</span>
           <ChevronRight className="w-3.5 h-3.5" />

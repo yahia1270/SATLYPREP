@@ -182,16 +182,16 @@ export function VocabPracticeTab({
                 onClick={() => setSelectedMode(mode.id)}
                 className={`text-left rounded-2xl border p-5 transition-colors cursor-pointer ${
                   active
-                    ? 'border-[#2563EB] bg-blue-50/60 dark:bg-blue-950/30 ring-1 ring-[#2563EB]'
-                    : 'border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B] hover:border-[#60A5FA] dark:hover:border-[#60A5FA]'
+                    ? 'border-blue-600 bg-blue-50/60 dark:bg-blue-950/30 ring-1 ring-blue-600'
+                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-400 dark:hover:border-blue-400'
                 }`}
               >
                 <div className="flex items-center gap-3 mb-2">
                   <div
                     className={`h-9 w-9 rounded-xl flex items-center justify-center ${
                       active
-                        ? 'bg-[#2563EB] text-white'
-                        : 'bg-slate-100 dark:bg-[#163056] text-slate-600 dark:text-slate-300'
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                     }`}
                   >
                     <Icon className="h-4 w-4" />
@@ -390,16 +390,16 @@ export function VocabPracticeTab({
           const isRight = attempt?.correctChoice === choice.label;
 
           let cls =
-            'border-slate-200 dark:border-[#163056] hover:border-[#60A5FA] dark:hover:border-[#60A5FA] bg-white dark:bg-[#0B1F3B]';
+            'border-slate-200 dark:border-slate-800 hover:border-blue-400 dark:hover:border-blue-400 bg-white dark:bg-slate-900';
           if (attempt) {
             if (isRight) {
               cls =
-                'border-[#10B981] bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-950 dark:text-emerald-100';
+                'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-950 dark:text-emerald-100';
             } else if (isSelected && !attempt.isCorrect) {
               cls =
-                'border-[#EF4444] bg-red-50/70 dark:bg-red-950/30 text-red-950 dark:text-red-100';
+                'border-red-500 bg-red-50/70 dark:bg-red-950/30 text-red-950 dark:text-red-100';
             } else {
-              cls = 'border-slate-200 dark:border-[#163056] opacity-75';
+              cls = 'border-slate-200 dark:border-slate-800 opacity-75';
             }
           }
 
@@ -423,9 +423,9 @@ export function VocabPracticeTab({
                     </div>
                   )}
                 </div>
-                {attempt && isRight && <CheckCircle2 className="h-5 w-5 text-[#10B981] shrink-0" />}
+                {attempt && isRight && <CheckCircle2 className="h-5 w-5 text-emerald-500 shrink-0" />}
                 {attempt && isSelected && !attempt.isCorrect && (
-                  <XCircle className="h-5 w-5 text-[#EF4444] shrink-0" />
+                  <XCircle className="h-5 w-5 text-red-500 shrink-0" />
                 )}
               </div>
             </button>
@@ -437,18 +437,18 @@ export function VocabPracticeTab({
         <div
           className={`rounded-xl border p-4 space-y-1.5 ${
             currentQ.attempt.isCorrect
-              ? 'border-[#10B981]/50 bg-emerald-50/70 dark:bg-emerald-950/30'
-              : 'border-[#EF4444]/50 bg-red-50/70 dark:bg-red-950/30'
+              ? 'border-emerald-500/50 bg-emerald-50/70 dark:bg-emerald-950/30'
+              : 'border-red-500/50 bg-red-50/70 dark:bg-red-950/30'
           }`}
         >
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
             {currentQ.attempt.isCorrect ? (
-              <span className="inline-flex items-center gap-1.5 text-[#10B981]">
+              <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
                 <CheckCircle2 className="h-4 w-4" />
                 Correct
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 text-[#EF4444]">
+              <span className="inline-flex items-center gap-1.5 text-rose-700 dark:text-rose-400">
                 <XCircle className="h-4 w-4" />
                 Incorrect · Answer: {currentQ.attempt.correctChoice}
               </span>

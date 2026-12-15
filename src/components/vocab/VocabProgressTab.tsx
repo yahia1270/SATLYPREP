@@ -125,7 +125,7 @@ export function VocabProgressTab() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+        <div className="col-span-2 sm:col-span-1 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>Learning Streak</span>
             <Flame className="h-3.5 w-3.5 text-orange-500" />
@@ -195,7 +195,7 @@ export function VocabProgressTab() {
               </ResponsiveContainer>
             </div>
           ) : (
-            <div className="h-64 flex items-center justify-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-sm text-slate-500 px-6 text-center">
+            <div className="h-64 flex items-center justify-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-sm text-slate-500 dark:text-slate-400 px-6 text-center">
               Complete Learn sessions, Practice quizzes, Flashcards, or Matching rounds to chart your daily activity.
             </div>
           )}
@@ -236,7 +236,7 @@ export function VocabProgressTab() {
               </ResponsiveContainer>
             </div>
           ) : (
-            <div className="h-64 flex items-center justify-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-sm text-slate-500 px-6 text-center">
+            <div className="h-64 flex items-center justify-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-sm text-slate-500 dark:text-slate-400 px-6 text-center">
               Weekly totals build automatically across each week you study vocabulary.
             </div>
           )}
@@ -259,7 +259,7 @@ export function VocabProgressTab() {
                   <div className="text-sm font-semibold text-slate-900 dark:text-white">
                     {m.label}
                   </div>
-                  <div className="text-xs text-slate-500 tabular-nums">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                     {m.correct}/{m.attempts} correct
                   </div>
                 </div>

@@ -273,7 +273,7 @@ export function VocabDashboardTab({
           >
             <div
               className={`h-full rounded-full transition-all duration-300 ${
-                goalMet ? 'bg-emerald-500' : 'bg-[#2563EB]'
+                goalMet ? 'bg-emerald-500' : 'bg-blue-600'
               }`}
               style={{ width: `${goalPct}%` }}
             />

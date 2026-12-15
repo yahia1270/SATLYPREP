@@ -298,7 +298,7 @@ export function GraphingCalculatorPanel({
   ) : (
     <div className="relative flex-1 min-h-0 min-w-0 flex flex-col bg-white">
       {!desmosReady && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center bg-white text-xs font-medium text-slate-500">
+        <div className="absolute inset-0 z-10 flex items-center justify-center bg-white text-xs font-medium text-slate-500 dark:text-slate-400">
           Loading Desmos {MODE_LABELS[mode]} Calculator…
         </div>
       )}

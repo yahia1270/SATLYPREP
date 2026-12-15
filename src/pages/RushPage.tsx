@@ -791,7 +791,7 @@ export function RushPage({
               }
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
                 focusMode
-                  ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-950/60 dark:text-indigo-300'
+                  ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-300'
                   : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
@@ -1662,13 +1662,13 @@ export function RushPage({
           <div className="flex-1 min-w-0 z-10 space-y-5">
             <div>
               <h2 className="text-lg font-display font-bold">Reading &amp; Writing</h2>
-              <p className="text-xs text-purple-100/90 mt-0.5 tabular-nums">
+              <p className="text-xs text-violet-100/90 mt-0.5 tabular-nums">
                 {rwCount} questions
               </p>
             </div>
             <button
               onClick={() => openConfigForSubject('reading-writing')}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-purple-700 hover:bg-purple-50 text-xs font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-violet-700 hover:bg-violet-50 text-xs font-semibold transition-colors"
             >
               <span>Start</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -1807,7 +1807,7 @@ export function RushPage({
                         {formatDurationShort(s.totalTimeMs)}
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <Flame className="h-3.5 w-3.5 text-purple-500" />
+                        <Flame className="h-3.5 w-3.5 text-violet-500" />
                         {s.correctCount}/{s.questionCount} ({acc}%)
                       </span>
                       <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium">

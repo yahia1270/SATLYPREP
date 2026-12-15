@@ -381,7 +381,7 @@ export function VocabLearnTab({
                 </div>
 
                 <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-violet-700 dark:text-[#8B5CF6]">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-violet-700 dark:text-violet-400">
                     Word Root
                   </div>
                   <p className="text-xs text-slate-700 dark:text-slate-300 mt-1 leading-relaxed">
@@ -514,16 +514,16 @@ export function VocabLearnTab({
               const isRightChoice = attempt?.correctChoice === choice.label;
 
               let cardCls =
-                'border-slate-200 dark:border-[#163056] hover:border-[#60A5FA] dark:hover:border-[#60A5FA] bg-white dark:bg-[#0B1F3B]';
+                'border-slate-200 dark:border-slate-800 hover:border-blue-400 dark:hover:border-blue-400 bg-white dark:bg-slate-900';
               if (attempt) {
                 if (isRightChoice) {
                   cardCls =
-                    'border-[#10B981] bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-950 dark:text-emerald-100';
+                    'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-950 dark:text-emerald-100';
                 } else if (isSelected && !attempt.isCorrect) {
                   cardCls =
-                    'border-[#EF4444] bg-red-50/70 dark:bg-red-950/30 text-red-950 dark:text-red-100';
+                    'border-red-500 bg-red-50/70 dark:bg-red-950/30 text-red-950 dark:text-red-100';
                 } else {
-                  cardCls = 'border-slate-200 dark:border-[#163056] opacity-75';
+                  cardCls = 'border-slate-200 dark:border-slate-800 opacity-75';
                 }
               }
 
@@ -548,10 +548,10 @@ export function VocabLearnTab({
                       )}
                     </div>
                     {attempt && isRightChoice && (
-                      <CheckCircle2 className="h-5 w-5 text-[#10B981] shrink-0" />
+                      <CheckCircle2 className="h-5 w-5 text-emerald-500 shrink-0" />
                     )}
                     {attempt && isSelected && !attempt.isCorrect && (
-                      <XCircle className="h-5 w-5 text-[#EF4444] shrink-0" />
+                      <XCircle className="h-5 w-5 text-red-500 shrink-0" />
                     )}
                   </div>
                 </button>
@@ -563,18 +563,18 @@ export function VocabLearnTab({
             <div
               className={`rounded-xl border p-4 space-y-2 ${
                 currentQ.attempt.isCorrect
-                  ? 'border-[#10B981]/50 bg-emerald-50/70 dark:bg-emerald-950/30'
-                  : 'border-[#EF4444]/50 bg-red-50/70 dark:bg-red-950/30'
+                  ? 'border-emerald-500/50 bg-emerald-50/70 dark:bg-emerald-950/30'
+                  : 'border-red-500/50 bg-red-50/70 dark:bg-red-950/30'
               }`}
             >
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
                 {currentQ.attempt.isCorrect ? (
-                  <span className="inline-flex items-center gap-1.5 text-[#10B981]">
+                  <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
                     <CheckCircle2 className="h-4 w-4" />
                     Correct
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 text-[#EF4444]">
+                  <span className="inline-flex items-center gap-1.5 text-rose-700 dark:text-rose-400">
                     <XCircle className="h-4 w-4" />
                     Incorrect · Correct Answer: {currentQ.attempt.correctChoice}
                   </span>

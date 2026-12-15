@@ -259,9 +259,9 @@ export function ExamScoreReport({
       {/* Stats row */}
       <div className="grid grid-cols-2 md:grid-cols-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800 overflow-hidden">
         {[
-          { label: 'Correct', value: `${summary.totalCorrect}`, suffix: `/${totalQ}`, icon: CheckCircle2, tone: 'text-[#10B981]' },
-          { label: 'Wrong', value: `${summary.totalIncorrect}`, icon: XCircle, tone: 'text-[#EF4444]' },
-          { label: 'Accuracy', value: `${accuracy}%`, hint: 'of answered questions', icon: Target, tone: 'text-[#2563EB]' },
+          { label: 'Correct', value: `${summary.totalCorrect}`, suffix: `/${totalQ}`, icon: CheckCircle2, tone: 'text-emerald-500' },
+          { label: 'Wrong', value: `${summary.totalIncorrect}`, icon: XCircle, tone: 'text-red-500' },
+          { label: 'Accuracy', value: `${accuracy}%`, hint: 'of answered questions', icon: Target, tone: 'text-blue-600' },
           { label: 'Unattempted', value: `${summary.totalUnanswered}`, icon: Circle, tone: 'text-slate-500 dark:text-slate-400' },
         ].map((s) => (
           <div key={s.label} className="relative p-5">
@@ -287,10 +287,10 @@ export function ExamScoreReport({
         ))}
       </section>
       <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500 dark:text-slate-400">
-        <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-[#10B981]" /> Correct</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-[#EF4444]" /> Incorrect</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-emerald-500" /> Correct</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-red-500" /> Incorrect</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded border border-slate-300 dark:border-slate-600" /> Skipped</span>
-        <span className="inline-flex items-center gap-1.5"><Flag className="h-3 w-3 text-[#F59E0B]" /> Marked for review</span>
+        <span className="inline-flex items-center gap-1.5"><Flag className="h-3 w-3 text-amber-500" /> Marked for review</span>
         <span>Tap a square to see that question.</span>
       </div>
 
@@ -308,7 +308,7 @@ export function ExamScoreReport({
                   </span>
                 </div>
                 <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                  <div className="h-full bg-gradient-to-r from-[#2563EB] to-[#60A5FA] rounded-full" style={{ width: `${d.accuracyPct}%` }} />
+                  <div className="h-full bg-gradient-to-r from-blue-600 to-blue-400 rounded-full" style={{ width: `${d.accuracyPct}%` }} />
                 </div>
               </div>
             ))}
@@ -317,7 +317,7 @@ export function ExamScoreReport({
         <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
           <h2 className="text-sm font-display font-bold flex items-center gap-2">
             <span>Difficulty &amp; Topic Insights</span>
-            <span className="text-[11px] font-semibold text-violet-700 dark:text-[#8B5CF6]">Info</span>
+            <span className="text-[11px] font-semibold text-violet-700 dark:text-violet-400">Info</span>
           </h2>
           <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
             {results.difficultyBreakdown.map((d) => (
@@ -658,7 +658,7 @@ function QuestionReviewModal({
               type="button"
               onClick={onClose}
               aria-label="Close question review"
-              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <X className="h-5 w-5" />
             </button>

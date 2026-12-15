@@ -520,7 +520,7 @@ export function VocabMyWordsTab({
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2 text-xs text-slate-500">
+                <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <span className="uppercase font-semibold text-blue-600 dark:text-blue-400">
                     {detailWord.partOfSpeech}
                   </span>

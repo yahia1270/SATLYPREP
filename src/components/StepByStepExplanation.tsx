@@ -160,7 +160,7 @@ export function StepByStepExplanation({
             <button
               type="button"
               onClick={() => setDesmosGuideOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-purple-600 hover:bg-purple-700 text-white border border-purple-500 shadow-xs whitespace-nowrap transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-violet-600 hover:bg-violet-700 text-white border border-violet-500 shadow-xs whitespace-nowrap transition-colors cursor-pointer"
             >
               <Sparkles className="h-3 w-3" />
               <span>Show how to solve with Desmos</span>

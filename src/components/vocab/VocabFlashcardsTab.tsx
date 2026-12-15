@@ -240,12 +240,12 @@ export function VocabFlashcardsTab({
                 : 'Try switching decks above or saving words in My Words.'}
             </p>
           </div>
-          <div className="flex justify-center gap-3">
+          <div className="flex flex-wrap justify-center gap-3">
             {scope !== 'all' && (
               <button
                 type="button"
                 onClick={() => setScope('all')}
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
               >
                 Study All Curated Words
               </button>
@@ -253,7 +253,7 @@ export function VocabFlashcardsTab({
             <button
               type="button"
               onClick={() => void loadCards()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>Reload Deck</span>
@@ -362,7 +362,7 @@ export function VocabFlashcardsTab({
                     </span>
                   </div>
                   <div>
-                    <span className="font-semibold text-slate-500">Root: </span>
+                    <span className="font-semibold text-slate-500 dark:text-slate-400">Root: </span>
                     <span className="text-slate-600 dark:text-slate-400">
                       {currentCard.wordRoot}
                     </span>

@@ -143,11 +143,11 @@ export function DesmosGuideModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="modal-panel w-full max-w-2xl rounded-2xl bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-800/70 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        className="modal-panel w-full max-w-2xl rounded-2xl bg-white dark:bg-slate-900 border border-violet-200 dark:border-violet-800/70 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
       >
-        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-purple-100 dark:border-purple-900/60 bg-purple-50/70 dark:bg-purple-950/35 shrink-0">
+        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-violet-100 dark:border-violet-900/60 bg-violet-50/70 dark:bg-violet-950/35 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-600 text-white shrink-0">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-violet-600 text-white shrink-0">
               <Sparkles className="h-3.5 w-3.5" />
             </span>
             <div className="min-w-0">
@@ -158,7 +158,7 @@ export function DesmosGuideModal({
                 How to Solve with Desmos
               </h3>
               {displayCode && (
-                <p className="text-[11px] font-mono text-purple-700 dark:text-purple-300 truncate">
+                <p className="text-[11px] font-mono text-violet-700 dark:text-violet-300 truncate">
                   {displayCode}
                 </p>
               )}
@@ -168,7 +168,7 @@ export function DesmosGuideModal({
             type="button"
             onClick={onClose}
             aria-label="Close Desmos guide"
-            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-purple-100/70 dark:hover:bg-purple-900/40"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-violet-100/70 dark:hover:bg-violet-900/40"
           >
             <X className="h-4 w-4" />
           </button>
@@ -177,7 +177,7 @@ export function DesmosGuideModal({
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {loading ? (
             <div className="py-12 flex flex-col items-center justify-center gap-2.5 text-xs text-slate-500 dark:text-slate-400">
-              <Loader2 className="h-5 w-5 animate-spin text-purple-600" />
+              <Loader2 className="h-5 w-5 animate-spin text-violet-600" />
               <span>Loading Desmos solution guide...</span>
             </div>
           ) : error ? (
@@ -222,7 +222,7 @@ export function DesmosGuideModal({
                 ))}
 
               {guideText && (
-                <div className="rounded-xl border border-purple-200/70 dark:border-purple-900/50 bg-purple-50/40 dark:bg-purple-950/20 p-4 text-sm text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-line">
+                <div className="rounded-xl border border-violet-200/70 dark:border-violet-900/50 bg-violet-50/40 dark:bg-violet-950/20 p-4 text-sm text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-line">
                   <MathText text={guideText} />
                 </div>
               )}
@@ -244,7 +244,7 @@ export function DesmosGuideModal({
                 onOpenCalculator();
                 onClose();
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-purple-300 dark:border-purple-700 bg-purple-50 dark:bg-purple-950/40 text-xs font-semibold text-purple-700 dark:text-purple-200 hover:bg-purple-100 dark:hover:bg-purple-950/70"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-violet-300 dark:border-violet-700 bg-violet-50 dark:bg-violet-950/40 text-xs font-semibold text-violet-700 dark:text-violet-200 hover:bg-violet-100 dark:hover:bg-violet-950/70"
             >
               <Calculator className="h-3.5 w-3.5" />
               <span>Open Desmos Calculator</span>
@@ -253,7 +253,7 @@ export function DesmosGuideModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold"
+            className="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold"
           >
             Close
           </button>

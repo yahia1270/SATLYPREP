@@ -3082,7 +3082,7 @@ export function AdminDashboardPage({
           ] as Array<{ label: string; items: Array<{ id: AdminTab; label: string; badge?: number }> }>
         ).map((group) => (
           <div key={group.label} className="min-w-0">
-            <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500 mb-1.5 px-1">
+            <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1.5 px-1">
               {group.label}
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -3344,7 +3344,7 @@ export function AdminDashboardPage({
                     <>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">{stat.label}</div>
                       <div
-                        className={`text-xl font-display font-bold tabular-nums mt-1 ${
+                        className={`text-xl xl:text-lg 2xl:text-xl font-display font-bold tabular-nums whitespace-nowrap mt-1 ${
                           stat.highlight
                             ? 'text-amber-600 dark:text-amber-400'
                             : 'text-slate-900 dark:text-white'
@@ -3360,14 +3360,14 @@ export function AdminDashboardPage({
                       key={stat.label}
                       type="button"
                       onClick={() => switchTab(target)}
-                      className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/30 px-3.5 py-3 hover:border-blue-400 dark:hover:border-blue-600 transition-colors"
+                      className="flex flex-col justify-between min-w-0 text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/30 px-3.5 py-3 hover:border-blue-400 dark:hover:border-blue-600 transition-colors"
                     >
                       {body}
                     </button>
                   ) : (
                     <div
                       key={stat.label}
-                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/30 px-3.5 py-3"
+                      className="flex flex-col justify-between min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/30 px-3.5 py-3"
                     >
                       {body}
                     </div>
@@ -3938,7 +3938,7 @@ export function AdminDashboardPage({
                 <button
                   type="submit"
                   disabled={referralSaving}
-                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
                 >
                   <Save className="h-3.5 w-3.5" />
                   <span>{referralSaving ? 'Saving...' : 'Save Referral Rules'}</span>
@@ -4552,7 +4552,7 @@ export function AdminDashboardPage({
                                 {statusInfo.label}
                               </div>
                               {(dc.startsAt || dc.expiresAt) && (
-                                <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 tabular-nums">
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                                   {dc.startsAt
                                     ? `From ${new Date(dc.startsAt).toLocaleDateString()}`
                                     : 'Immediate'}
@@ -4745,7 +4745,7 @@ export function AdminDashboardPage({
                   <option value="reading-writing">Reading &amp; Writing</option>
                 </select>
               </div>
-              {templateGroupsLoading && <p className="text-xs text-slate-500">Grouping questions…</p>}
+              {templateGroupsLoading && <p className="text-xs text-slate-500 dark:text-slate-400">Grouping questions…</p>}
               {templateGroups && !templateGroupsLoading && (
                 <>
                   <p className="text-xs text-slate-600 dark:text-slate-300">
@@ -4762,7 +4762,7 @@ export function AdminDashboardPage({
                           <span className="font-semibold">{g.topicName}</span>
                         </div>
                         <p className="text-slate-600 dark:text-slate-300 line-clamp-2">{g.samplePrompt}</p>
-                        <p className="font-mono text-[11px] text-slate-500 break-words">
+                        <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 break-words">
                           {g.questions.map((q) => q.code).join(', ')}
                           {g.size > g.questions.length ? ` … +${g.size - g.questions.length} more` : ''}
                         </p>
@@ -5020,7 +5020,7 @@ export function AdminDashboardPage({
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
                   <th className="py-3 pl-4 pr-2 w-10">
                     <input
                       ref={selectAllQRef}
@@ -5082,7 +5082,7 @@ export function AdminDashboardPage({
                           <div className="font-medium text-slate-900 dark:text-slate-100">
                             {q.topicName}
                           </div>
-                          <div className="text-[11px] text-slate-500">{q.subjectName}</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">{q.subjectName}</div>
                         </td>
                         <td
                           className={`py-3 px-4 capitalize font-semibold ${
@@ -5690,12 +5690,12 @@ export function AdminDashboardPage({
             onSubmit={addTopic}
             className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-wrap items-end gap-3"
           >
-            <div>
-              <label className="block text-xs text-slate-500 mb-1">Domain</label>
+            <div className="w-full sm:w-auto min-w-0">
+              <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Domain</label>
               <select
                 value={newTopicDomainId}
                 onChange={(e) => setNewTopicDomainId(Number(e.target.value))}
-                className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+                className="w-full sm:w-auto max-w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
               >
                 {curriculum.domains.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -5705,7 +5705,7 @@ export function AdminDashboardPage({
               </select>
             </div>
             <div className="flex-1 min-w-[200px]">
-              <label className="block text-xs text-slate-500 mb-1">New Topic / Skill Name</label>
+              <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">New Topic / Skill Name</label>
               <input
                 type="text"
                 value={newTopicName}
@@ -5828,7 +5828,7 @@ export function AdminDashboardPage({
                           type="button"
                           onClick={() => setEditingCategoryName(null)}
                           aria-label="Cancel rename"
-                          className="p-0.5 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                          className="p-0.5 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
@@ -5963,7 +5963,7 @@ export function AdminDashboardPage({
                           type="button"
                           onClick={() => setEditingTagName(null)}
                           aria-label="Cancel tag rename"
-                          className="p-0.5 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                          className="p-0.5 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
@@ -6187,7 +6187,7 @@ export function AdminDashboardPage({
                     placeholder="auto from title, e.g. MSAMV3-"
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-mono"
                   />
-                  <span className="block text-[11px] text-slate-500">Added in front of every code so tests don’t clash (RW-M1-001 → MSAMV3-RW-M1-001).</span>
+                  <span className="block text-[11px] text-slate-500 dark:text-slate-400">Added in front of every code so tests don’t clash (RW-M1-001 → MSAMV3-RW-M1-001).</span>
                 </label>
                 <label className="space-y-1">
                   <span className="font-semibold text-slate-600 dark:text-slate-300">Category</span>
@@ -6380,7 +6380,7 @@ export function AdminDashboardPage({
                             onClick={() => moveExamToIndex(idx, idx - 1)}
                             title="Move up"
                             aria-label={`Move "${ex.title}" up`}
-                            className="p-1 rounded text-slate-500 hover:text-blue-600 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                            className="p-1 rounded text-slate-500 dark:text-slate-400 hover:text-blue-600 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
                           >
                             <ArrowUp className="h-3.5 w-3.5" />
                           </button>
@@ -6390,7 +6390,7 @@ export function AdminDashboardPage({
                             onClick={() => moveExamToIndex(idx, idx + 1)}
                             title="Move down"
                             aria-label={`Move "${ex.title}" down`}
-                            className="p-1 rounded text-slate-500 hover:text-blue-600 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                            className="p-1 rounded text-slate-500 dark:text-slate-400 hover:text-blue-600 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
                           >
                             <ArrowDown className="h-3.5 w-3.5" />
                           </button>
@@ -6399,7 +6399,7 @@ export function AdminDashboardPage({
                           {ex.title}
                         </h3>
                       </div>
-                      <p className="text-xs text-slate-500 mt-0.5">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                         {ex.modules.length} modules · Routing threshold:{' '}
                         {ex.modules[0]?.routingThresholdPct ?? 65}%
                       </p>
@@ -6590,7 +6590,7 @@ export function AdminDashboardPage({
                   {isExpanded && (
                     <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-4">
                       {isLoadingMods && (
-                        <div className="text-xs text-slate-500 py-3">
+                        <div className="text-xs text-slate-500 dark:text-slate-400 py-3">
                           Loading exam modules and questions...
                         </div>
                       )}
@@ -6615,7 +6615,7 @@ export function AdminDashboardPage({
                               </span>
                             </div>
                             {mod.questions.length === 0 ? (
-                              <div className="px-4 py-3 text-xs text-slate-500">
+                              <div className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400">
                                 No questions assigned to this module yet.
                               </div>
                             ) : (
@@ -6692,7 +6692,7 @@ export function AdminDashboardPage({
                   <span>FLASH Enabled</span>
                 </label>
                 <div>
-                  <label className="block text-xs text-slate-500 mb-1">Default Questions</label>
+                  <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Default Questions</label>
                   <input
                     type="number"
                     min={5}
@@ -6705,7 +6705,7 @@ export function AdminDashboardPage({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-500 mb-1">Daily QB Quota</label>
+                  <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Daily QB Quota</label>
                   <input
                     type="number"
                     min={0}
@@ -6721,7 +6721,7 @@ export function AdminDashboardPage({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-500 mb-1">Daily FLASH Quota</label>
+                  <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Daily FLASH Quota</label>
                   <input
                     type="number"
                     min={0}
@@ -6734,7 +6734,7 @@ export function AdminDashboardPage({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-500 mb-1">Saved Questions Quota</label>
+                  <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Saved Questions Quota</label>
                   <input
                     type="number"
                     min={0}
@@ -6756,7 +6756,7 @@ export function AdminDashboardPage({
                   await refreshAccount();
                   showNotice('FLASH & global quota settings updated.');
                 }}
-                className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold"
+                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors text-xs font-semibold"
               >
                 Save FLASH &amp; Quota Settings
               </button>
@@ -6784,7 +6784,7 @@ export function AdminDashboardPage({
             </div>
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
               <div>
-                <label className="block text-xs text-slate-500 mb-1">
+                <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
                   Again (min) · {formatSrsIntervalLabel(vocabSrsIntervals.againMinutes)}
                 </label>
                 <input
@@ -6802,7 +6802,7 @@ export function AdminDashboardPage({
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-500 mb-1">
+                <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
                   Hard (min) · {formatSrsIntervalLabel(vocabSrsIntervals.hardMinutes)}
                 </label>
                 <input
@@ -6820,7 +6820,7 @@ export function AdminDashboardPage({
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-500 mb-1">
+                <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
                   Good (min) · {formatSrsIntervalLabel(vocabSrsIntervals.goodMinutes)}
                 </label>
                 <input
@@ -6838,7 +6838,7 @@ export function AdminDashboardPage({
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-500 mb-1">
+                <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
                   Easy (min) · {formatSrsIntervalLabel(vocabSrsIntervals.easyMinutes)}
                 </label>
                 <input
@@ -6875,7 +6875,7 @@ export function AdminDashboardPage({
                   setSavingVocabSrs(false);
                 }
               }}
-              className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold disabled:opacity-50"
+              className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors text-xs font-semibold disabled:opacity-50"
             >
               {savingVocabSrs ? 'Saving…' : 'Save Vocabulary SRS Intervals'}
             </button>
@@ -7013,7 +7013,7 @@ export function AdminDashboardPage({
             </div>
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
                   <th className="py-3 px-4 w-16">#</th>
                   <th className="py-3 px-4">User</th>
                   <th className="py-3 px-4">Role</th>
@@ -7065,7 +7065,7 @@ export function AdminDashboardPage({
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
                           {u.email} · Joined {new Date(u.createdAt).toLocaleDateString()}
                         </div>
                         {u.isBanned && u.banReason && (
@@ -7083,7 +7083,7 @@ export function AdminDashboardPage({
                               3-Day Trial · {formatAdminRemaining(sub.currentPeriodEnd)}
                             </span>
                             {sub.currentPeriodEnd && (
-                              <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                                 Ends {new Date(sub.currentPeriodEnd).toLocaleString()}
                               </div>
                             )}
@@ -7095,7 +7095,7 @@ export function AdminDashboardPage({
                               Timed Premium · {formatAdminRemaining(sub.currentPeriodEnd)}
                             </span>
                             {sub.currentPeriodEnd && (
-                              <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                                 Ends {new Date(sub.currentPeriodEnd).toLocaleString()}
                               </div>
                             )}
@@ -7115,7 +7115,7 @@ export function AdminDashboardPage({
                               </div>
                             )}
                             {sub.status === 'canceled' && (
-                              <div className="text-[11px] text-slate-500 font-medium">
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
                                 Subscription canceled
                               </div>
                             )}
@@ -7197,7 +7197,7 @@ export function AdminDashboardPage({
                 })}
                 {filteredUsers.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-xs text-slate-500">
+                    <td colSpan={5} className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
                       No users match &ldquo;{userSearch}&rdquo;.
                     </td>
                   </tr>
@@ -7221,12 +7221,12 @@ export function AdminDashboardPage({
             </div>
 
             {adminPayments.length === 0 ? (
-              <p className="text-xs text-slate-500 py-2">No payment records recorded yet.</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 py-2">No payment records recorded yet.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
                       <th className="py-2 pr-3">Student</th>
                       <th className="py-2 px-3">Plan / Description</th>
                       <th className="py-2 px-3">Amount</th>
@@ -7244,7 +7244,7 @@ export function AdminDashboardPage({
                             <div className="font-semibold text-slate-900 dark:text-white">
                               {p.userDisplayName}
                             </div>
-                            <div className="text-[11px] text-slate-500">{p.userEmail}</div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">{p.userEmail}</div>
                           </td>
                           <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">
                             <div>{p.description}</div>
@@ -7272,7 +7272,7 @@ export function AdminDashboardPage({
                               {p.status}
                             </span>
                           </td>
-                          <td className="py-2.5 px-3 text-slate-500 whitespace-nowrap">
+                          <td className="py-2.5 px-3 text-slate-500 dark:text-slate-400 whitespace-nowrap">
                             {new Date(p.createdAt).toLocaleDateString()}
                           </td>
                           <td className="py-2.5 pl-3 text-right">
@@ -7357,7 +7357,7 @@ export function AdminDashboardPage({
             </form>
 
             {bannedList.length === 0 ? (
-              <p className="text-xs text-slate-500">No banned accounts or blocked emails.</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">No banned accounts or blocked emails.</p>
             ) : (
               <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 {bannedList.map((entry) => (
@@ -7400,7 +7400,7 @@ export function AdminDashboardPage({
               Reported Questions ({reports.length})
             </h2>
             {reports.length === 0 ? (
-              <p className="text-xs text-slate-500">No question reports submitted yet.</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">No question reports submitted yet.</p>
             ) : (
               <div className="space-y-2.5">
                 {reports.map((r) => (
@@ -7412,10 +7412,10 @@ export function AdminDashboardPage({
                       <div className="font-semibold text-slate-900 dark:text-white">
                         {r.questionCode} · {questionReportReasonLabel(r.report.reason)}
                       </div>
-                      <div className="text-slate-500 mt-0.5">
+                      <div className="text-slate-500 dark:text-slate-400 mt-0.5">
                         By {r.userEmail} {r.report.details ? `— "${r.report.details}"` : ''}
                       </div>
-                      <div className="text-slate-500 mt-0.5 tabular-nums">
+                      <div className="text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                         {r.stats && r.stats.attempts > 0
                           ? `${r.stats.accuracyPct}% of ${r.stats.attempts} students correct${
                               r.stats.topWrongAnswer
@@ -7499,7 +7499,7 @@ export function AdminDashboardPage({
               <button
                 type="button"
                 onClick={() => setTimedModalUser(null)}
-                className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
               >
                 Close
               </button>
@@ -7555,7 +7555,7 @@ export function AdminDashboardPage({
                 onChange={(e) => setTimedDays(Math.max(1, Number(e.target.value)))}
                 className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-mono tabular-nums"
               />
-              <p className="text-[11px] text-slate-500 mt-1.5 tabular-nums">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
                 Expires:{' '}
                 {new Date(Date.now() + (timedDays || 1) * 24 * 60 * 60 * 1000).toLocaleString()}
               </p>
@@ -7597,7 +7597,7 @@ export function AdminDashboardPage({
               <button
                 type="button"
                 onClick={() => setCommandUser(null)}
-                className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
               >
                 Close
               </button>
@@ -7657,7 +7657,7 @@ export function AdminDashboardPage({
                       type="button"
                       disabled={cmdBusy || !cd.isLocked}
                       onClick={unlockUserUsernameCooldown}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/30 font-semibold disabled:opacity-40"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-violet-200 dark:border-violet-800 text-violet-700 dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-950/30 font-semibold disabled:opacity-40"
                     >
                       <span>Unlock Username Edit</span>
                     </button>
@@ -7708,7 +7708,7 @@ export function AdminDashboardPage({
                 <h3 className="font-bold text-slate-900 dark:text-white">
                   Free Plan Quota Overrides (This User)
                 </h3>
-                <span className="text-[11px] text-slate-500">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
                   Leave blank to use global defaults ({rushCfg?.freeDailyQuestionLimit ?? 25} Q /{' '}
                   {rushCfg?.freeDailyLimit ?? 3} FLASH / {rushCfg?.freeBookmarkLimit ?? 15} Saved)
                 </span>
@@ -7924,7 +7924,7 @@ export function AdminDashboardPage({
               <button
                 type="button"
                 onClick={() => setRefundTargetPayment(null)}
-                className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
               >
                 Close
               </button>
@@ -7937,11 +7937,11 @@ export function AdminDashboardPage({
               </p>
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 space-y-1">
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Plan / Item:</span>
+                  <span className="text-slate-500 dark:text-slate-400">Plan / Item:</span>
                   <span className="font-semibold text-slate-900 dark:text-white">{refundTargetPayment.description}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Amount to Return:</span>
+                  <span className="text-slate-500 dark:text-slate-400">Amount to Return:</span>
                   <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
                     {refundTargetPayment.currency === 'USD'
                       ? `$${(refundTargetPayment.amountCents / 100).toFixed(2)}`

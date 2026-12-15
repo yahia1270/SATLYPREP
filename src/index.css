@@ -13,6 +13,9 @@
   --color-brand-warning: #F59E0B;
   --color-brand-error: #EF4444;
   --color-brand-violet: #8B5CF6;
+  /* Sidebar and phone header/tab bar surface (light mode) and its dividers. */
+  --color-brand-mist: #E9EFF8;
+  --color-brand-mist-border: #D4DFEE;
 
   /* Harmonize core Tailwind scales with production brand tokens */
   --color-slate-50: #F4F7FC;

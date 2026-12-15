@@ -102,7 +102,7 @@ export function SkillReportPanel({ subject }: { subject: 'overall' | 'math' | 'r
       </div>
 
       {error && <p className="text-sm text-rose-600 dark:text-rose-400">{error}</p>}
-      {loading && !report && <p className="text-sm text-slate-500">Loading…</p>}
+      {loading && !report && <p className="text-sm text-slate-500 dark:text-slate-400">Loading…</p>}
 
       {report && report.totalAttempts === 0 && (
         <p className="text-sm text-slate-600 dark:text-slate-400">

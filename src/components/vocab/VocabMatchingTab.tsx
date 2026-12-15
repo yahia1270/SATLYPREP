@@ -216,7 +216,7 @@ export function VocabMatchingTab({
                 <span>SAT Vocabulary Matching Game</span>
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Match each word to its definition or closest synonym. Every round randomizes 5 to 10 pairs from PostgreSQL.
+                Match each word to its definition or closest synonym. Every round picks 5 to 10 pairs at random.
               </p>
             </div>
 
@@ -357,10 +357,10 @@ export function VocabMatchingTab({
               <span className="font-bold text-slate-900 dark:text-white">
                 Matched: {matchedIds.length}/{game.pairCount}
               </span>
-              <span className="text-[#EF4444]">
+              <span className="text-rose-700 dark:text-rose-400">
                 Mistakes: {mistakesCount}
               </span>
-              <span className="text-[#2563EB] dark:text-[#60A5FA] font-bold">
+              <span className="text-blue-600 dark:text-blue-400 font-bold">
                 Score: {liveMetrics?.score ?? 0}
               </span>
               {timedMode && (
@@ -381,7 +381,7 @@ export function VocabMatchingTab({
           </div>
 
           {mismatchPair && (
-            <div className="rounded-xl border border-[#EF4444]/40 bg-red-50 dark:bg-red-950/40 px-4 py-2 text-xs font-semibold text-[#EF4444] flex items-center gap-2">
+            <div className="rounded-xl border border-red-500/40 bg-red-50 dark:bg-red-950/40 px-4 py-2 text-xs font-semibold text-rose-700 dark:text-rose-400 flex items-center gap-2">
               <XCircle className="h-4 w-4 shrink-0" />
               <span>Not a match — try another pair.</span>
             </div>
@@ -405,18 +405,18 @@ export function VocabMatchingTab({
                     onClick={() => handleSelectLeft(card.wordId)}
                     className={`w-full text-left rounded-xl border px-4 py-3.5 text-sm font-semibold transition-all flex items-center justify-between gap-2 cursor-pointer disabled:cursor-default ${
                       isMatched
-                        ? 'border-[#10B981]/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 opacity-75'
+                        ? 'border-emerald-500/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 opacity-75'
                         : isMismatch
-                          ? 'border-[#EF4444] bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-200'
+                          ? 'border-red-500 bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-200'
                           : isSelected
-                            ? 'border-[#2563EB] bg-blue-50 dark:bg-blue-950/50 text-[#2563EB] dark:text-[#60A5FA] ring-2 ring-[#2563EB]/30'
-                            : 'border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B] text-[#0B1F3B] dark:text-white hover:border-[#60A5FA]'
+                            ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 ring-2 ring-blue-600/30'
+                            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-white hover:border-blue-400'
                     }`}
                   >
                     <span>{card.label}</span>
                     {isMatched && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold">
-                        <CheckCircle2 className="h-4 w-4 text-[#10B981]" />
+                        <CheckCircle2 className="h-4 w-4 text-emerald-500" />
                         Matched
                       </span>
                     )}
@@ -442,17 +442,17 @@ export function VocabMatchingTab({
                     onClick={() => handleSelectRight(card.wordId)}
                     className={`w-full text-left rounded-xl border px-4 py-3.5 text-xs sm:text-sm transition-all flex items-center justify-between gap-2 cursor-pointer disabled:cursor-default ${
                       isMatched
-                        ? 'border-[#10B981]/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 opacity-75'
+                        ? 'border-emerald-500/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 opacity-75'
                         : isMismatch
-                          ? 'border-[#EF4444] bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-200'
+                          ? 'border-red-500 bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-200'
                           : isSelected
-                            ? 'border-[#2563EB] bg-blue-50 dark:bg-blue-950/50 text-[#2563EB] dark:text-[#60A5FA] ring-2 ring-[#2563EB]/30'
-                            : 'border-slate-200 dark:border-[#163056] bg-white dark:bg-[#0B1F3B] text-slate-800 dark:text-slate-200 hover:border-[#60A5FA]'
+                            ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 ring-2 ring-blue-600/30'
+                            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:border-blue-400'
                     }`}
                   >
                     <span className="leading-snug">{card.label}</span>
                     {isMatched && (
-                      <CheckCircle2 className="h-4 w-4 text-[#10B981] shrink-0" />
+                      <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
                     )}
                   </button>
                 );
@@ -479,19 +479,19 @@ export function VocabMatchingTab({
 
           <div className="grid grid-cols-3 gap-3 text-center">
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-              <div className="text-[11px] text-slate-500">Score</div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">Score</div>
               <div className="text-xl font-display font-bold text-blue-600 dark:text-blue-400 tabular-nums mt-0.5">
                 {completedRound.score}
               </div>
             </div>
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-              <div className="text-[11px] text-slate-500">Accuracy</div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">Accuracy</div>
               <div className="text-xl font-display font-bold text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
                 {completedRound.accuracyPct}%
               </div>
             </div>
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-              <div className="text-[11px] text-slate-500">Time</div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">Time</div>
               <div className="text-xl font-display font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
                 {completedRound.elapsedSeconds}s
               </div>

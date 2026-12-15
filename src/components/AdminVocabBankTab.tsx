@@ -985,7 +985,7 @@ export function AdminVocabBankTab({ onNotice, onError }: AdminVocabBankTabProps)
                   <div className="flex items-start gap-3 min-w-0 flex-1">
                     {/* Order & Reorder Controls */}
                     <div className="flex items-center gap-1 pt-0.5 shrink-0">
-                      <span className="w-7 text-right text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500">
+                      <span className="w-7 text-right text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
                         #{fullIdx + 1}
                       </span>
                       <button
@@ -997,7 +997,7 @@ export function AdminVocabBankTab({ onNotice, onError }: AdminVocabBankTabProps)
                             : 'Move word up'
                         }
                         onClick={() => handleMoveWord(fullIdx, -1)}
-                        className="p-1 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30"
+                        className="p-1 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30"
                       >
                         <ArrowUp className="h-3.5 w-3.5" />
                       </button>
@@ -1010,7 +1010,7 @@ export function AdminVocabBankTab({ onNotice, onError }: AdminVocabBankTabProps)
                             : 'Move word down'
                         }
                         onClick={() => handleMoveWord(fullIdx, 1)}
-                        className="p-1 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30"
+                        className="p-1 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30"
                       >
                         <ArrowDown className="h-3.5 w-3.5" />
                       </button>
@@ -1097,7 +1097,7 @@ export function AdminVocabBankTab({ onNotice, onError }: AdminVocabBankTabProps)
                         disabled={isBusy}
                         onClick={() => setConfirmDeleteId(wordRow.id)}
                         aria-label={`Delete ${wordRow.word}`}
-                        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-300 dark:hover:border-rose-800 disabled:opacity-50"
+                        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-300 dark:hover:border-rose-800 disabled:opacity-50"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1146,7 +1146,7 @@ export function AdminVocabBankTab({ onNotice, onError }: AdminVocabBankTabProps)
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1286,13 +1286,13 @@ export function AdminVocabBankTab({ onNotice, onError }: AdminVocabBankTabProps)
                   className="flex items-center justify-between w-full text-left text-xs font-semibold text-slate-800 dark:text-slate-200"
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Globe2 className="h-4 w-4 text-slate-500" />
+                    <Globe2 className="h-4 w-4 text-slate-500 dark:text-slate-400" />
                     <span>Translations (8 Languages — Optional)</span>
                   </span>
                   {showTranslations ? (
-                    <ChevronUp className="h-4 w-4 text-slate-500" />
+                    <ChevronUp className="h-4 w-4 text-slate-500 dark:text-slate-400" />
                   ) : (
-                    <ChevronDown className="h-4 w-4 text-slate-500" />
+                    <ChevronDown className="h-4 w-4 text-slate-500 dark:text-slate-400" />
                   )}
                 </button>
 
@@ -1479,9 +1479,9 @@ export function AdminVocabBankTab({ onNotice, onError }: AdminVocabBankTabProps)
                               </div>
                             </div>
                             {isExpanded ? (
-                              <ChevronUp className="h-4 w-4 text-slate-500 shrink-0" />
+                              <ChevronUp className="h-4 w-4 text-slate-500 dark:text-slate-400 shrink-0" />
                             ) : (
-                              <ChevronDown className="h-4 w-4 text-slate-500 shrink-0" />
+                              <ChevronDown className="h-4 w-4 text-slate-500 dark:text-slate-400 shrink-0" />
                             )}
                           </button>
 

@@ -153,19 +153,19 @@ export function SidebarLayout({
   };
 
   const sidebarContent = (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto overflow-x-hidden overscroll-contain bg-[#E9EFF8] dark:bg-[#0B1F3B] border-r border-[#D4DFEE] dark:border-white/10 text-[#0B1F3B] dark:text-slate-100 px-3 py-5 transition-colors">
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto overflow-x-hidden overscroll-contain bg-brand-mist dark:bg-slate-900 border-r border-brand-mist-border dark:border-white/10 text-slate-900 dark:text-slate-100 px-3 py-5 transition-colors">
       <div className="shrink-0">
         {/* Brand Wordmark */}
         <div className="flex items-center justify-between px-2.5 mb-6 gap-2">
           <a
             href="#dashboard"
             onClick={(e) => navLinkClick(e, () => handleNav('dashboard'))}
-            className="flex items-center gap-2.5 text-left min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] dark:focus-visible:outline-[#60A5FA]"
+            className="flex items-center gap-2.5 text-left min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400"
           >
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#2563EB] text-white font-display font-bold text-sm">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-blue-600 text-white font-display font-bold text-sm">
               S
             </div>
-            <span className="font-display text-lg font-bold tracking-tight text-[#0B1F3B] dark:text-white whitespace-nowrap">
+            <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
               SatlyPrep
             </span>
           </a>
@@ -201,16 +201,16 @@ export function SidebarLayout({
                 onClick={(e) => navLinkClick(e, () => handleNav(item.id))}
                 className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                   isActive
-                    ? 'bg-[#2563EB] text-white'
-                    : 'text-[#0B1F3B]/80 dark:text-slate-300 hover:text-[#0B1F3B] dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/8'
-                } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] dark:focus-visible:outline-[#60A5FA]`}
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-900/80 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/8'
+                } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400`}
               >
                 <Icon
                   className={`h-4 w-4 shrink-0 ${
                     isActive
                       ? 'text-white'
                       : isUpgradeTab
-                      ? 'text-[#D97706] dark:text-[#F59E0B]'
+                      ? 'text-amber-600 dark:text-amber-500'
                       : 'text-slate-500 dark:text-slate-400'
                   }`}
                 />
@@ -221,8 +221,8 @@ export function SidebarLayout({
                       isActive
                         ? 'text-blue-100'
                         : isPremium
-                        ? 'text-emerald-700 dark:text-[#10B981]'
-                        : 'text-amber-700 dark:text-[#F59E0B]'
+                        ? 'text-emerald-700 dark:text-emerald-500'
+                        : 'text-amber-700 dark:text-amber-500'
                     }`}
                   >
                     {isPremium ? 'Active' : activePromo ? '50% off' : 'Pro'}
@@ -237,19 +237,19 @@ export function SidebarLayout({
           })}
 
           {profile?.role === 'admin' && (
-            <div className="pt-3 mt-3 border-t border-[#D4DFEE] dark:border-white/10 space-y-0.5">
+            <div className="pt-3 mt-3 border-t border-brand-mist-border dark:border-white/10 space-y-0.5">
               <a
                 href="#admin"
                 onClick={(e) => navLinkClick(e, () => handleNav('admin'))}
                 className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                   activeRoute === 'admin'
-                    ? 'bg-[#2563EB] text-white'
-                    : 'text-[#0B1F3B]/80 dark:text-slate-300 hover:text-[#0B1F3B] dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/8'
-                } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] dark:focus-visible:outline-[#60A5FA]`}
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-900/80 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/8'
+                } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400`}
               >
                 <ShieldCheck
                   className={`h-4 w-4 shrink-0 ${
-                    activeRoute === 'admin' ? 'text-white' : 'text-[#7C3AED] dark:text-[#8B5CF6]'
+                    activeRoute === 'admin' ? 'text-white' : 'text-violet-600 dark:text-violet-500'
                   }`}
                 />
                 <span className="truncate">Admin Dashboard</span>
@@ -262,9 +262,9 @@ export function SidebarLayout({
                   activeRoute === 'review-bank' ||
                   activeRoute === 'review-bank-rw' ||
                   activeRoute === 'review-bank-math'
-                    ? 'bg-[#2563EB] text-white'
-                    : 'text-[#0B1F3B]/80 dark:text-slate-300 hover:text-[#0B1F3B] dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/8'
-                } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] dark:focus-visible:outline-[#60A5FA]`}
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-900/80 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/8'
+                } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400`}
               >
                 <ClipboardCheck
                   className={`h-4 w-4 shrink-0 ${
@@ -272,7 +272,7 @@ export function SidebarLayout({
                     activeRoute === 'review-bank-rw' ||
                     activeRoute === 'review-bank-math'
                       ? 'text-white'
-                      : 'text-[#7C3AED] dark:text-[#8B5CF6]'
+                      : 'text-violet-600 dark:text-violet-500'
                   }`}
                 />
                 <span className="truncate">Review Bank</span>
@@ -283,7 +283,7 @@ export function SidebarLayout({
       </div>
 
       {/* Bottom Controls: Theme, Subscription, Profile */}
-      <div className="mt-auto shrink-0 space-y-2 pt-4 border-t border-[#D4DFEE] dark:border-white/10">
+      <div className="mt-auto shrink-0 space-y-2 pt-4 border-t border-brand-mist-border dark:border-white/10">
         {!isPremium && profile?.role !== 'admin' && (
           <div className="px-2 pb-2 space-y-2">
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -292,7 +292,7 @@ export function SidebarLayout({
             <a
               href="#subscribe"
               onClick={(e) => navLinkClick(e, () => handleNav('subscribe'))}
-              className="inline-block w-full py-2 px-3 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] dark:focus-visible:outline-[#60A5FA] text-center"
+              className="inline-block w-full py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 text-center"
             >
               Upgrade to Pro
             </a>
@@ -301,11 +301,11 @@ export function SidebarLayout({
 
         <button
           onClick={toggleTheme}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-[#0B1F3B]/80 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/8 hover:text-[#0B1F3B] dark:hover:text-white transition-colors cursor-pointer"
+          className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-900/80 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/8 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
         >
           <span className="flex items-center gap-2.5">
             {theme === 'dark' ? (
-              <Moon className="h-4 w-4 text-[#60A5FA]" />
+              <Moon className="h-4 w-4 text-blue-400" />
             ) : (
               <Sun className="h-4 w-4 text-slate-600" />
             )}
@@ -320,7 +320,7 @@ export function SidebarLayout({
           <a
             href="#settings"
             onClick={(e) => navLinkClick(e, () => handleNav('settings'))}
-            className="w-full text-left flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/8 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] dark:focus-visible:outline-[#60A5FA]"
+            className="w-full text-left flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/8 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400"
           >
             {profile.photoUrl ? (
               <img
@@ -330,12 +330,12 @@ export function SidebarLayout({
                 className="h-8 w-8 rounded-full object-cover shrink-0"
               />
             ) : (
-              <div className="h-8 w-8 rounded-full bg-[#2563EB]/15 dark:bg-[#2563EB]/30 text-[#2563EB] dark:text-[#60A5FA] flex items-center justify-center text-xs font-bold shrink-0">
+              <div className="h-8 w-8 rounded-full bg-blue-600/15 dark:bg-blue-600/30 text-blue-600 dark:text-blue-400 flex items-center justify-center text-xs font-bold shrink-0">
                 {profile.displayName.slice(0, 1).toUpperCase()}
               </div>
             )}
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-[#0B1F3B] dark:text-white truncate">
+              <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                 {profile.displayName}
               </p>
               <p className="text-[11px] text-slate-600 dark:text-slate-400 truncate tabular-nums">
@@ -352,7 +352,7 @@ export function SidebarLayout({
         ) : (
           <button
             onClick={() => openAuthModal('signin')}
-            className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors whitespace-nowrap"
           >
             <LogIn className="h-4 w-4" />
             <span>Sign in or sign up</span>
@@ -363,7 +363,7 @@ export function SidebarLayout({
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F4F7FC] dark:bg-[#071426] text-[#0B1F3B] dark:text-slate-100">
+    <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Keyboard users can jump past the menu straight to the page (hidden until focused). */}
       <a
         href="#main-content"
@@ -391,7 +391,7 @@ export function SidebarLayout({
           aria-label="Menu"
         >
           <div
-            className="fixed inset-0 bg-[#0B1F3B]/60 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs"
             aria-hidden="true"
             onClick={() => setMobileOpen(false)}
           />
@@ -406,27 +406,27 @@ export function SidebarLayout({
 
         {/* Mobile Header Bar */}
         {!focusMode && (
-          <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-3 bg-[#E9EFF8] dark:bg-[#0B1F3B] text-[#0B1F3B] dark:text-white border-b border-[#D4DFEE] dark:border-white/10 transition-colors">
+          <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-3 bg-brand-mist dark:bg-slate-900 text-slate-900 dark:text-white border-b border-brand-mist-border dark:border-white/10 transition-colors">
             <div className="flex items-center gap-3">
               <button
                 onClick={() => setMobileOpen(true)}
-                className="p-2 -ml-2 rounded-lg text-[#0B1F3B] dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10"
+                className="p-2 -ml-2 rounded-lg text-slate-900 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10"
                 aria-label="Open menu"
               >
                 <Menu className="h-5 w-5" />
               </button>
-              <span className="font-display font-bold text-lg text-[#0B1F3B] dark:text-white whitespace-nowrap shrink-0">
+              <span className="font-display font-bold text-lg text-slate-900 dark:text-white whitespace-nowrap shrink-0">
                 SatlyPrep
               </span>
             </div>
             <div className="flex items-center gap-2">
               <button
                 onClick={toggleTheme}
-                className="p-2 rounded-lg text-[#0B1F3B] dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10"
+                className="p-2 rounded-lg text-slate-900 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10"
                 aria-label="Switch light or dark mode"
               >
                 {theme === 'dark' ? (
-                  <Sun className="h-4 w-4 text-[#F59E0B]" />
+                  <Sun className="h-4 w-4 text-amber-500" />
                 ) : (
                   <Moon className="h-4 w-4 text-slate-600" />
                 )}
@@ -434,7 +434,7 @@ export function SidebarLayout({
               {!profile && (
                 <button
                   onClick={() => openAuthModal('signin')}
-                  className="px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap"
+                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap"
                 >
                   Sign in
                 </button>
@@ -453,7 +453,7 @@ export function SidebarLayout({
           }
         >
           {authError && (
-            <div className="mb-5 rounded-xl border border-[#EF4444]/40 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm text-red-700 dark:text-red-300">
+            <div className="mb-5 rounded-xl border border-red-500/40 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm text-red-700 dark:text-red-300">
               {authError}
             </div>
           )}
@@ -501,7 +501,7 @@ export function SidebarLayout({
       {!focusMode && (
         <nav
           aria-label="Quick links"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#D4DFEE] dark:border-white/10 bg-[#E9EFF8]/95 dark:bg-[#0B1F3B]/95 backdrop-blur-sm pb-[env(safe-area-inset-bottom)]"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-brand-mist-border dark:border-white/10 bg-brand-mist/95 dark:bg-slate-900/95 backdrop-blur-sm pb-[env(safe-area-inset-bottom)]"
         >
           <div className="grid grid-cols-5">
             {mobileTabs.map((tab) => {
@@ -523,8 +523,8 @@ export function SidebarLayout({
                   }}
                   className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium transition-colors ${
                     active
-                      ? 'text-[#2563EB] dark:text-[#60A5FA]'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-[#0B1F3B] dark:hover:text-white'
+                      ? 'text-blue-600 dark:text-blue-400'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   <Icon className="h-5 w-5" />

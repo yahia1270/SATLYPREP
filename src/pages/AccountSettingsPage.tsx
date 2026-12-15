@@ -434,7 +434,8 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          {/* items-end keeps both boxes level when the longer label wraps on a phone. */}
+          <div className="grid grid-cols-2 gap-3 items-end">
             <div>
               <label htmlFor="account-settings-wanted-score-400-1600" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
                 Wanted Score (400–1600)
@@ -838,23 +839,23 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
             </div>
             <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-400">
               <li className="flex items-center gap-2">
-                <Check className="h-3.5 w-3.5 text-emerald-500" /> {usage?.dailyQuestionLimit ?? 25} practice questions per day
+                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" /> {usage?.dailyQuestionLimit ?? 25} practice questions per day
               </li>
               <li className="flex items-center gap-2">
-                <Check className="h-3.5 w-3.5 text-emerald-500" /> {usage?.dailyRushLimit ?? 3} Timed Questions (FLASH) sessions per day
+                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" /> {usage?.dailyRushLimit ?? 3} Timed Questions (FLASH) sessions per day
               </li>
               <li className="flex items-center gap-2">
-                <Check className="h-3.5 w-3.5 text-emerald-500" /> Save up to {usage?.bookmarkLimit ?? 15} questions
+                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" /> Save up to {usage?.bookmarkLimit ?? 15} questions
               </li>
               <li className="flex items-center gap-2">
-                <Check className="h-3.5 w-3.5 text-emerald-500" /> Full-Length Practice Test #1
+                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" /> Full-Length Practice Test #1
               </li>
             </ul>
           </div>
 
           <div className="rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/20 p-5 flex flex-col justify-between">
             <div>
-              <div className="flex items-center justify-between mb-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 mb-3">
                 <h3 className="font-display font-bold text-slate-900 dark:text-white">SatlyPrep Pro</h3>
                 <span className="font-mono text-sm font-bold text-blue-600 dark:text-blue-400 tabular-nums">
                   Starting at {price(getStartingPriceEgp(new Date(), monthlyPriceEgp))}
@@ -862,16 +863,16 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
               </div>
               <ul className="space-y-2 text-xs text-slate-700 dark:text-slate-300 mb-5">
                 <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 text-blue-600" /> Unlimited Question Bank practice &amp; insights
+                  <Check className="h-3.5 w-3.5 shrink-0 text-blue-600" /> Unlimited Question Bank practice &amp; insights
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 text-blue-600" /> Unlimited Timed Questions (FLASH)
+                  <Check className="h-3.5 w-3.5 shrink-0 text-blue-600" /> Unlimited Timed Questions (FLASH)
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 text-blue-600" /> Save unlimited questions &amp; review mistakes
+                  <Check className="h-3.5 w-3.5 shrink-0 text-blue-600" /> Save unlimited questions &amp; review mistakes
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 text-blue-600" /> All Full-Length Practice Tests
+                  <Check className="h-3.5 w-3.5 shrink-0 text-blue-600" /> All Full-Length Practice Tests
                 </li>
               </ul>
             </div>
@@ -1204,7 +1205,7 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
                 type="button"
                 onClick={() => setRefundPolicyModalOpen(false)}
                 aria-label="Close refund policy"
-                className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white p-1"
+                className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white p-1"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1251,17 +1252,17 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
                   <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 space-y-1">
                     <span className="inline-flex items-center justify-center h-6 w-6 rounded-full bg-blue-600 text-white font-mono text-[11px] font-bold">1</span>
                     <h5 className="font-semibold text-slate-900 dark:text-white">Check Details</h5>
-                    <p className="text-[11px] text-slate-500">Locate your Transaction ID or Order Reference in your Payment History below.</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Locate your Transaction ID or Order Reference in your Payment History below.</p>
                   </div>
                   <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 space-y-1">
                     <span className="inline-flex items-center justify-center h-6 w-6 rounded-full bg-blue-600 text-white font-mono text-[11px] font-bold">2</span>
                     <h5 className="font-semibold text-slate-900 dark:text-white">Contact Support</h5>
-                    <p className="text-[11px] text-slate-500">Email our support team with your account email and order details.</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Email our support team with your account email and order details.</p>
                   </div>
                   <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 space-y-1">
                     <span className="inline-flex items-center justify-center h-6 w-6 rounded-full bg-blue-600 text-white font-mono text-[11px] font-bold">3</span>
                     <h5 className="font-semibold text-slate-900 dark:text-white">Funds Returned</h5>
-                    <p className="text-[11px] text-slate-500">Upon verification, funds are returned to your card/wallet in 3-5 days.</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Upon verification, funds are returned to your card/wallet in 3-5 days.</p>
                   </div>
                 </div>
               </div>
@@ -1296,7 +1297,7 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
                     }}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
                   >
-                    {copiedSupportEmail ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedSupportEmail ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
                     <span>{copiedSupportEmail ? 'Copied Email!' : 'Copy Support Email'}</span>
                   </button>
                 </div>
