@@ -40,6 +40,7 @@ import {
   globalApiDdosLimiter,
   registerProcessErrorMonitoring,
   securityHeadersMiddleware,
+  apiNoStoreMiddleware,
   wafGuardMiddleware,
 } from './src/server/middleware/serverSecurity.ts';
 
@@ -142,6 +143,7 @@ async function startServer() {
     });
     next();
   });
+  app.use('/api', apiNoStoreMiddleware);
   app.use('/api', corsPolicyMiddleware);
   app.use('/api', csrfProtectionMiddleware);
   // Rate limit before any body is read, so oversized or repeated bodies are counted and refused
