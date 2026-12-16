@@ -25,6 +25,7 @@ import { TrialActivationModal } from './components/TrialActivationModal.tsx';
 import { lazyWithRetry } from './lib/lazyWithRetry.ts';
 import { PageErrorBoundary } from './components/PageErrorBoundary.tsx';
 import { NotFoundPage } from './pages/NotFoundPage.tsx';
+import { applyPageMeta } from './lib/pageMeta.ts';
 import {
   hashRouteForPath,
   isInPageHash,
@@ -284,6 +285,12 @@ function SatlyShell() {
         window.location.hash = 'dashboard';
       }
     }
+  }, [activeRoute, hiddenTabs]);
+
+  // Each screen gets its own tab title and meta description (see src/lib/pageMeta.ts).
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    applyPageMeta(isRouteHidden(activeRoute, hiddenTabs) ? 'dashboard' : activeRoute);
   }, [activeRoute, hiddenTabs]);
 
   const renderPage = () => {

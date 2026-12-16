@@ -3,8 +3,6 @@ import { BookOpen, ClipboardCheck, Compass, LayoutDashboard } from 'lucide-react
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 import { navLinkClick } from '../lib/navLink.ts';
 
-const DEFAULT_TITLE = 'SatlyPrep — Digital SAT Learning Platform';
-
 /**
  * Shown for an address that isn't a SatlyPrep page (an old or mistyped link). The server sends
  * the same app with a 404 status for such paths, so search engines and link checkers see a
@@ -14,13 +12,9 @@ export function NotFoundPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    const previous = document.title;
-    document.title = 'Page not found · SatlyPrep';
-    // Move focus to the heading so screen readers announce the page instead of staying silent.
+    // The tab title comes from src/lib/pageMeta.ts. Move focus to the heading so screen
+    // readers announce the page instead of staying silent.
     headingRef.current?.focus();
-    return () => {
-      document.title = previous || DEFAULT_TITLE;
-    };
   }, []);
 
   const links: Array<{ route: NavRoute; label: string; icon: typeof LayoutDashboard }> = [
