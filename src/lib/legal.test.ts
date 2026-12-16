@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { REFUND_WINDOW_DAYS } from './legal.ts';
+import { REFUND_WINDOW_DAYS, SUPPORT_RESPONSE_TIME } from './legal.ts';
 import { PAGE_ROUTES, hashRouteForPath, resolveLocation } from './siteRoutes.ts';
 
 const read = (p: string) => fs.readFileSync(path.join(process.cwd(), p), 'utf8');
@@ -38,9 +38,11 @@ test('Refund Policy and Contact are real screens, reachable by hash and by typed
   assert.match(app, /<LegalDocumentPage doc="contact"/);
 });
 
-test('the Contact page uses the real support email and marks unknown details as placeholders', () => {
+test('the Contact page uses the real support email, says it is online only, and has no placeholders left', () => {
   const legal = read('src/pages/LegalDocumentPage.tsx');
   assert.match(legal, /LEGAL_CONTACT_EMAIL/);
-  assert.match(legal, /<ToFill what="business phone number" \/>/);
-  assert.match(legal, /<ToFill what="business address" \/>/);
+  assert.match(legal, /online-only service/);
+  assert.equal(SUPPORT_RESPONSE_TIME, 'a few hours');
+  assert.doesNotMatch(legal, /To fill in/);
+  assert.doesNotMatch(legal, /tel:/);
 });

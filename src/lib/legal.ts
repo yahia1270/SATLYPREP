@@ -19,14 +19,10 @@ export const REFUND_WINDOW_DAYS = {
 } as const;
 
 /**
- * Details for the Contact and Refund Policy pages that nothing in the code or Terms settles yet.
- * While a value is null, the page shows a clearly marked "To fill in" placeholder in its place.
- * Payment providers usually want a phone number and an address on the Contact page before they
- * approve live payments.
+ * How soon support usually answers, shown on the Contact page. SatlyPrep is online only, so the
+ * Contact page lists email and no phone number or office address.
  */
-export const CONTACT_PHONE: string | null = null;
-export const BUSINESS_ADDRESS: string | null = null;
-export const SUPPORT_RESPONSE_TIME: string | null = null;
+export const SUPPORT_RESPONSE_TIME = 'a few hours';
 
 /** sessionStorage key: the visitor ticked "I agree" on the sign-up form before the account existed. */
 export const PENDING_LEGAL_ACCEPT_KEY = 'satly_pending_legal_accept';
