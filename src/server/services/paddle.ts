@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import type { Request } from 'express';
-import { and, desc, eq, or, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { checkoutOrders, paymentEvents, payments, subscriptions } from '../../db/schema.ts';
 import { PADDLE_CURRENCY, resolveUsdPlan } from '../../lib/paddlePricing.ts';
@@ -265,6 +265,8 @@ export async function createPaddleCheckoutForUser(params: {
   user: { id: number; email: string; displayName: string };
   planId: string;
   discountCode?: string;
+  /** When the buyer asked for access to start right away (checkout cancellation step). */
+  immediateAccessConsentAt?: Date | null;
   endpointLabel: string;
   fetchImpl?: FetchLike;
 }): Promise<PaddleCheckoutResult> {
@@ -323,6 +325,17 @@ export async function createPaddleCheckoutForUser(params: {
     .orderBy(desc(payments.id))
     .limit(1);
   if (existing?.externalInvoiceId && existing.specialReference) {
+    if (params.immediateAccessConsentAt) {
+      await db
+        .update(checkoutOrders)
+        .set({ immediateAccessConsentAt: params.immediateAccessConsentAt, updatedAt: new Date() })
+        .where(
+          and(
+            eq(checkoutOrders.merchantOrderId, existing.specialReference),
+            isNull(checkoutOrders.immediateAccessConsentAt)
+          )
+        );
+    }
     return {
       ok: true,
       paymentId: existing.id,
@@ -390,6 +403,7 @@ export async function createPaddleCheckoutForUser(params: {
       discountCodeId: null,
       discountCodeUsed: null,
       discountAmountEgp: 0,
+      immediateAccessConsentAt: params.immediateAccessConsentAt ?? null,
       status: 'pending',
     });
 

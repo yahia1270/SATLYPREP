@@ -10,6 +10,7 @@ import { isAdminUser, parsePositiveIntId } from '../helpers/dbPermissions.ts';
 import { createAuditedRateLimiter } from '../helpers/securityAudit.ts';
 import { createPaddleCheckoutForUser, isPaddlePayment, reconcilePaymentWithPaddle } from '../services/paddle.ts';
 import { reconcilePaymentWithPaymob } from '../services/paymob.ts';
+import { checkImmediateAccessConsent } from '../helpers/checkoutConsent.ts';
 
 const router = Router();
 
@@ -36,6 +37,7 @@ const createPaymentSchema = z
     idempotencyKey: z.string().trim().max(100).optional(),
     // 'paymob' (EGP, Egypt; the default) or 'paddle' (USD card checkout for everyone else).
     provider: z.enum(['paymob', 'paddle']).optional(),
+    immediateAccessConsent: z.boolean().optional(),
   })
   .strict();
 
@@ -49,6 +51,12 @@ router.post('/create', requireAuth, requireVerifiedEmail, checkoutLimiter, async
     const planId = parsed.data.planId || parsed.data.planKey || '1m';
     const user = req.dbUser!;
 
+    // Both checkouts need the buyer's request for immediate access (cancellation step).
+    const consent = checkImmediateAccessConsent(parsed.data.immediateAccessConsent);
+    if (!consent.ok) {
+      return res.status(consent.status).json({ error: consent.error, code: consent.code });
+    }
+
     if (parsed.data.provider === 'paddle') {
       if (parsed.data.billingType === 'recurring') {
         return res.status(400).json({
@@ -61,6 +69,7 @@ router.post('/create', requireAuth, requireVerifiedEmail, checkoutLimiter, async
         user: { id: user.id, email: user.email, displayName: user.displayName },
         planId,
         discountCode: parsed.data.discountCode,
+        immediateAccessConsentAt: consent.consentAt,
         endpointLabel: 'POST /api/payments/create',
       });
       if (!paddle.ok) {
@@ -89,6 +98,7 @@ router.post('/create', requireAuth, requireVerifiedEmail, checkoutLimiter, async
       billingType: parsed.data.billingType,
       discountCode: parsed.data.discountCode,
       idempotencyKey: parsed.data.idempotencyKey,
+      immediateAccessConsentAt: consent.consentAt,
       endpointLabel: 'POST /api/payments/create',
     });
 

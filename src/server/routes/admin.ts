@@ -125,6 +125,7 @@ import { isSafeDesmosMediaUrl, resolveDesmosMediaKind } from '../../lib/desmosGu
 import { sanitizeAccountUser } from './auth.ts';
 import { getQuestionStats } from '../helpers/questionStats.ts';
 import { applySkillTagImport, expectedTimeField, skillTagField } from '../helpers/skillTagImport.ts';
+import { deleteAccountWithCleanup } from '../helpers/dataRetention.ts';
 
 const router = Router();
 
@@ -4080,7 +4081,11 @@ router.patch('/users/:id/ban', async (req: AuthRequest, res) => {
       }
 
       if (parsed.data.deleteUserData) {
-        await db.delete(users).where(eq(users.id, id));
+        await deleteAccountWithCleanup({
+          id,
+          email: targetUser.email,
+          canonicalEmail: targetUser.canonicalEmail,
+        });
         try {
           await adminAuth.deleteUser(targetUser.uid);
         } catch {
@@ -4174,7 +4179,11 @@ router.delete('/users/:id', async (req: AuthRequest, res) => {
         });
     }
 
-    await db.delete(users).where(eq(users.id, id));
+    await deleteAccountWithCleanup({
+      id,
+      email: targetUser.email,
+      canonicalEmail: targetUser.canonicalEmail,
+    });
 
     try {
       await adminAuth.deleteUser(targetUser.uid);

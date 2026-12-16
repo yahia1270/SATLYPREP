@@ -985,6 +985,9 @@ export const checkoutOrders = pgTable('checkout_orders', {
   discountAmountEgp: integer('discount_amount_egp').notNull().default(0),
   status: text('status').notNull().default('pending'), // 'pending' | 'paid' | 'failed' | 'refunded' | 'voided' | 'canceled' | 'refund_required'
   paymobTransactionId: text('paymob_transaction_id'),
+  // When the buyer asked for access to start right away at checkout, accepting that the EU/UK
+  // 14-day cancellation right ends once access starts. Null for orders made before this step.
+  immediateAccessConsentAt: timestamp('immediate_access_consent_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

@@ -4,44 +4,16 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { useCurrency } from '../hooks/useCurrency.ts';
 import { PENDING_PROMO_STORAGE_KEY } from './NewsPopupModal.tsx';
 import type { NavRoute } from './SidebarLayout.tsx';
+import { calculateTimeRemaining, type TimeRemaining } from '../lib/promoCountdown.ts';
 
 interface TopPromoBannerProps {
   onNavigate: (route: NavRoute) => void;
 }
 
-interface TimeRemaining {
-  hours: number;
-  minutes: number;
-  seconds: number;
-}
-
-function calculateTimeRemaining(expiresAtStr: string | null): TimeRemaining {
-  const now = Date.now();
-  if (expiresAtStr) {
-    const target = new Date(expiresAtStr).getTime();
-    const diff = target - now;
-    if (diff > 0) {
-      const hours = Math.floor(diff / (1000 * 60 * 60));
-      const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-      const seconds = Math.floor((diff % (1000 * 60)) / 1000);
-      return { hours, minutes, seconds };
-    }
-  }
-
-  // Fallback: Countdown towards midnight local time for persistent urgency
-  const endOfDay = new Date();
-  endOfDay.setHours(23, 59, 59, 999);
-  const diff = Math.max(0, endOfDay.getTime() - now);
-  const hours = Math.floor(diff / (1000 * 60 * 60));
-  const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-  const seconds = Math.floor((diff % (1000 * 60)) / 1000);
-  return { hours, minutes, seconds };
-}
-
 export function TopPromoBanner({ onNavigate }: TopPromoBannerProps) {
   const { activePromo, isPremium } = useAuth();
   const { priceText } = useCurrency();
-  const [timeLeft, setTimeLeft] = useState<TimeRemaining>(() =>
+  const [timeLeft, setTimeLeft] = useState<TimeRemaining | null>(() =>
     calculateTimeRemaining(activePromo?.expiresAt ?? null)
   );
 
@@ -57,13 +29,13 @@ export function TopPromoBanner({ onNavigate }: TopPromoBannerProps) {
   }, [activePromo, isPremium]);
 
   const discountText = useMemo(() => {
-    if (!activePromo) return '50% off';
+    if (!activePromo) return '';
     if (activePromo.discountPercent) return `${activePromo.discountPercent}% off`;
     return activePromo.formattedDiscount.toLowerCase();
   }, [activePromo]);
 
   const titlePrefix = useMemo(() => {
-    if (!activePromo?.title) return 'Black Friday Sale';
+    if (!activePromo?.title) return 'Special Offer';
     // Strip trailing discount phrase if already part of title so we highlight it cleanly
     const cleaned = activePromo.title
       .replace(/\s*\b\d+%\s*(off)?\b/gi, '')
@@ -100,10 +72,14 @@ export function TopPromoBanner({ onNavigate }: TopPromoBannerProps) {
           <span aria-hidden="true" className="text-slate-500 dark:text-slate-400">·</span>
           <span className="text-amber-500 font-semibold">{priceText(discountText)}</span>
         </span>
-        <span aria-hidden="true" className="text-slate-500 dark:text-slate-400">·</span>
-        <span className="font-mono tabular-nums text-slate-300">
-          Ends in {pad(timeLeft.hours)}:{pad(timeLeft.minutes)}:{pad(timeLeft.seconds)}
-        </span>
+        {timeLeft && (
+          <>
+            <span aria-hidden="true" className="text-slate-500 dark:text-slate-400">·</span>
+            <span className="font-mono tabular-nums text-slate-300">
+              Ends in {pad(timeLeft.hours)}:{pad(timeLeft.minutes)}:{pad(timeLeft.seconds)}
+            </span>
+          </>
+        )}
         <button
           type="button"
           onClick={handleClaim}

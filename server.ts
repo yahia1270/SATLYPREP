@@ -32,6 +32,7 @@ import { describeAdminGateConfig, ensureAdminGateConfigured } from './src/server
 import { getDatabaseConnectionInfo, pool } from './src/db/index.ts';
 import { ensurePerformanceIndexes } from './src/db/ensureIndexes.ts';
 import { ensureSchemaColumns } from './src/db/ensureSchema.ts';
+import { scheduleDataRetentionCleanup } from './src/server/helpers/dataRetention.ts';
 import { ensureUserEmailUniqueIndex } from './src/db/emailUniqueness.ts';
 import { redactUrlForLog } from './src/server/helpers/logRedaction.ts';
 import {
@@ -55,6 +56,8 @@ async function startServer() {
       `[DB] Active database: ${dbInfo.provider.toUpperCase()} (host=${dbInfo.host}, db=${dbInfo.database}, pooled=${dbInfo.pooled})`
     );
     await ensureSchemaColumns();
+    // Deletes records older than the retention periods stated in the Privacy Policy.
+    scheduleDataRetentionCleanup();
     // Admin access code: never a built-in default. If missing (or still the old public default),
     // admin unlocks are refused while the rest of the site keeps working.
     try {

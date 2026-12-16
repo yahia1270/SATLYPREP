@@ -26,6 +26,7 @@ import {
   getSolvedQuestionCountMapForUsers,
   hasReachedReferralCap,
 } from '../helpers/referralRewards.ts';
+import { emailLookupKeys } from '../helpers/dataRetention.ts';
 
 const router = Router();
 
@@ -374,7 +375,8 @@ router.post('/claim', requireAuth, requireVerifiedEmail, async (req: AuthRequest
         .where(
           or(
             eq(referrals.referredUserId, currentUser.id),
-            inArray(referrals.referredEmail, Array.from(new Set([normEmail, canonicalEmail])))
+            // A deleted account's email is stored hashed: match that form too.
+            inArray(referrals.referredEmail, emailLookupKeys(normEmail, canonicalEmail))
           )
         )
         .limit(1);

@@ -61,6 +61,7 @@ async function checkout(userId: number, email: string, planId = '1m') {
     req: noReq,
     user: { id: userId, email, displayName: 'Test' },
     planId,
+    immediateAccessConsentAt: new Date(),
     endpointLabel: 'test',
     fetchImpl: api.fetchImpl,
   });
@@ -146,6 +147,10 @@ test('checkout: the server prices the plan in USD from the setting and fixes qua
   assert.equal(s.payment.status, 'pending');
   assert.equal(s.payment.paymentMethod, 'paddle');
   assert.equal(s.payment.externalInvoiceId, c.transactionId);
+  const { db, checkoutOrders, eq } = await mods();
+  const [order] = await db.select().from(checkoutOrders).where(eq(checkoutOrders.merchantOrderId, c.specialReference));
+  assert.ok(order?.immediateAccessConsentAt, 'the buyer\'s immediate-access request is stored');
+  assert.equal(order.currency, 'USD');
 });
 
 test('checkout: discount codes are refused for USD checkout', { skip }, async () => {

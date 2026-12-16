@@ -88,6 +88,9 @@ import {
   evaluateServerTrialEligibility,
   TRIAL_HOUSEHOLD_LIMIT,
 } from '../helpers/trialService.ts';
+import { checkImmediateAccessConsent } from '../helpers/checkoutConsent.ts';
+import { deleteAccountWithCleanup } from '../helpers/dataRetention.ts';
+
 const router = Router();
 router.use('/referrals', referralsRouter);
 
@@ -491,7 +494,7 @@ router.delete('/me', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = req.dbUser!;
 
-    await db.delete(users).where(eq(users.id, user.id));
+    await deleteAccountWithCleanup({ id: user.id, email: user.email, canonicalEmail: user.canonicalEmail });
     clearSessionCookie(res, req);
     clearCsrfCookie(res, req);
 
@@ -833,6 +836,7 @@ const checkoutSchema = z.object({
   billingType: z.enum(['one_time', 'recurring']).optional(),
   discountCode: z.string().trim().max(40).optional(),
   idempotencyKey: z.string().trim().max(100).optional(),
+  immediateAccessConsent: z.boolean().optional(),
 });
 
 router.post('/billing/checkout', requireAuth, requireVerifiedEmail, checkoutLimiter, async (req: AuthRequest, res) => {
@@ -845,6 +849,11 @@ router.post('/billing/checkout', requireAuth, requireVerifiedEmail, checkoutLimi
     const planId = parsedBody.data.planId || parsedBody.data.planKey || '1m';
     const user = req.dbUser!;
 
+    const consent = checkImmediateAccessConsent(parsedBody.data.immediateAccessConsent);
+    if (!consent.ok) {
+      return res.status(consent.status).json({ error: consent.error, code: consent.code });
+    }
+
     const result = await createPaymentCheckoutForUser({
       req,
       user: {
@@ -856,6 +865,7 @@ router.post('/billing/checkout', requireAuth, requireVerifiedEmail, checkoutLimi
       billingType: parsedBody.data.billingType,
       discountCode: parsedBody.data.discountCode,
       idempotencyKey: parsedBody.data.idempotencyKey,
+      immediateAccessConsentAt: consent.consentAt,
       endpointLabel: 'POST /api/account/billing/checkout',
     });
 
