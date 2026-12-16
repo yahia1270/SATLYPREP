@@ -8,6 +8,7 @@ import {
   Copy,
   CreditCard,
   Crown,
+  Globe,
   Mail,
   RefreshCw,
   ShieldCheck,
@@ -20,6 +21,9 @@ import { useCurrency } from '../hooks/useCurrency.ts';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 import { PENDING_PROMO_STORAGE_KEY } from '../components/NewsPopupModal.tsx';
 import { normalizeDiscountCode } from '../lib/discountCodes.ts';
+import { BASE_CURRENCY } from '../lib/currency.ts';
+import { formatUsd } from '../lib/paddlePricing.ts';
+import { openPaddleCheckout } from '../lib/paddleClient.ts';
 import { IMMEDIATE_ACCESS_CONSENT_TEXT } from '../lib/legal.ts';
 import {
   getApprovedExamDatePlans,
@@ -42,6 +46,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
     paymobConfigured,
     recurringConfigured,
     monthlyPriceEgp,
+    paddle,
     apiFetch,
     refreshAccount,
     refreshPricing,
@@ -70,7 +75,34 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   // Checkout cancellation step: an unticked box the buyer must tick (see IMMEDIATE_ACCESS_CONSENT_TEXT).
   const [immediateAccessConsent, setImmediateAccessConsent] = useState(false);
-  const { price, isConverted } = useCurrency();
+  const { price, isConverted, currency: visitorCurrency } = useCurrency();
+
+  // Two ways to pay: Paymob in EGP (Egypt) and, when it is set up, Paddle in USD (everywhere
+  // else). The default follows the visitor's detected currency; the student can switch.
+  const usdMonthlyPrice = paddle.enabled ? paddle.monthlyPriceUsd : null;
+  const [payInChoice, setPayInChoice] = useState<'EGP' | 'USD' | null>(null);
+  const payIn: 'EGP' | 'USD' = !usdMonthlyPrice
+    ? 'EGP'
+    : payInChoice ?? (visitorCurrency === BASE_CURRENCY ? 'EGP' : 'USD');
+  const payInUsd = payIn === 'USD';
+  const usdPlansByKey = useMemo(() => {
+    const table: Record<string, { price: number; monthly?: number }> = {};
+    if (!usdMonthlyPrice) return table;
+    for (const plan of getDurationPlans(usdMonthlyPrice)) {
+      table[plan.key] = { price: plan.priceEgp, monthly: plan.monthlyEquivalentEgp };
+    }
+    for (const exam of getApprovedExamDatePlans(new Date(), usdMonthlyPrice)) {
+      table[exam.key] = { price: exam.priceEgp };
+    }
+    return table;
+  }, [usdMonthlyPrice]);
+  /** Price of a plan in the checkout currency (USD from Paddle settings, else EGP / converted). */
+  const planPrice = (key: string, egp: number) =>
+    payInUsd && usdPlansByKey[key] ? formatUsd(usdPlansByKey[key].price) : price(egp);
+  const planMonthly = (key: string, egp: number) =>
+    payInUsd && usdPlansByKey[key]?.monthly !== undefined
+      ? formatUsd(Math.round(usdPlansByKey[key].monthly! * 100) / 100)
+      : price(egp);
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -273,8 +305,56 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
   };
 
   const finalPriceEgp = appliedDiscount ? appliedDiscount.finalPriceEgp : selectedPlan.priceEgp;
-  const isFreeWithCode = Boolean(appliedDiscount && finalPriceEgp === 0);
-  const canPayOnlineForMode = paymobConfigured;
+  // Discount codes are priced in EGP, so they only apply to the Paymob checkout.
+  const isFreeWithCode = !payInUsd && Boolean(appliedDiscount && finalPriceEgp === 0);
+  const canPayOnlineForMode = payInUsd || paymobConfigured;
+  const finalPriceUsd = usdPlansByKey[selectedPlan.key]?.price ?? null;
+  const shownDiscount = payInUsd ? null : appliedDiscount;
+
+  const handlePaddleCheckout = async () => {
+    if (!profile) {
+      await signInWithGoogle();
+      return;
+    }
+    if (!paddle.enabled) return;
+    if (!immediateAccessConsent) {
+      setError('Please tick the box above the button to confirm your access can start right away.');
+      return;
+    }
+    setCheckoutLoading(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{
+        paymentId: number;
+        paddleTransactionId: string;
+      }>('/api/payments/create', {
+        method: 'POST',
+        body: JSON.stringify({
+          planId: selectedPlan.key,
+          billingType: 'one_time',
+          provider: 'paddle',
+          immediateAccessConsent: true,
+        }),
+      });
+      await openPaddleCheckout({
+        environment: paddle.environment,
+        clientToken: paddle.clientToken,
+        transactionId: res.paddleTransactionId,
+        successUrl: `${window.location.origin}/payment-result/${res.paymentId}`,
+        email: profile.email,
+        theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not start checkout. For payment issues, contact satlysupport@gmail.com.'
+      );
+    } finally {
+      setCheckoutLoading(false);
+    }
+  };
 
   const handlePaymobCheckout = async () => {
     if (!profile) {
@@ -383,7 +463,12 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold text-blue-600 dark:text-blue-400">
               <Crown className="h-4 w-4 text-amber-500" />
-              <span>SatlyPrep Pro · Starting at {price(startingPriceEgp)}</span>
+              <span>
+                SatlyPrep Pro · Starting at{' '}
+                {payInUsd && usdMonthlyPrice
+                  ? formatUsd(Math.min(...Object.values(usdPlansByKey).map((p) => p.price)))
+                  : price(startingPriceEgp)}
+              </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-slate-900 dark:text-white mt-1 text-balance">
               Pick your Pro plan
@@ -470,10 +555,10 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                         <div>
                           {/* Four cards share one row on laptops, so the price steps down a size there to stay on one line. */}
                           <div className="text-2xl xl:text-xl 2xl:text-2xl font-display font-bold tabular-nums whitespace-nowrap text-slate-900 dark:text-white">
-                            {price(plan.priceEgp)}
+                            {planPrice(plan.key, plan.priceEgp)}
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                            {price(plan.monthlyEquivalentEgp)}/mo · {plan.durationDays} days
+                            {planMonthly(plan.key, plan.monthlyEquivalentEgp)}/mo · {plan.durationDays} days
                             {plan.savingsPct > 0 ? ` · Save ${plan.savingsPct}%` : ''}
                           </div>
                         </div>
@@ -537,7 +622,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                           <div className="flex items-center gap-3 shrink-0">
                             <div className="text-right">
                               <div className="text-lg font-display font-bold tabular-nums text-slate-900 dark:text-white">
-                                {price(exam.priceEgp)}
+                                {planPrice(exam.key, exam.priceEgp)}
                               </div>
                               <div className="text-[11px] text-slate-500 dark:text-slate-400">
                                 Until test day
@@ -572,6 +657,40 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
             </p>
           </div>
 
+          {usdMonthlyPrice && (
+            <div className="space-y-1.5">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <Globe className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <span>Pay in</span>
+              </span>
+              <div
+                role="radiogroup"
+                aria-label="Checkout currency"
+                className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 p-1 text-xs font-semibold"
+              >
+                {(['EGP', 'USD'] as const).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    role="radio"
+                    aria-checked={payIn === option}
+                    onClick={() => {
+                      setPayInChoice(option);
+                      setError(null);
+                    }}
+                    className={`rounded-lg px-2 py-1.5 transition-colors ${
+                      payIn === option
+                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {option === 'EGP' ? 'EGP · Egypt' : 'US$ · Other countries'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 p-4 space-y-2.5 text-xs">
             <div className="flex items-center justify-between gap-2">
               <span className="text-slate-500 dark:text-slate-400">Plan</span>
@@ -593,18 +712,18 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                 {expiresFormatted}
               </span>
             </div>
-            {appliedDiscount && (
+            {shownDiscount && (
               <>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-500 dark:text-slate-400">Full price</span>
                   <span className="font-mono line-through tabular-nums text-slate-500 dark:text-slate-400">
-                    {price(appliedDiscount.originalPriceEgp)}
+                    {price(shownDiscount.originalPriceEgp)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 text-emerald-600 dark:text-emerald-400">
-                  <span className="font-medium">Discount ({appliedDiscount.code})</span>
+                  <span className="font-medium">Discount ({shownDiscount.code})</span>
                   <span className="font-mono font-semibold tabular-nums">
-                    -{price(appliedDiscount.discountAmountEgp)}
+                    -{price(shownDiscount.discountAmountEgp)}
                   </span>
                 </div>
               </>
@@ -614,10 +733,16 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                 Total
               </span>
               <span className="text-2xl font-display font-bold tabular-nums text-blue-600 dark:text-blue-400">
-                {price(finalPriceEgp)}
+                {payInUsd && finalPriceUsd !== null ? formatUsd(finalPriceUsd) : price(finalPriceEgp)}
               </span>
             </div>
-            {isConverted && finalPriceEgp > 0 && (
+            {payInUsd && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 text-right">
+                Charged in US dollars by Paddle, our payment partner. Sales tax or VAT for your
+                country may be added at checkout.
+              </p>
+            )}
+            {!payInUsd && isConverted && finalPriceEgp > 0 && (
               <p className="text-[11px] text-slate-500 dark:text-slate-400 text-right">
                 You’ll be charged {finalPriceEgp.toLocaleString()} EGP. The converted price is an
                 estimate;{' '}
@@ -634,7 +759,12 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
             )}
           </div>
 
-          {/* Discount Code Input */}
+          {/* Discount Code Input (EGP checkout only) */}
+          {payInUsd ? (
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Discount codes work with EGP checkout for now.
+            </p>
+          ) : (
           <div className="space-y-2">
             <label
               htmlFor="promo-code-input"
@@ -686,6 +816,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
               <p className="text-[11px] text-rose-600 dark:text-rose-400">{discountError}</p>
             )}
           </div>
+          )}
 
           <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300">
             <li className="flex items-center gap-2">
@@ -746,6 +877,20 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                 <CheckCircle2 className="h-4 w-4" />
                 <span>
                   {checkoutLoading ? 'Activating Free Access...' : 'Activate Free Access (0 EGP)'}
+                </span>
+              </button>
+            ) : payInUsd ? (
+              <button
+                type="button"
+                onClick={handlePaddleCheckout}
+                disabled={checkoutLoading || finalPriceUsd === null || !immediateAccessConsent}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors"
+              >
+                <CreditCard className="h-4 w-4" />
+                <span>
+                  {checkoutLoading
+                    ? 'Opening checkout...'
+                    : `Continue to Payment (${finalPriceUsd !== null ? formatUsd(finalPriceUsd) : ''} USD)`}
                 </span>
               </button>
             ) : canPayOnlineForMode ? (

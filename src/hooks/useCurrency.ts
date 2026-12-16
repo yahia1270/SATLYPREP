@@ -41,6 +41,8 @@ export function useCurrency() {
   }, [currency]);
 
   return {
+    /** The visitor's detected currency (from the device time zone, then its language). */
+    currency,
     /** True when the shown prices are conversions rather than the charged EGP amount. */
     isConverted: currency !== BASE_CURRENCY && Boolean(rates?.[currency]),
     price: (amountEgp: number) => formatPrice(amountEgp, currency, rates),

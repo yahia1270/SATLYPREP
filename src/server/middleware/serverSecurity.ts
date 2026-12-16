@@ -8,8 +8,10 @@ import {
   buildEnforcedCsp,
   buildReportOnlyCsp,
   inlineScriptsAllowed,
+  paddleCspOrigins,
   realtimeOriginsFromEnv,
 } from './contentSecurityPolicy.ts';
+import { getPaddleConfig } from '../services/paddleConfig.ts';
 
 const DANGEROUS_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -141,7 +143,11 @@ export function securityHeadersMiddleware(req: Request, res: Response, next: Nex
       'https://oman.paymob.com',
     ])
   );
-  const paymobPerm = paymobOrigins.map((o) => `"${o}"`).join(' ');
+  // Paddle (USD checkout) only when it is configured; otherwise nothing changes.
+  const paddleConfig = getPaddleConfig();
+  const paddleEnvironment = paddleConfig.enabled ? paddleConfig.environment : null;
+  const paddle = paddleCspOrigins(paddleEnvironment);
+  const paymobPerm = [...paymobOrigins, ...paddle.frame].map((o) => `"${o}"`).join(' ');
 
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -174,6 +180,7 @@ export function securityHeadersMiddleware(req: Request, res: Response, next: Nex
     paymobOrigins,
     allowInlineScripts: inlineScriptsAllowed(),
     realtimeOrigins: realtimeOriginsFromEnv(),
+    paddle,
   };
   res.setHeader('Content-Security-Policy', buildEnforcedCsp(cspContext));
   if (process.env.NODE_ENV !== 'development') {

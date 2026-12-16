@@ -744,7 +744,7 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
                 </div>
 
                 {isPremium &&
-                  billing?.subscription.provider === 'paymob' &&
+                  (billing?.subscription.provider === 'paymob' || billing?.subscription.provider === 'paddle') &&
                   !billing?.subscription.cancelAtPeriodEnd && (
                     <button
                       type="button"

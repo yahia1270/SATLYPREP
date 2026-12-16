@@ -674,7 +674,7 @@ export interface WebhookProcessResult {
  * revokes Premium takes this lock first (webhook and reconcile alike), giving one consistent lock
  * order so concurrent payment notifications neither overwrite each other nor deadlock.
  */
-async function lockUserSubscription(
+export async function lockUserSubscription(
   txDb: Parameters<Parameters<typeof db.transaction>[0]>[0],
   userId: number
 ) {
@@ -2105,7 +2105,14 @@ export async function reconcilePaymentWithPaymob(
   };
 }
 
-async function executeAtomicPaymentActivation(params: {
+/**
+ * Grants or extends Premium for a payment the caller has ALREADY verified as paid in full (signed
+ * webhook or an authenticated provider API read). Idempotent: the payment row is claimed
+ * (pending/failed -> succeeded) inside the transaction, so a second call changes nothing.
+ * `provider` defaults to Paymob. For Paddle, `paymobTransactionId` carries the Paddle transaction
+ * id (txn_...), which is stored as the external invoice id, never in the Paymob columns.
+ */
+export async function executeAtomicPaymentActivation(params: {
   payment: typeof payments.$inferSelect;
   receivedAmountCents: number;
   receivedCurrency: string;
@@ -2114,6 +2121,7 @@ async function executeAtomicPaymentActivation(params: {
   sourceTag: string;
   rawPayload: Record<string, unknown>;
   req?: Request;
+  provider?: 'paymob' | 'paddle';
 }): Promise<{
   payment: typeof payments.$inferSelect;
   subscription: typeof subscriptions.$inferSelect;
@@ -2134,8 +2142,12 @@ async function executeAtomicPaymentActivation(params: {
         .update(payments)
         .set({
           status: 'refund_required',
-          paymobOrderId: params.paymobOrderId || payment.paymobOrderId,
-          paymobTransactionId: params.paymobTransactionId || payment.paymobTransactionId,
+          ...(params.provider === 'paddle'
+            ? { externalInvoiceId: params.paymobTransactionId || payment.externalInvoiceId }
+            : {
+                paymobOrderId: params.paymobOrderId || payment.paymobOrderId,
+                paymobTransactionId: params.paymobTransactionId || payment.paymobTransactionId,
+              }),
           updatedAt: now,
         })
         .where(and(eq(payments.id, payment.id), inArray(payments.status, ['pending', 'failed'])))
@@ -2200,6 +2212,8 @@ async function activatePaymentTransaction(params: Parameters<typeof executeAtomi
   subscription: typeof subscriptions.$inferSelect;
 }> {
   const { receivedAmountCents, receivedCurrency, paymobTransactionId, paymobOrderId } = params;
+  const provider = params.provider ?? 'paymob';
+  const isPaddle = provider === 'paddle';
   if (params.payment.userId === null) {
     throw new Error('Cannot activate a payment whose account was deleted.');
   }
@@ -2321,7 +2335,7 @@ async function activatePaymentTransaction(params: Parameters<typeof executeAtomi
         .update(checkoutOrders)
         .set({
           status: 'paid',
-          paymobTransactionId: paymobTransactionId || null,
+          ...(isPaddle ? {} : { paymobTransactionId: paymobTransactionId || null }),
           updatedAt: now,
         })
         .where(eq(checkoutOrders.id, checkoutOrder.id));
@@ -2335,7 +2349,7 @@ async function activatePaymentTransaction(params: Parameters<typeof executeAtomi
         planId: effectivePlanId,
         billingType: 'one_time',
         status: 'active',
-        provider: 'paymob',
+        provider,
         externalCustomerId: paymobOrderId || null,
         externalSubscriptionId: paymobTransactionId || null,
         paymobSubscriptionId: null,
@@ -2355,7 +2369,7 @@ async function activatePaymentTransaction(params: Parameters<typeof executeAtomi
           planId: effectivePlanId,
           billingType: 'one_time',
           status: 'active',
-          provider: 'paymob',
+          provider,
           externalCustomerId: paymobOrderId || null,
           externalSubscriptionId: paymobTransactionId || null,
           paymobSubscriptionId: null,
@@ -2378,8 +2392,12 @@ async function activatePaymentTransaction(params: Parameters<typeof executeAtomi
         status: 'succeeded',
         amountCents: receivedAmountCents,
         currency: receivedCurrency,
-        paymobOrderId: paymobOrderId || payment.paymobOrderId,
-        paymobTransactionId: paymobTransactionId || payment.paymobTransactionId,
+        ...(isPaddle
+          ? {}
+          : {
+              paymobOrderId: paymobOrderId || payment.paymobOrderId,
+              paymobTransactionId: paymobTransactionId || payment.paymobTransactionId,
+            }),
         externalInvoiceId: paymobTransactionId || payment.externalInvoiceId,
         paidAt: payment.paidAt || now,
         description: planDescription,

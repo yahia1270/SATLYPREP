@@ -46,9 +46,30 @@ export interface CspContext {
   allowInlineScripts: boolean;
   /** Neon realtime origins the browser opens (https and wss), from NEON_REALTIME_URL. */
   realtimeOrigins: string[];
+  /** Paddle.js and its checkout overlay; empty unless the Paddle USD checkout is configured. */
+  paddle?: PaddleCspOrigins;
 }
 
-function scriptSrc(opts: { inline: boolean; evalAllowed: boolean }): string {
+export interface PaddleCspOrigins {
+  script: string[];
+  frame: string[];
+  connect: string[];
+}
+
+/** Origins Paddle.js loads from, frames and calls, for the configured environment. */
+export function paddleCspOrigins(environment: 'sandbox' | 'production' | null): PaddleCspOrigins {
+  if (!environment) return { script: [], frame: [], connect: [] };
+  const sandbox = environment === 'sandbox';
+  return {
+    script: ['https://cdn.paddle.com'],
+    frame: [sandbox ? 'https://sandbox-buy.paddle.com' : 'https://buy.paddle.com'],
+    connect: sandbox
+      ? ['https://sandbox-checkout-service.paddle.com', 'https://sandbox-buy.paddle.com', 'https://cdn.paddle.com']
+      : ['https://checkout-service.paddle.com', 'https://buy.paddle.com', 'https://cdn.paddle.com'],
+  };
+}
+
+function scriptSrc(opts: { inline: boolean; evalAllowed: boolean; extra?: string[] }): string {
   return [
     'script-src',
     "'self'",
@@ -58,6 +79,7 @@ function scriptSrc(opts: { inline: boolean; evalAllowed: boolean }): string {
     ...GOOGLE_SIGN_IN_SCRIPT_HOSTS,
     TURNSTILE,
     DESMOS,
+    ...(opts.extra ?? []),
   ].join(' ');
 }
 
@@ -79,6 +101,7 @@ function sharedDirectives(ctx: CspContext): string[] {
       'https://www.google.com https://apis.google.com',
       DESMOS,
       ...VIDEO_EMBEDS,
+      ...(ctx.paddle?.frame ?? []),
     ].join(' '),
     `report-uri ${CSP_REPORT_PATH}`,
   ];
@@ -88,7 +111,7 @@ function sharedDirectives(ctx: CspContext): string[] {
 export function buildEnforcedCsp(ctx: CspContext): string {
   return [
     "default-src 'self'",
-    scriptSrc({ inline: ctx.allowInlineScripts, evalAllowed: true }),
+    scriptSrc({ inline: ctx.allowInlineScripts, evalAllowed: true, extra: ctx.paddle?.script }),
     `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com ${DESMOS}`,
     `font-src 'self' data: https://fonts.gstatic.com ${DESMOS}`,
     "connect-src 'self' https: wss:",
@@ -107,10 +130,11 @@ export function buildReportOnlyCsp(ctx: CspContext): string {
     TURNSTILE,
     DESMOS,
     ...ctx.realtimeOrigins,
+    ...(ctx.paddle?.connect ?? []),
   ].join(' ');
   return [
     "default-src 'self'",
-    scriptSrc({ inline: false, evalAllowed: false }),
+    scriptSrc({ inline: false, evalAllowed: false, extra: ctx.paddle?.script }),
     `style-src 'self' 'unsafe-inline' ${DESMOS}`,
     `font-src 'self' data: ${DESMOS}`,
     connect,

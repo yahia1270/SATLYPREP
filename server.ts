@@ -25,6 +25,7 @@ import { createCspReportRouter } from './src/server/middleware/contentSecurityPo
 import { createHiddenTabGuard } from './src/server/middleware/hiddenTabGuard.ts';
 import { getHiddenTabs } from './src/server/helpers/uiSettings.ts';
 import { validatePaymobEnv } from './src/server/services/paymob.ts';
+import { logPaddleConfigStatus } from './src/server/services/paddle.ts';
 import { initTwoFactorKey } from './src/server/helpers/totp.ts';
 import { isTurnstileConfigured } from './src/server/helpers/turnstile.ts';
 import { describeAdminGateConfig, ensureAdminGateConfigured } from './src/server/helpers/adminGateConfig.ts';
@@ -116,6 +117,7 @@ async function startServer() {
     log: true,
     strict: process.env.PAYMOB_STRICT_ENV === 'true',
   });
+  logPaddleConfigStatus();
 
   if (dbInfo.provider === 'neon' && !dbInfo.pooled) {
     console.warn(
@@ -156,6 +158,7 @@ async function startServer() {
     if (
       req.path === '/health' ||
       req.path === '/webhooks/paymob' ||
+      req.path === '/webhooks/paddle' ||
       req.path === '/account/billing/paymob/callback'
     ) {
       return next();
@@ -165,8 +168,12 @@ async function startServer() {
   // The two question-import routes take bodies up to 50mb. That parser is mounted inside the admin
   // router, after requireAuth/requireAdmin, so a signed-out caller can't make the server read 50mb.
   const largeBodyAdminPaths = new Set(['/api/admin/questions/import', '/api/admin/questions/import-preview']);
+  // The Paddle webhook checks its signature over the raw body, so its route reads the body itself.
+  const rawBodyPaths = new Set(['/api/webhooks/paddle']);
   const defaultJsonParser = express.json({ limit: '5mb' });
-  app.use((req, res, next) => (largeBodyAdminPaths.has(req.path) ? next() : defaultJsonParser(req, res, next)));
+  app.use((req, res, next) =>
+    largeBodyAdminPaths.has(req.path) || rawBodyPaths.has(req.path) ? next() : defaultJsonParser(req, res, next)
+  );
   app.use('/api', wafGuardMiddleware);
   // Browsers post Content Security Policy violation reports here (logged as CSP_VIOLATION).
   app.use(createCspReportRouter());

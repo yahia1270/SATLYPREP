@@ -158,6 +158,38 @@ function mapFirebaseAuthError(err: unknown): string {
   }
 }
 
+export type PaddlePublicConfig =
+  | { enabled: false }
+  | {
+      enabled: true;
+      environment: 'sandbox' | 'production';
+      clientToken: string;
+      monthlyPriceUsd: number;
+      currency: string;
+    };
+
+function parsePaddlePublicConfig(raw: unknown): PaddlePublicConfig {
+  if (!raw || typeof raw !== 'object') return { enabled: false };
+  const r = raw as Record<string, unknown>;
+  if (
+    r.enabled !== true ||
+    (r.environment !== 'sandbox' && r.environment !== 'production') ||
+    typeof r.clientToken !== 'string' ||
+    !r.clientToken ||
+    typeof r.monthlyPriceUsd !== 'number' ||
+    !(r.monthlyPriceUsd > 0)
+  ) {
+    return { enabled: false };
+  }
+  return {
+    enabled: true,
+    environment: r.environment,
+    clientToken: r.clientToken,
+    monthlyPriceUsd: r.monthlyPriceUsd,
+    currency: typeof r.currency === 'string' ? r.currency : 'USD',
+  };
+}
+
 interface AuthContextValue {
   firebaseUser: User | null;
   profile: AccountProfile | null;
@@ -170,6 +202,8 @@ interface AuthContextValue {
   paymobConfigured: boolean;
   recurringConfigured: boolean;
   monthlyPriceEgp: number;
+  /** Paddle USD card checkout for students outside Egypt; { enabled: false } when not set up. */
+  paddle: PaddlePublicConfig;
   pendingReferralCode: string | null;
   loading: boolean;
   authError: string | null;
@@ -308,6 +342,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [paymobConfigured, setPaymobConfigured] = useState(false);
   const [recurringConfigured, setRecurringConfigured] = useState(false);
   const [monthlyPriceEgp, setMonthlyPriceEgp] = useState<number>(DEFAULT_MONTHLY_PRICE_EGP);
+  const [paddle, setPaddle] = useState<PaddlePublicConfig>({ enabled: false });
   const [pendingReferralCode, setPendingReferralCode] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     try {
@@ -462,10 +497,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         monthlyPriceEgp?: number;
         paymobConfigured?: boolean;
         recurringConfigured?: boolean;
+        paddle?: unknown;
       };
       if (data.monthlyPriceEgp !== undefined) {
         setMonthlyPriceEgp(normalizeMonthlyPriceEgp(data.monthlyPriceEgp));
       }
+      setPaddle(parsePaddlePublicConfig(data.paddle));
       if (typeof data.paymobConfigured === 'boolean') {
         setPaymobConfigured(data.paymobConfigured);
       }
@@ -1528,6 +1565,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         paymobConfigured,
         recurringConfigured,
         monthlyPriceEgp,
+        paddle,
         pendingReferralCode,
         loading,
         authError,
