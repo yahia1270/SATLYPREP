@@ -212,7 +212,17 @@ test('production frontend without a build fails closed (503) instead of serving 
   assert.equal(built, false);
   const srv = await startApp(app);
   try {
-    assert.equal((await fetch(srv.base + '/')).status, 503);
+    const page = await fetch(srv.base + '/');
+    assert.equal(page.status, 503);
+    assert.match(page.headers.get('content-type') || '', /html/);
+    assert.equal(page.headers.get('retry-after'), '30');
+    assert.equal(page.headers.get('cache-control'), 'no-store');
+    const body = await page.text();
+    assert.match(body, /We'll be right back/);
+    assert.doesNotMatch(body, /<script/i);
+    const file = await fetch(srv.base + '/assets/old-chunk.js');
+    assert.equal(file.status, 503);
+    assert.match(file.headers.get('content-type') || '', /text\/plain/);
     assert.equal((await fetch(srv.base + '/data/x.csv')).status, 404);
   } finally {
     await srv.close();
