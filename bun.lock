@@ -3,7 +3,7 @@
   "configVersion": 0,
   "workspaces": {
     "": {
-      "name": "react-example",
+      "name": "satlyprep",
       "dependencies": {
         "@fontsource/dm-sans": "^5.3.0",
         "@fontsource/jetbrains-mono": "^5.3.0",
