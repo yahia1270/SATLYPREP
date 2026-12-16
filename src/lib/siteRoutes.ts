@@ -36,6 +36,8 @@ export const PAGE_ROUTES = [
   'review-bank-math',
   'terms',
   'privacy',
+  'refund-policy',
+  'contact',
 ] as const;
 
 export type PageRoute = (typeof PAGE_ROUTES)[number];

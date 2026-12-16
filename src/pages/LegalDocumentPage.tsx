@@ -1,15 +1,19 @@
 import React from 'react';
-import { FileText, ShieldCheck } from 'lucide-react';
+import { FileText, Mail, ReceiptText, ShieldCheck } from 'lucide-react';
 import {
+  BUSINESS_ADDRESS,
+  CONTACT_PHONE,
   LEGAL_CONTACT_EMAIL,
   LEGAL_DOCUMENTS_VERSION,
   LEGAL_EFFECTIVE_DATE_LABEL,
+  REFUND_WINDOW_DAYS,
+  SUPPORT_RESPONSE_TIME,
 } from '../lib/legal.ts';
 import { navLinkClick } from '../lib/navLink.ts';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 
 /*
- * Plain-language Terms & Conditions and Privacy Policy, written from what the platform actually
+ * Plain-language Terms & Conditions, Privacy Policy, Refund Policy and Contact page, written from what the platform actually
  * does (see src/server and src/db/schema.ts). These are drafts: have them reviewed by a lawyer
  * qualified in Egyptian law (including the Personal Data Protection Law, No. 151 of 2020) before
  * relying on them. When you change either document, bump LEGAL_DOCUMENTS_VERSION in
@@ -399,38 +403,224 @@ const PRIVACY: Section[] = [
   },
 ];
 
+/**
+ * A detail nobody has supplied yet (see CONTACT_PHONE and friends in src/lib/legal.ts). Shown as a
+ * clearly marked gap so it can't be mistaken for real information.
+ */
+function ToFill({ what }: { what: string }) {
+  return (
+    <span className="inline-block rounded-md border border-dashed border-amber-500 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 text-amber-800 dark:text-amber-300 font-semibold">
+      [To fill in: {what}]
+    </span>
+  );
+}
+
+const DocLink = ({ to, label }: { to: LegalDoc; label: string }) => (
+  <a href={`#${to}`} className="text-blue-600 dark:text-blue-400 underline">
+    {label}
+  </a>
+);
+
+const REFUND: Section[] = [
+  {
+    id: 'summary',
+    title: '1. Summary',
+    body: (
+      <ul>
+        <li>
+          SatlyPrep Premium is sold as one-time passes: for 1, 3, 6 or 12 months, or until a chosen
+          SAT test date. The price and currency are shown before you pay.
+        </li>
+        <li>Passes don’t renew automatically, so you won’t be charged again unless you buy another pass.</li>
+        <li>
+          The 3-day free trial is free. No payment is taken for it, so there is nothing to refund.
+        </li>
+      </ul>
+    ),
+  },
+  {
+    id: 'windows',
+    title: '2. When you can get a full refund',
+    body: (
+      <>
+        <p>You can ask for a full refund of what you paid within these times after your purchase:</p>
+        <ul>
+          <li>
+            <strong>1-month plan:</strong> {REFUND_WINDOW_DAYS.oneMonth} calendar days.
+          </li>
+          <li>
+            <strong>Exam-date passes:</strong> {REFUND_WINDOW_DAYS.examPass} calendar days.
+          </li>
+          <li>
+            <strong>3-, 6- and 12-month passes:</strong> {REFUND_WINDOW_DAYS.multiMonth} calendar days.
+          </li>
+        </ul>
+        <p>Your account must be in good standing, without breaking our Terms &amp; Conditions.</p>
+      </>
+    ),
+  },
+  {
+    id: 'always',
+    title: '3. Refunds outside those times',
+    body: (
+      <ul>
+        <li>
+          Billing errors are always refunded, for example being charged twice, or paying without
+          Premium being activated on your account.
+        </li>
+        <li>
+          If we close your account without a breach on your part, we refund the unused part of any
+          paid pass.
+        </li>
+        <li>
+          This policy is in addition to, and doesn’t limit, your rights under consumer protection
+          law.
+        </li>
+      </ul>
+    ),
+  },
+  {
+    id: 'how',
+    title: '4. How to ask for a refund',
+    body: (
+      <ol className="list-decimal pl-5 space-y-1.5">
+        <li>
+          Find the order reference for your purchase in Payment History, in Account Settings.
+        </li>
+        <li>
+          Email {mail} with your account email, the order reference and the reason for the
+          refund.
+        </li>
+        <li>
+          Once we have checked it, the money goes back to the card or wallet you paid with, through
+          our payment provider, in 3 to 5 days.
+        </li>
+      </ol>
+    ),
+  },
+  {
+    id: 'after',
+    title: '5. What happens after a refund',
+    body: (
+      <ul>
+        <li>The Premium access that came with the refunded purchase ends, and your account goes back to the free plan.</li>
+        <li>
+          Discount codes and referral rewards (free premium days) have no cash value. We refund the
+          amount you actually paid.
+        </li>
+      </ul>
+    ),
+  },
+];
+
+const CONTACT: Section[] = [
+  {
+    id: 'email',
+    title: '1. Email',
+    body: (
+      <>
+        <p>
+          The quickest way to reach SatlyPrep is by email at {mail}. Write to us about your account,
+          payments and refunds, privacy requests, or a problem with a question.
+        </p>
+        <p>
+          We usually reply within{' '}
+          {SUPPORT_RESPONSE_TIME ?? <ToFill what="how soon you reply, for example 2 working days" />}.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: 'phone',
+    title: '2. Phone and address',
+    body: (
+      <ul>
+        <li>
+          <strong>Phone:</strong>{' '}
+          {CONTACT_PHONE ? (
+            <a className="text-blue-600 dark:text-blue-400 underline" href={`tel:${CONTACT_PHONE.replace(/\s+/g, '')}`}>
+              {CONTACT_PHONE}
+            </a>
+          ) : (
+            <ToFill what="business phone number" />
+          )}
+        </li>
+        <li>
+          <strong>Address:</strong> {BUSINESS_ADDRESS ?? <ToFill what="business address" />}
+        </li>
+      </ul>
+    ),
+  },
+  {
+    id: 'payments',
+    title: '3. Payments and refunds',
+    body: (
+      <p>
+        For a payment question or a refund, email us from your account’s email address and include
+        the order reference from Payment History in Account Settings. See our{' '}
+        <DocLink to="refund-policy" label="Refund Policy" /> for what can be refunded and when.
+      </p>
+    ),
+  },
+  {
+    id: 'safety',
+    title: '4. Keep your account safe',
+    body: (
+      <p>
+        Never send your password, your full card number or a sign-in code to anyone, including us.
+        We only need your account email and order reference to help.
+      </p>
+    ),
+  },
+];
+
+type LegalDoc = 'terms' | 'privacy' | 'refund-policy' | 'contact';
+
+const DOCS: Record<LegalDoc, { title: string; label: string; icon: React.ReactNode; sections: Section[] }> = {
+  terms: { title: 'Terms & Conditions', label: 'Legal', icon: <FileText className="h-4 w-4" />, sections: TERMS },
+  privacy: { title: 'Privacy Policy', label: 'Legal', icon: <ShieldCheck className="h-4 w-4" />, sections: PRIVACY },
+  'refund-policy': { title: 'Refund Policy', label: 'Legal', icon: <ReceiptText className="h-4 w-4" />, sections: REFUND },
+  contact: { title: 'Contact Us', label: 'Support', icon: <Mail className="h-4 w-4" />, sections: CONTACT },
+};
+
+const DOC_ORDER: LegalDoc[] = ['terms', 'privacy', 'refund-policy', 'contact'];
+
 export function LegalDocumentPage({
   doc,
   onNavigate,
 }: {
-  doc: 'terms' | 'privacy';
+  doc: LegalDoc;
   onNavigate: (route: NavRoute) => void;
 }) {
-  const isTerms = doc === 'terms';
-  const sections = isTerms ? TERMS : PRIVACY;
+  const { title, label, icon, sections } = DOCS[doc];
+  const others = DOC_ORDER.filter((d) => d !== doc);
   return (
     <article className="max-w-3xl mx-auto space-y-6">
       <header className="space-y-2 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400">
-          {isTerms ? <FileText className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
-          <span>Legal</span>
+          {icon}
+          <span>{label}</span>
         </div>
-        <h1 className="text-3xl font-display font-bold text-slate-900 dark:text-white">
-          {isTerms ? 'Terms & Conditions' : 'Privacy Policy'}
-        </h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Effective {LEGAL_EFFECTIVE_DATE_LABEL} · Version {LEGAL_DOCUMENTS_VERSION}
-        </p>
+        <h1 className="text-3xl font-display font-bold text-slate-900 dark:text-white">{title}</h1>
+        {doc !== 'contact' && (
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Effective {LEGAL_EFFECTIVE_DATE_LABEL} · Version {LEGAL_DOCUMENTS_VERSION}
+          </p>
+        )}
         <p className="text-sm">
-          See also the{' '}
-          <a
-            href={isTerms ? '#privacy' : '#terms'}
-            onClick={(e) => navLinkClick(e, () => onNavigate(isTerms ? 'privacy' : 'terms'))}
-            className="text-blue-600 dark:text-blue-400 underline"
-          >
-            {isTerms ? 'Privacy Policy' : 'Terms & Conditions'}
-          </a>
-          .
+          See also:{' '}
+          {others.map((d, i) => (
+            <React.Fragment key={d}>
+              {i > 0 && ' · '}
+              <a
+                href={`#${d}`}
+                onClick={(e) => navLinkClick(e, () => onNavigate(d))}
+                className="text-blue-600 dark:text-blue-400 underline"
+              >
+                {DOCS[d].title}
+              </a>
+            </React.Fragment>
+          ))}
         </p>
       </header>
 
