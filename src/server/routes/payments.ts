@@ -8,6 +8,7 @@ import { computeSubscriptionEntitlement, getEffectiveSubscription } from '../hel
 import { createPaymentCheckoutForUser } from '../helpers/billingService.ts';
 import { isAdminUser, parsePositiveIntId } from '../helpers/dbPermissions.ts';
 import { createAuditedRateLimiter } from '../helpers/securityAudit.ts';
+import { createPaddleCheckoutForUser, isPaddlePayment, reconcilePaymentWithPaddle } from '../services/paddle.ts';
 import { reconcilePaymentWithPaymob } from '../services/paymob.ts';
 
 const router = Router();
@@ -33,6 +34,8 @@ const createPaymentSchema = z
     billingType: z.enum(['one_time', 'recurring']).optional(),
     discountCode: z.string().trim().max(40).optional(),
     idempotencyKey: z.string().trim().max(100).optional(),
+    // 'paymob' (EGP, Egypt; the default) or 'paddle' (USD card checkout for everyone else).
+    provider: z.enum(['paymob', 'paddle']).optional(),
   })
   .strict();
 
@@ -45,6 +48,35 @@ router.post('/create', requireAuth, requireVerifiedEmail, checkoutLimiter, async
 
     const planId = parsed.data.planId || parsed.data.planKey || '1m';
     const user = req.dbUser!;
+
+    if (parsed.data.provider === 'paddle') {
+      if (parsed.data.billingType === 'recurring') {
+        return res.status(400).json({
+          error: 'Recurring subscriptions are currently disabled. Please select a one-time pass.',
+          code: 'RECURRING_DISABLED',
+        });
+      }
+      const paddle = await createPaddleCheckoutForUser({
+        req,
+        user: { id: user.id, email: user.email, displayName: user.displayName },
+        planId,
+        discountCode: parsed.data.discountCode,
+        endpointLabel: 'POST /api/payments/create',
+      });
+      if (!paddle.ok) {
+        return res.status(paddle.status).json({ error: paddle.error, ...(paddle.code ? { code: paddle.code } : {}) });
+      }
+      return res.status(201).json({
+        provider: 'paddle',
+        paymentId: paddle.paymentId,
+        specialReference: paddle.specialReference,
+        paddleTransactionId: paddle.transactionId,
+        billingType: 'one_time',
+        planId: paddle.planId,
+        amountCents: paddle.amountCents,
+        currency: paddle.currency,
+      });
+    }
 
     const result = await createPaymentCheckoutForUser({
       req,
@@ -158,10 +190,13 @@ router.get('/:id/status', requireAuth, statusLimiter, async (req: AuthRequest, r
       return res.status(404).json({ error: 'Payment not found.' });
     }
 
-    // If pending for more than 15 seconds, attempt silent background reconciliation with Paymob
+    // If pending for more than 15 seconds, attempt silent background reconciliation with the
+    // provider that took the payment (Paymob, or Paddle for USD checkouts).
     if (payment.status === 'pending' && Date.now() - new Date(payment.createdAt).getTime() > 15_000) {
       try {
-        const recon = await reconcilePaymentWithPaymob(paymentId, req);
+        const recon = isPaddlePayment(payment)
+          ? await reconcilePaymentWithPaddle(paymentId, req)
+          : await reconcilePaymentWithPaymob(paymentId, req);
         if (recon.status !== 'pending') {
           payment = {
             ...payment,
@@ -221,8 +256,27 @@ router.post('/:id/reconcile', requireAuth, statusLimiter, async (req: AuthReques
       return res.status(410).json({ error: 'This payment belongs to a deleted account.' });
     }
 
-    // Reconciliation must only ever happen through the verified Paymob flow.
+    // Reconciliation must only ever happen through the verified provider flow (Paymob, or Paddle's
+    // authenticated API for USD checkouts).
     // (No sandbox/simulate shortcut: that path previously let any user self-activate Premium.)
+    if (isPaddlePayment(payment)) {
+      const paddleRecon = await reconcilePaymentWithPaddle(paymentId, req);
+      const paddleSub = await getEffectiveSubscription(payment.userId!);
+      const paddleEnt = computeSubscriptionEntitlement(paddleSub);
+      return res.json({
+        ok: true,
+        status: paddleRecon.status,
+        source: paddleRecon.source,
+        message:
+          paddleRecon.status === 'succeeded'
+            ? 'Payment confirmed.'
+            : 'Payment is pending confirmation. For payment issues, contact satlysupport@gmail.com.',
+        payment: paddleRecon.payment,
+        subscription: paddleSub,
+        isPremium: paddleEnt.isPremium,
+        inGracePeriod: paddleEnt.inGracePeriod,
+      });
+    }
     const recon = await reconcilePaymentWithPaymob(paymentId, req);
     payment = recon.payment;
 

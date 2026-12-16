@@ -74,6 +74,7 @@ import {
   processPaymobWebhook,
   recordSubscriptionHistoryEntry,
 } from '../services/paymob.ts';
+import { getPaddlePublicConfig } from '../services/paddle.ts';
 import { getExchangeRates } from '../services/exchangeRates.ts';
 import referralsRouter from './referrals.ts';
 
@@ -124,6 +125,8 @@ router.get('/pricing', async (_req, res) => {
       examPlans: getApprovedExamDatePlans(now, monthlyPriceEgp),
       paymobConfigured: isPaymobConfigured(),
       recurringConfigured: false,
+      // USD card checkout through Paddle for students outside Egypt ({ enabled: false } when unset).
+      paddle: getPaddlePublicConfig(),
     });
   } catch (error) {
     console.error('Error in GET /api/account/pricing:', error);

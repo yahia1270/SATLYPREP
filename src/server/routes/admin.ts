@@ -188,8 +188,13 @@ router.get('/overview', async (_req: AuthRequest, res) => {
     const [{ value: examAttemptCount }] = await db.select({ value: count() }).from(examAttempts);
     const [{ value: rushSessionCount }] = await db.select({ value: count() }).from(rushSessions);
 
+    // Paymob payments are in EGP and Paddle payments in USD, so revenue is summed per currency.
+    const isUsd = sql`upper(coalesce(${payments.currency}, 'EGP')) = 'USD'`;
     const [revRow] = await db
-      .select({ totalCents: sql<number>`coalesce(sum(${payments.amountCents}), 0)` })
+      .select({
+        totalCents: sql<number>`coalesce(sum(${payments.amountCents}) filter (where not (${isUsd})), 0)`,
+        usdCents: sql<number>`coalesce(sum(${payments.amountCents}) filter (where ${isUsd}), 0)`,
+      })
       .from(payments)
       .where(eq(payments.status, 'succeeded'));
 
@@ -213,7 +218,10 @@ router.get('/overview', async (_req: AuthRequest, res) => {
       .from(vocabWords)
       .catch(() => [{ value: 0 }]);
     const [rev30Row] = await db
-      .select({ totalCents: sql<number>`coalesce(sum(${payments.amountCents}), 0)` })
+      .select({
+        totalCents: sql<number>`coalesce(sum(${payments.amountCents}) filter (where not (${isUsd})), 0)`,
+        usdCents: sql<number>`coalesce(sum(${payments.amountCents}) filter (where ${isUsd}), 0)`,
+      })
       .from(payments)
       .where(
         and(
@@ -247,6 +255,7 @@ router.get('/overview', async (_req: AuthRequest, res) => {
       publishedExams: Number(publishedExamCount),
       vocabWords: Number(vocabWordCount),
       revenueLast30dCents: Number(rev30Row?.totalCents ?? 0),
+      revenueLast30dUsdCents: Number(rev30Row?.usdCents ?? 0),
       recentSignups: recentSignupRows.map((u) => ({
         id: u.id,
         memberNumber: u.memberNumber,
@@ -263,6 +272,7 @@ router.get('/overview', async (_req: AuthRequest, res) => {
       examAttempts: Number(examAttemptCount),
       rushSessions: Number(rushSessionCount),
       totalRevenueCents: Number(revRow?.totalCents ?? 0),
+      totalRevenueUsdCents: Number(revRow?.usdCents ?? 0),
     });
   } catch (error) {
     console.error('Error in GET /api/admin/overview:', error);

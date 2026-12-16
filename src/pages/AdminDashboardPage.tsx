@@ -130,6 +130,9 @@ interface OverviewStats {
   publishedExams?: number;
   vocabWords?: number;
   revenueLast30dCents?: number;
+  /** Paddle (USD) revenue, kept apart from the EGP totals above. */
+  totalRevenueUsdCents?: number;
+  revenueLast30dUsdCents?: number;
   trialAbuse?: {
     windowDays: number;
     trialsStarted: number;
@@ -3159,6 +3162,8 @@ export function AdminDashboardPage({
       {tab === 'overview' && overview && (() => {
         const formatEgp = (cents: number) =>
           `EGP ${(cents / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+        const formatUsdCents = (cents: number) =>
+          `US$${(cents / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
         const proSharePct =
           overview.totalUsers > 0
             ? Math.round((overview.premiumSubscribers / overview.totalUsers) * 100)
@@ -3198,9 +3203,19 @@ export function AdminDashboardPage({
             label: 'Revenue (all time)',
             value: formatEgp(overview.totalRevenueCents),
             sub:
-              overview.revenueLast30dCents !== undefined
-                ? `${formatEgp(overview.revenueLast30dCents)} in the last 30 days`
-                : null,
+              [
+                overview.revenueLast30dCents !== undefined
+                  ? `${formatEgp(overview.revenueLast30dCents)} in the last 30 days`
+                  : null,
+                overview.totalRevenueUsdCents
+                  ? `plus ${formatUsdCents(overview.totalRevenueUsdCents)} from Paddle` +
+                    (overview.revenueLast30dUsdCents
+                      ? ` (${formatUsdCents(overview.revenueLast30dUsdCents)} in 30 days)`
+                      : '')
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' · ') || null,
             icon: TrendingUp,
             iconClass: 'text-emerald-600 dark:text-emerald-400',
           },

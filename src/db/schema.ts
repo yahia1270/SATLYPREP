@@ -304,7 +304,7 @@ export const subscriptions = pgTable('subscriptions', {
   planId: text('plan_id'), // 'free' | '1m' | '3m' | '6m' | '12m' | 'recurring_monthly' | 'recurring_yearly' | 'exam:YYYY-MM-DD' | 'trial'
   billingType: text('billing_type').notNull().default('one_time'), // 'one_time' | 'recurring'
   status: text('status').notNull().default('active'), // 'active' | 'trialing' | 'past_due' | 'suspended' | 'canceled' | 'expired' | 'refunded'
-  provider: text('provider').notNull().default('free'), // 'free' | 'paymob' | 'trial' | 'discount' | 'admin' | 'admin_timed'
+  provider: text('provider').notNull().default('free'), // 'free' | 'paymob' | 'paddle' | 'trial' | 'discount' | 'admin' | 'admin_timed'
   externalCustomerId: text('external_customer_id'),
   externalSubscriptionId: text('external_subscription_id'),
   paymobSubscriptionId: text('paymob_subscription_id'),
