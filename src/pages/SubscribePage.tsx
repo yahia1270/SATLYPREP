@@ -20,6 +20,7 @@ import { useCurrency } from '../hooks/useCurrency.ts';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 import { PENDING_PROMO_STORAGE_KEY } from '../components/NewsPopupModal.tsx';
 import { normalizeDiscountCode } from '../lib/discountCodes.ts';
+import { IMMEDIATE_ACCESS_CONSENT_TEXT } from '../lib/legal.ts';
 import {
   getApprovedExamDatePlans,
   getDurationPlans,
@@ -67,6 +68,8 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
 
   const [selectedKey, setSelectedKey] = useState<string>('1m');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
+  // Checkout cancellation step: an unticked box the buyer must tick (see IMMEDIATE_ACCESS_CONSENT_TEXT).
+  const [immediateAccessConsent, setImmediateAccessConsent] = useState(false);
   const { price, isConverted } = useCurrency();
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -278,6 +281,10 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
       await signInWithGoogle();
       return;
     }
+    if (!immediateAccessConsent) {
+      setError('Please tick the box above the button to confirm your access can start right away.');
+      return;
+    }
     setCheckoutLoading(true);
     setError(null);
     setNotice(null);
@@ -293,6 +300,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
           planId: selectedPlan.key,
           billingType: 'one_time',
           discountCode: appliedDiscount?.code ? appliedDiscount.code : undefined,
+          immediateAccessConsent: true,
         }),
       });
       if (res.activatedDirectly) {
@@ -695,6 +703,30 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
           </ul>
 
           <div className="space-y-2.5 pt-1">
+            {profile && (isFreeWithCode || canPayOnlineForMode) && (
+              <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-3 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={immediateAccessConsent}
+                  onChange={(e) => setImmediateAccessConsent(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                  aria-describedby="checkout-immediate-access-note"
+                />
+                <span id="checkout-immediate-access-note">
+                  {IMMEDIATE_ACCESS_CONSENT_TEXT.replace(' Refunds then follow the Refund Policy.', '')}{' '}
+                  Refunds then follow the{' '}
+                  <a
+                    href="/#refund-policy"
+                    target="_blank"
+                    rel="noopener"
+                    className="font-semibold text-blue-600 dark:text-blue-400 underline"
+                  >
+                    Refund Policy
+                  </a>
+                  .
+                </span>
+              </label>
+            )}
             {!profile ? (
               <button
                 type="button"
@@ -708,7 +740,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
               <button
                 type="button"
                 onClick={handlePaymobCheckout}
-                disabled={checkoutLoading}
+                disabled={checkoutLoading || !immediateAccessConsent}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors"
               >
                 <CheckCircle2 className="h-4 w-4" />
@@ -720,7 +752,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
               <button
                 type="button"
                 onClick={handlePaymobCheckout}
-                disabled={checkoutLoading}
+                disabled={checkoutLoading || !immediateAccessConsent}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors"
               >
                 <CreditCard className="h-4 w-4" />

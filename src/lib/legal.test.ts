@@ -10,12 +10,10 @@ const read = (p: string) => fs.readFileSync(path.join(process.cwd(), p), 'utf8')
 test('refund windows agree in the Terms, the Account Settings refund policy and the Refund Policy page', () => {
   const { oneMonth, examPass, multiMonth } = REFUND_WINDOW_DAYS;
   const legal = read('src/pages/LegalDocumentPage.tsx');
-  // Terms section 5 (the accepted legal text) states the windows in words.
+  // Terms section 5 (the accepted legal text) states the windows from the same constants.
   assert.match(
     legal,
-    new RegExp(
-      `within ${oneMonth} calendar\\s+days of purchase for the 1-month plan, ${examPass} calendar\\s+days for exam-date passes and ${multiMonth} calendar days`
-    )
+    /within \{REFUND_WINDOW_DAYS\.oneMonth\} calendar days of purchase for\s+the 1-month plan, \{REFUND_WINDOW_DAYS\.examPass\} calendar days for exam-date passes and\{' '\}\s+\{REFUND_WINDOW_DAYS\.multiMonth\} calendar days/
   );
   const settings = read('src/pages/AccountSettingsPage.tsx');
   assert.match(settings, new RegExp(`1-Month Plan:.*?${oneMonth} calendar days`));

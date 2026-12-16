@@ -49,6 +49,11 @@ export interface CreateCheckoutParams {
   discountCode?: string;
   idempotencyKey?: string;
   endpointLabel: string;
+  /**
+   * When the buyer ticked "start my access now" at checkout (the step that ends the EU/UK
+   * 14-day cancellation right once access starts). Saved on the checkout order as proof.
+   */
+  immediateAccessConsentAt?: Date | null;
 }
 
 export type CreateCheckoutResult =
@@ -362,6 +367,20 @@ export async function createPaymentCheckoutForUser(
       publicKey
     )}&clientSecret=${encodeURIComponent(existingPending.externalInvoiceId)}`;
 
+    // The buyer ticked the "start access now" box again for this checkout: record it on the
+    // reused order if it was opened before the box existed.
+    if (params.immediateAccessConsentAt && existingPending.specialReference) {
+      await db
+        .update(checkoutOrders)
+        .set({ immediateAccessConsentAt: params.immediateAccessConsentAt, updatedAt: new Date() })
+        .where(
+          and(
+            eq(checkoutOrders.merchantOrderId, existingPending.specialReference),
+            isNull(checkoutOrders.immediateAccessConsentAt)
+          )
+        );
+    }
+
     return {
       ok: true,
       activatedDirectly: false,
@@ -478,6 +497,7 @@ export async function createPaymentCheckoutForUser(
       discountCodeUsed: appliedDiscount?.code ?? null,
       discountAmountEgp,
       status: 'pending',
+      immediateAccessConsentAt: params.immediateAccessConsentAt ?? null,
     });
 
 
