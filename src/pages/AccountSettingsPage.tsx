@@ -1214,7 +1214,7 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
             <div className="space-y-4 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
               <div className="p-4 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/50 space-y-1">
                 <h3 className="font-semibold text-blue-900 dark:text-blue-200">
-                  Money-Back Guarantee (14 Days / 3 Days for 1-Month)
+                  Money-Back Guarantee (14 Days for Multi-Month / 5 Days for Exam Passes / 3 Days for 1-Month)
                 </h3>
                 <p className="text-blue-800/90 dark:text-blue-300">
                   We want you to succeed on the SAT. Eligible purchases are backed by our refund policy: 14 calendar days for multi-month passes, 5 calendar days for exam passes, and 3 calendar days for the 1-month plan.

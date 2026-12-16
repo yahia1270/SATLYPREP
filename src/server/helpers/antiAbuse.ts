@@ -17,7 +17,9 @@ function getAbuseHashKey(): Buffer {
   return ephemeralAbuseSecret;
 }
 
-export function hashAntiAbuseSignal(kind: 'ip' | 'device' | 'device_id', rawValue?: string | null): string | null {
+export function hashAntiAbuseSignal(
+  kind: 'ip' | 'device' | 'device_id' | 'email',
+  rawValue?: string | null): string | null {
   const clean = typeof rawValue === 'string' ? rawValue.trim() : '';
   if (!clean || clean === 'unknown' || clean.length > 256) {
     return null;

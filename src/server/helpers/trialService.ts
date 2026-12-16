@@ -1,10 +1,11 @@
-import { and, count, eq, gte, isNull, or } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, isNull, or } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { subscriptions, trialClaims, users } from '../../db/schema.ts';
 import { canonicalizeEmail, isDisposableEmailDomain } from '../../lib/emailCanonical.ts';
 import { computeSubscriptionEntitlement, getEffectiveSubscription } from './analytics.ts';
 import { evaluateAbuseRiskScore, hashAntiAbuseSignal } from './antiAbuse.ts';
 import { recordSubscriptionHistoryEntry } from '../services/paymob.ts';
+import { emailLookupKeys } from './dataRetention.ts';
 
 export const TRIAL_DURATION_HOURS = 72;
 export const TRIAL_DURATION_MS = TRIAL_DURATION_HOURS * 60 * 60 * 1000;
@@ -122,7 +123,9 @@ export async function evaluateServerTrialEligibility(params: {
   const [existingClaim] = await db
     .select()
     .from(trialClaims)
-    .where(eq(trialClaims.canonicalEmail, canonicalEmail))
+    // A deleted account's trial record keeps only a keyed hash of the email, so deleting the
+    // account and signing up again with the same address still counts as a used trial.
+    .where(inArray(trialClaims.canonicalEmail, emailLookupKeys(canonicalEmail)))
     .limit(1);
 
   const effectiveStart = user.trialStartedAt || existingClaim?.trialStartedAt || null;

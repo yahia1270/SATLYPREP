@@ -4,8 +4,11 @@ import {
   LEGAL_CONTACT_EMAIL,
   LEGAL_DOCUMENTS_VERSION,
   LEGAL_EFFECTIVE_DATE_LABEL,
+  DATA_RETENTION_DAYS,
   REFUND_WINDOW_DAYS,
+  SELLER_DETAILS,
   SUPPORT_RESPONSE_TIME,
+  sellerDetailsFilled,
 } from '../lib/legal.ts';
 import { navLinkClick } from '../lib/navLink.ts';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
@@ -30,6 +33,33 @@ const mail = (
   </a>
 );
 
+const DocLink = ({ to, label }: { to: LegalDoc; label: string }) => (
+  <a href={`#${to}`} className="text-blue-600 dark:text-blue-400 underline">
+    {label}
+  </a>
+);
+
+/**
+ * Who sells SatlyPrep. The seller details in src/lib/legal.ts are placeholders until the owner
+ * fills them in; until then this says the details are available by email.
+ */
+const seller = sellerDetailsFilled() ? (
+  <>
+    SatlyPrep is run by {SELLER_DETAILS.legalName}, {SELLER_DETAILS.postalAddress}
+    {SELLER_DETAILS.registrationNumber.trim()
+      ? `, registration number ${SELLER_DETAILS.registrationNumber}`
+      : ''}
+    .
+  </>
+) : (
+  <>
+    The legal name and postal address of the person who runs SatlyPrep are available on request at{' '}
+    {mail}.
+  </>
+);
+
+const months = (days: number) => Math.round(days / 30.4);
+
 const TERMS: Section[] = [
   {
     id: 'agreement',
@@ -39,7 +69,7 @@ const TERMS: Section[] = [
         These Terms &amp; Conditions (“Terms”) are an agreement between you and SatlyPrep (“SatlyPrep”,
         “we”, “us”). By creating an account, or by continuing to use SatlyPrep after being asked to
         accept these Terms, you agree to them and to our Privacy Policy. If you don’t agree, don’t
-        use SatlyPrep and delete your account in Account Settings.
+        use SatlyPrep and delete your account in Account Settings. {seller}
       </p>
     ),
   },
@@ -121,10 +151,17 @@ const TERMS: Section[] = [
           date. Access ends when your pass expires.
         </li>
         <li>
-          Refunds: full refund within 3 calendar days of purchase for the 1-month plan, 5 calendar
-          days for exam-date passes and 14 calendar days for 3-, 6- and 12-month passes. Billing
-          errors are always refunded. See the Refund Policy in Account Settings. This doesn’t limit
-          any rights you have under consumer protection law.
+          Premium starts as soon as your payment goes through. At checkout you tick a box to ask
+          for this. If you live in the European Union or the United Kingdom, the law gives you 14
+          days to cancel an online purchase, but for digital content that right ends once access
+          starts at your request. Our own refund windows below still apply.
+        </li>
+        <li>
+          Refunds: full refund within {REFUND_WINDOW_DAYS.oneMonth} calendar days of purchase for
+          the 1-month plan, {REFUND_WINDOW_DAYS.examPass} calendar days for exam-date passes and{' '}
+          {REFUND_WINDOW_DAYS.multiMonth} calendar days for 3-, 6- and 12-month passes. Billing
+          errors are always refunded. See the <DocLink to="refund-policy" label="Refund Policy" />.
+          This doesn’t limit any rights you have under consumer protection law.
         </li>
         <li>
           Discount codes and referral rewards (free premium days) have no cash value, can’t be
@@ -187,6 +224,10 @@ const TERMS: Section[] = [
           why. If we close your account without a breach on your part, we’ll refund the unused part
           of any paid pass.
         </li>
+        <li>
+          If we stop running SatlyPrep, we’ll tell you by email at least 30 days before, where we
+          can, and refund the unused part of any paid pass.
+        </li>
       </ul>
     ),
   },
@@ -209,7 +250,27 @@ const TERMS: Section[] = [
   },
   {
     id: 'law',
-    title: '10. Changes and contact',
+    title: '10. Governing law and disputes',
+    body: (
+      <ul>
+        <li>
+          These Terms are governed by the laws of the Arab Republic of Egypt, and the courts of
+          Egypt can hear disputes about them.
+        </li>
+        <li>
+          If you are a consumer living in another country, you keep the protections that the
+          consumer law of your country gives you and that can’t be waived by agreement, and you can
+          bring a claim in the courts where you live.
+        </li>
+        <li>
+          Before going to court, please email {mail} so we can try to solve the problem.
+        </li>
+      </ul>
+    ),
+  },
+  {
+    id: 'changes',
+    title: '11. Changes and contact',
     body: (
       <ul>
         <li>
@@ -229,7 +290,7 @@ const PRIVACY: Section[] = [
     body: (
       <p>
         SatlyPrep (“we”) runs this website and is responsible for your personal data. Contact us
-        about privacy at {mail}.
+        about privacy at {mail}. {seller}
       </p>
     ),
   },
@@ -260,6 +321,21 @@ const PRIVACY: Section[] = [
           <strong>Security and device data:</strong> IP address, browser/device type, sign-in
           sessions and security events (for example failed sign-ins), used to keep accounts safe and
           prevent abuse.
+        </li>
+        <li>
+          <strong>Free-trial checks:</strong> when you start the free trial we store a one-way code
+          (a keyed hash) made from your IP address, from a random device ID kept in a cookie, and
+          from a summary of your browser’s settings (a device fingerprint), plus a risk score worked
+          out from these. We use them only to stop the same person taking the trial many times.
+          They never block you on their own. We don’t ask for your phone number.
+        </li>
+        <li>
+          <strong>Agreement records:</strong> which version of these documents you accepted, when,
+          and the IP address and browser you used, so we can show that you agreed.
+        </li>
+        <li>
+          <strong>Checkout choices:</strong> that you asked for Premium to start right away at
+          checkout, and when.
         </li>
         <li>
           <strong>Survey answers and messages</strong> you send us.
@@ -309,13 +385,25 @@ const PRIVACY: Section[] = [
       <>
         <p>We don’t sell your personal data. We share it only with providers that help us run SatlyPrep:</p>
         <ul>
-          <li>Google (Firebase Authentication, cloud hosting and database);</li>
-          <li>a payment provider (payment processing);</li>
-          <li>our email delivery provider (for account and service emails);</li>
+          <li>Google, United States and other countries: sign-in (Firebase Authentication) and hosting (Google Cloud);</li>
+          <li>Neon, United States: our database, which holds your account and study data;</li>
+          <li>Paymob, Egypt: payment processing (they receive your name, email and the amount);</li>
+          <li>Resend, United States: sending account and service emails;</li>
+          <li>Cloudflare, United States: the “are you human” check on sign-up and sign-in (Turnstile);</li>
+          <li>Desmos, United States: the graphing calculator, which loads from their site;</li>
+          <li>
+            YouTube (Google), Vimeo and Loom, United States: lesson videos. These sites receive your
+            IP address and may set their own cookies when a video loads.
+          </li>
         </ul>
         <p>
+          This means your data is stored and processed outside Egypt and outside your own country,
+          mainly in the United States. In some countries, including Egypt and the EU, these
+          transfers need safeguards or official approval. We rely on our providers’ data protection
+          terms and are working to complete the approvals the law requires.
+        </p>
+        <p>
           We may also share data if the law requires it, or to protect our users or the platform.
-          Some providers process data outside your country; we only use providers that protect it.
         </p>
       </>
     ),
@@ -324,12 +412,29 @@ const PRIVACY: Section[] = [
     id: 'cookies',
     title: '6. Cookies and local storage',
     body: (
-      <p>
-        We use a secure sign-in cookie and a security (CSRF) cookie that are needed for the site to
-        work, and your browser’s local storage for preferences such as dark mode, dismissed
-        announcements and a test break timer. We don’t use advertising or cross-site tracking
-        cookies.
-      </p>
+      <>
+        <p>We only use cookies that the site needs to work or to stay secure:</p>
+        <ul>
+          <li>
+            <strong>satly_session:</strong> keeps you signed in. Deleted when you sign out or the
+            session ends.
+          </li>
+          <li>
+            <strong>satly_csrf:</strong> protects your account from forged requests. Lasts as long
+            as your sign-in.
+          </li>
+          <li>
+            <strong>satly_device:</strong> a random device ID used to keep your sign-ins safe and
+            to stop free-trial abuse. Lasts up to 400 days.
+          </li>
+        </ul>
+        <p>
+          Cloudflare’s human check, the Desmos calculator and lesson videos from YouTube, Vimeo or
+          Loom can set their own cookies when they load. We also use your browser’s local storage
+          for preferences such as dark mode, dismissed announcements and a test break timer. We
+          don’t use advertising, analytics or cross-site tracking cookies.
+        </p>
+      </>
     ),
   },
   {
@@ -345,9 +450,19 @@ const PRIVACY: Section[] = [
           them. Our payment provider keeps its own transaction records under its policies.
         </li>
         <li>
-          Security logs (which may include your email and IP address) can be kept after deletion for
-          as long as needed to protect the platform and prevent abuse, such as blocked accounts
-          signing up again.
+          Security logs (which include IP addresses, and email addresses while the account exists)
+          are deleted after {months(DATA_RETENTION_DAYS.securityLogs)} months. When you delete your
+          account, we remove your email address from them straight away.
+        </li>
+        <li>
+          Free-trial and invite records are deleted after{' '}
+          {months(DATA_RETENTION_DAYS.trialRecords)} months. When you delete your account, your
+          email address in them is replaced by a one-way code, so the same email can’t take the
+          free trial or an invite reward twice.
+        </li>
+        <li>
+          If an account is banned, we keep its email address on a blocked list so it can’t sign up
+          again.
         </li>
       </ul>
     ),
@@ -359,10 +474,14 @@ const PRIVACY: Section[] = [
       <ul>
         <li>See and correct your profile in Account Settings.</li>
         <li>Delete your account and data at any time in Account Settings.</li>
-        <li>Ask us for a copy of your data, or object to how we use it, by emailing {mail}.</li>
         <li>
-          If you’re unhappy with how we handled your data, you can complain to your local data protection
-          authority.
+          Ask us for a copy of your data in a format you can reuse, ask us to limit how we use it,
+          or object to how we use it, by emailing {mail}. We answer within 30 days.
+        </li>
+        <li>Withdraw any consent you gave, at any time, without affecting what we did before.</li>
+        <li>
+          If you’re unhappy with how we handled your data, you can complain to your local data
+          protection authority. In Egypt, that is the Personal Data Protection Centre.
         </li>
       </ul>
     ),
@@ -374,7 +493,8 @@ const PRIVACY: Section[] = [
       <p>
         Many of our users are high-school students. SatlyPrep isn’t for children under 13. If you’re
         under 18, a parent or guardian must agree to this Privacy Policy for you. Parents can contact
-        us at {mail} to see or delete their child’s data.
+        us at {mail} to see or delete their child’s data. If we learn that a child under 13 has an
+        account, we delete it.
       </p>
     ),
   },
@@ -400,12 +520,6 @@ const PRIVACY: Section[] = [
     ),
   },
 ];
-
-const DocLink = ({ to, label }: { to: LegalDoc; label: string }) => (
-  <a href={`#${to}`} className="text-blue-600 dark:text-blue-400 underline">
-    {label}
-  </a>
-);
 
 const REFUND: Section[] = [
   {
@@ -459,6 +573,9 @@ const REFUND: Section[] = [
           paid pass.
         </li>
         <li>
+          If we stop running SatlyPrep, we refund the unused part of any paid pass.
+        </li>
+        <li>
           This policy is in addition to, and doesn’t limit, your rights under consumer protection
           law.
         </li>
@@ -466,8 +583,29 @@ const REFUND: Section[] = [
     ),
   },
   {
+    id: 'legal-rights',
+    title: '4. Your legal right to cancel',
+    body: (
+      <ul>
+        <li>
+          <strong>EU and UK:</strong> the law gives you 14 days to cancel an online purchase. For
+          digital content like Premium, that right ends once access starts at your request. At
+          checkout you tick a box to ask for access to start right away, so the refund windows
+          above apply instead.
+        </li>
+        <li>
+          <strong>Egypt:</strong> you keep your rights under the Consumer Protection Law (No. 181
+          of 2018).
+        </li>
+        <li>
+          <strong>Elsewhere:</strong> you keep any rights your local consumer law gives you.
+        </li>
+      </ul>
+    ),
+  },
+  {
     id: 'how',
-    title: '4. How to ask for a refund',
+    title: '5. How to ask for a refund',
     body: (
       <ol className="list-decimal pl-5 space-y-1.5">
         <li>
@@ -486,7 +624,7 @@ const REFUND: Section[] = [
   },
   {
     id: 'after',
-    title: '5. What happens after a refund',
+    title: '6. What happens after a refund',
     body: (
       <ul>
         <li>The Premium access that came with the refunded purchase ends, and your account goes back to the free plan.</li>
@@ -535,8 +673,13 @@ const CONTACT: Section[] = [
     ),
   },
   {
+    id: 'seller',
+    title: '4. Who runs SatlyPrep',
+    body: <p>{seller}</p>,
+  },
+  {
     id: 'safety',
-    title: '4. Keep your account safe',
+    title: '5. Keep your account safe',
     body: (
       <p>
         Never send your password, your full card number or a sign-in code to anyone, including us.

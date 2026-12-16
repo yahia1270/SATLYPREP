@@ -307,6 +307,10 @@ export async function ensureSchemaColumns(): Promise<void> {
           "updated_at" timestamp DEFAULT now() NOT NULL
         );
       `);
+      // Legal fixes (2026-12-16): proof that the buyer asked for access to start right away.
+      await db.execute(
+        sql`ALTER TABLE "checkout_orders" ADD COLUMN IF NOT EXISTS "immediate_access_consent_at" timestamp;`
+      );
       await ensureDiscountRedemptionGuards();
     })().catch((err) => {
       schemaPromise = null;

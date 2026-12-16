@@ -9,6 +9,7 @@ import { createPaymentCheckoutForUser } from '../helpers/billingService.ts';
 import { isAdminUser, parsePositiveIntId } from '../helpers/dbPermissions.ts';
 import { createAuditedRateLimiter } from '../helpers/securityAudit.ts';
 import { reconcilePaymentWithPaymob } from '../services/paymob.ts';
+import { checkImmediateAccessConsent } from '../helpers/checkoutConsent.ts';
 
 const router = Router();
 
@@ -33,6 +34,7 @@ const createPaymentSchema = z
     billingType: z.enum(['one_time', 'recurring']).optional(),
     discountCode: z.string().trim().max(40).optional(),
     idempotencyKey: z.string().trim().max(100).optional(),
+    immediateAccessConsent: z.boolean().optional(),
   })
   .strict();
 
@@ -46,6 +48,11 @@ router.post('/create', requireAuth, requireVerifiedEmail, checkoutLimiter, async
     const planId = parsed.data.planId || parsed.data.planKey || '1m';
     const user = req.dbUser!;
 
+    const consent = checkImmediateAccessConsent(parsed.data.immediateAccessConsent);
+    if (!consent.ok) {
+      return res.status(consent.status).json({ error: consent.error, code: consent.code });
+    }
+
     const result = await createPaymentCheckoutForUser({
       req,
       user: {
@@ -57,6 +64,7 @@ router.post('/create', requireAuth, requireVerifiedEmail, checkoutLimiter, async
       billingType: parsed.data.billingType,
       discountCode: parsed.data.discountCode,
       idempotencyKey: parsed.data.idempotencyKey,
+      immediateAccessConsentAt: consent.consentAt,
       endpointLabel: 'POST /api/payments/create',
     });
 
