@@ -1,8 +1,6 @@
 import { getSatExamsOpenForRegistration } from './satDates.ts';
 
 export const DEFAULT_MONTHLY_PRICE_EGP = 250;
-export const MONTHLY_STARTING_PRICE_EGP = DEFAULT_MONTHLY_PRICE_EGP;
-export const STARTING_PRICE_EGP = DEFAULT_MONTHLY_PRICE_EGP;
 
 export type DurationPlanKey = '1m' | '3m' | '6m' | '12m';
 
@@ -88,8 +86,6 @@ export function getDurationPlans(
     },
   ];
 }
-
-export const DURATION_PLANS: DurationPlanOption[] = getDurationPlans(DEFAULT_MONTHLY_PRICE_EGP);
 
 export type BillingType = 'one_time' | 'recurring';
 export type RecurringPlanKey = 'recurring_monthly' | 'recurring_yearly';

@@ -54,18 +54,6 @@ export function ScatterDotsIcon({ color, hidden = false, size = 26 }: { color: s
   );
 }
 
-/** Small scatter glyph shown in the gutter of an unselected table row. */
-export function TableGlyph({ color = '#6b7280' }: { color?: string }) {
-  return (
-    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
-      <path d="M3 17 L8 11 L12 14 L19 5" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-      {[[3, 17], [8, 11], [12, 14], [19, 5]].map(([cx, cy], i) => (
-        <circle key={i} cx={cx} cy={cy} r="1.9" fill={color} />
-      ))}
-    </svg>
-  );
-}
-
 /** Scatter dots + diagonal trendline icon shown in the table gutter to add regression. */
 export function RegressionIcon({ color = '#ffffff', size = 24 }: { color?: string; size?: number }) {
   return (
@@ -181,13 +169,3 @@ export function ZoomFitIcon({ color = '#ffffff', size = 24 }: { color?: string; 
   );
 }
 
-/** Small gray glyph shown in the gutter of an unselected, un-graphed constant row. */
-export function ValueGlyph({ color = '#9ca3af' }: { color?: string }) {
-  return (
-    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
-      <circle cx="11" cy="11" r="9.5" fill="none" stroke={color} strokeWidth="1.8" />
-      <rect x="7" y="6" width="8" height="10" rx="1" fill="none" stroke={color} strokeWidth="1.5" />
-      <path d="M9 9 H13 M9 12 H13" stroke={color} strokeWidth="1.3" />
-    </svg>
-  );
-}

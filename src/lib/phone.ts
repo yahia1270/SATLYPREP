@@ -1,20 +1,3 @@
-export interface CountryDialOption {
-  code: string;
-  label: string;
-}
-
-export const PHONE_COUNTRY_CODES: CountryDialOption[] = [
-  { code: '+1', label: 'US / Canada (+1)' },
-  { code: '+44', label: 'UK (+44)' },
-  { code: '+20', label: 'Egypt (+20)' },
-  { code: '+966', label: 'Saudi Arabia (+966)' },
-  { code: '+971', label: 'UAE (+971)' },
-  { code: '+965', label: 'Kuwait (+965)' },
-  { code: '+974', label: 'Qatar (+974)' },
-  { code: '+962', label: 'Jordan (+962)' },
-  { code: 'other', label: 'Other (+country code)' },
-];
-
 const E164_REGEX = /^\+[1-9]\d{7,14}$/;
 
 /**

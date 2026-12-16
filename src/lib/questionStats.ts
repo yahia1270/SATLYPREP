@@ -6,8 +6,6 @@
  * explanation don't inflate accuracy.
  */
 
-export type StatsDifficulty = 'easy' | 'medium' | 'hard' | 'boss';
-
 export interface QuestionStatsInput {
   questionId: number;
   code: string;
