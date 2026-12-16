@@ -11,6 +11,9 @@ coverage/
 old.sql
 cloud-sql-proxy*.exe
 
+# Admin exports (survey reports and the like) can hold student emails: keep them out of git.
+/*.pdf
+
 # Question banks, prediction tests, audit ledgers and their change logs hold correct answers.
 # Keep them out of git (and out of `gcloud run deploy --source` uploads, which follow this file).
 # Where they live instead: docs/security/ANSWER_FILES.md
