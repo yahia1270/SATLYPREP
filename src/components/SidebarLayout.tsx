@@ -483,6 +483,20 @@ export function SidebarLayout({
               >
                 Privacy
               </a>
+              <a
+                href="#refund-policy"
+                onClick={(e) => navLinkClick(e, () => onNavigate('refund-policy'))}
+                className="font-semibold text-slate-700 dark:text-slate-200 hover:underline"
+              >
+                Refunds
+              </a>
+              <a
+                href="#contact"
+                onClick={(e) => navLinkClick(e, () => onNavigate('contact'))}
+                className="font-semibold text-slate-700 dark:text-slate-200 hover:underline"
+              >
+                Contact
+              </a>
               <button
                 type="button"
                 onClick={() => setLegalModalOpen(true)}

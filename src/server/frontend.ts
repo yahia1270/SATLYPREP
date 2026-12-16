@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { hashRouteForPath, isKnownPagePath } from '../lib/siteRoutes.ts';
+import { MAINTENANCE_PAGE_HTML, MAINTENANCE_RETRY_SECONDS } from './maintenancePage.ts';
 
 export type ServerMode = 'development' | 'production';
 
@@ -145,8 +146,14 @@ export function mountProductionFrontend(app: Express, distPath: string): { built
       `[SECURITY] Production build not found at ${distPath}. Run "npm run build" before "npm start". ` +
         'Pages will return 503 until the build exists; the Vite dev server is never used in production.'
     );
-    app.get('*', (_req, res) => {
-      res.status(503).type('text/plain').send('Site is being deployed. Please try again shortly.');
+    app.get('*', (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Retry-After', String(MAINTENANCE_RETRY_SECONDS));
+      // Files (an old JS chunk, an image) get plain text; pages get the styled "back in a moment" page.
+      if (path.extname(req.path)) {
+        return res.status(503).type('text/plain').send('Site is being deployed. Please try again shortly.');
+      }
+      return res.status(503).type('html').send(MAINTENANCE_PAGE_HTML);
     });
     return { built };
   }

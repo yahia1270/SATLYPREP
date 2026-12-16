@@ -7,6 +7,7 @@ import compression from 'compression';
 import path from 'path';
 import { createProtectedFileGuard, mountProductionFrontend } from './src/server/frontend.ts';
 import { buildHealthPayload } from './src/server/health.ts';
+import { createSeoRouter } from './src/server/seo.ts';
 import questionBankRoutes from './src/server/routes/questionBank.ts';
 import rushRoutes from './src/server/routes/rush.ts';
 import examsRoutes from './src/server/routes/exams.ts';
@@ -207,6 +208,9 @@ async function startServer() {
 
   // Centralized API error handler (logs unexpected 5xx errors without leaking stack traces)
   app.use('/api', apiErrorHandler);
+
+  // robots.txt and sitemap.xml, with absolute links built from SITE_URL (docs/SEO.md).
+  app.use(createSeoRouter());
 
   // Vite dev server ONLY for `npm run dev` (see resolveServerMode); built assets otherwise.
   if (process.env.NODE_ENV === 'development') {

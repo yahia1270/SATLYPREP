@@ -1,11 +1,26 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, type Plugin} from 'vite';
+import {resolveSiteUrl} from './src/lib/siteUrl.ts';
+
+/**
+ * Fills __SITE_URL__ in index.html (share image, canonical link) with SITE_URL, or the default
+ * address when it isn't set. See src/lib/siteUrl.ts and docs/SEO.md.
+ */
+function siteUrlPlugin(): Plugin {
+  const siteUrl = resolveSiteUrl(process.env.SITE_URL);
+  return {
+    name: 'satly-site-url',
+    transformIndexHtml(html) {
+      return html.replaceAll('__SITE_URL__', siteUrl);
+    },
+  };
+}
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), siteUrlPlugin()],
     resolve: {
       alias: {
         '@': path.resolve(process.cwd()),
