@@ -25,6 +25,8 @@ import { TrialActivationModal } from './components/TrialActivationModal.tsx';
 import { lazyWithRetry } from './lib/lazyWithRetry.ts';
 import { PageErrorBoundary } from './components/PageErrorBoundary.tsx';
 import { NotFoundPage } from './pages/NotFoundPage.tsx';
+import { LandingPage } from './pages/LandingPage.tsx';
+import { isWaitingForHomeDecision, shouldShowLanding } from './lib/landingPage.ts';
 import { applyPageMeta } from './lib/pageMeta.ts';
 import {
   hashRouteForPath,
@@ -135,9 +137,14 @@ function SatlyShell() {
     signOut,
     legalStatus,
     hiddenTabs,
+    authResolved,
   } = useAuth();
   const [extendingSession, setExtendingSession] = useState(false);
   const [activeRoute, setActiveRoute] = useState<NavRoute>(getInitialRoute);
+  // The hash decides between the public landing page (bare "/") and the dashboard (#dashboard).
+  const [locationHash, setLocationHash] = useState<string>(() =>
+    typeof window === 'undefined' ? '' : window.location.hash
+  );
   const [paymentResultId, setPaymentResultId] = useState<number | null>(
     parsePaymentResultIdFromLocation
   );
@@ -181,6 +188,7 @@ function SatlyShell() {
       setRushFocusMode(false);
     }
     setActiveRoute(targetRoute);
+    setLocationHash(`#${targetRoute}`);
     if (typeof window !== 'undefined') {
       if (targetRoute !== 'payment-result' && window.location.pathname !== '/') {
         window.history.replaceState({}, '', `/#${targetRoute}`);
@@ -237,6 +245,7 @@ function SatlyShell() {
   useEffect(() => {
     const syncLocation = () => {
       const { pathname, hash } = window.location;
+      setLocationHash(hash);
       if (isPaymentResultPath(pathname)) {
         setPaymentResultId(parsePaymentResultIdFromLocation());
         setRushFocusMode(false);
@@ -514,8 +523,33 @@ function SatlyShell() {
     }
   };
 
+  // Signed-out visitors on the bare home address get the public landing page; everyone else gets
+  // the app as before. Until Firebase reports sign-in state there, show a plain loading screen so
+  // signed-in students don't see the landing page flash by.
+  const showLanding = shouldShowLanding({
+    authResolved,
+    signedIn: Boolean(firebaseUser),
+    route: activeRoute,
+    hash: locationHash,
+  });
+  const waitingForHome = isWaitingForHomeDecision({
+    authResolved,
+    route: activeRoute,
+    hash: locationHash,
+  });
+
   return (
     <>
+      {showLanding ? (
+        <LandingPage onNavigate={navigate} />
+      ) : waitingForHome ? (
+        <div
+          role="status"
+          className="min-h-screen flex items-center justify-center bg-white dark:bg-slate-950 text-sm text-slate-500 dark:text-slate-400"
+        >
+          Loading…
+        </div>
+      ) : (
       <SidebarLayout activeRoute={activeRoute} onNavigate={navigate} focusMode={isFocusActive}>
         {billingNotice && (
           <div
@@ -554,6 +588,7 @@ function SatlyShell() {
           </Suspense>
         </PageErrorBoundary>
       </SidebarLayout>
+      )}
       <AuthModal />
       <TrialActivationModal />
       {!needsEmailVerification && !needsEmailLoginVerify && (
@@ -567,7 +602,9 @@ function SatlyShell() {
         activeRoute !== 'contact' && (
           <LegalAcceptanceModal />
         )}
-      {!needsEmailVerification &&
+      {!showLanding &&
+        !waitingForHome &&
+        !needsEmailVerification &&
         !needsEmailLoginVerify &&
         !needsAdminTwoFactor &&
         !needsAdminGate &&

@@ -15,7 +15,7 @@ export interface PageMeta {
 export const DEFAULT_PAGE_META: PageMeta = {
   title: 'SatlyPrep — Digital SAT Learning Platform',
   description:
-    'Professional Digital SAT preparation platform featuring a comprehensive Question Bank, FLASH timed drills, adaptive Full-Length Tests, and performance analytics.',
+    'Digital SAT practice in one place: questions by skill with explanations, timed FLASH sets, adaptive full-length practice tests and vocabulary. Free to start.',
 };
 
 const SUFFIX = ' · SatlyPrep';

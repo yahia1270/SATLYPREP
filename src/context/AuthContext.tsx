@@ -206,6 +206,11 @@ interface AuthContextValue {
   paddle: PaddlePublicConfig;
   pendingReferralCode: string | null;
   loading: boolean;
+  /**
+   * True once Firebase has said whether someone is signed in (firebaseUser is then known), which
+   * can be well before `loading` ends for a signed-in student whose account is still loading.
+   */
+  authResolved: boolean;
   authError: string | null;
   upgradePrompt: UpgradePromptState | null;
   authModalOpen: boolean;
@@ -365,6 +370,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   });
   const [loading, setLoading] = useState(true);
+  const [authResolved, setAuthResolved] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [upgradePrompt, setUpgradePrompt] = useState<UpgradePromptState | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -942,6 +948,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('satly:account-updated', onNewsOrPromoUpdated);
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
+      setAuthResolved(true);
       if (suppressAutoMintRef.current && user) {
         return;
       }
@@ -1568,6 +1575,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         paddle,
         pendingReferralCode,
         loading,
+        authResolved,
         authError,
         upgradePrompt,
         authModalOpen,
