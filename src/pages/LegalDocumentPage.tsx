@@ -1,8 +1,6 @@
 import React from 'react';
 import { FileText, Mail, ReceiptText, ShieldCheck } from 'lucide-react';
 import {
-  BUSINESS_ADDRESS,
-  CONTACT_PHONE,
   LEGAL_CONTACT_EMAIL,
   LEGAL_DOCUMENTS_VERSION,
   LEGAL_EFFECTIVE_DATE_LABEL,
@@ -403,18 +401,6 @@ const PRIVACY: Section[] = [
   },
 ];
 
-/**
- * A detail nobody has supplied yet (see CONTACT_PHONE and friends in src/lib/legal.ts). Shown as a
- * clearly marked gap so it can't be mistaken for real information.
- */
-function ToFill({ what }: { what: string }) {
-  return (
-    <span className="inline-block rounded-md border border-dashed border-amber-500 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 text-amber-800 dark:text-amber-300 font-semibold">
-      [To fill in: {what}]
-    </span>
-  );
-}
-
 const DocLink = ({ to, label }: { to: LegalDoc; label: string }) => (
   <a href={`#${to}`} className="text-blue-600 dark:text-blue-400 underline">
     {label}
@@ -520,35 +506,21 @@ const CONTACT: Section[] = [
     body: (
       <>
         <p>
-          The quickest way to reach SatlyPrep is by email at {mail}. Write to us about your account,
+          You can reach SatlyPrep by email at {mail}. Write to us about your account,
           payments and refunds, privacy requests, or a problem with a question.
         </p>
-        <p>
-          We usually reply within{' '}
-          {SUPPORT_RESPONSE_TIME ?? <ToFill what="how soon you reply, for example 2 working days" />}.
-        </p>
+        <p>We usually reply within {SUPPORT_RESPONSE_TIME}.</p>
       </>
     ),
   },
   {
-    id: 'phone',
-    title: '2. Phone and address',
+    id: 'online',
+    title: '2. Online only',
     body: (
-      <ul>
-        <li>
-          <strong>Phone:</strong>{' '}
-          {CONTACT_PHONE ? (
-            <a className="text-blue-600 dark:text-blue-400 underline" href={`tel:${CONTACT_PHONE.replace(/\s+/g, '')}`}>
-              {CONTACT_PHONE}
-            </a>
-          ) : (
-            <ToFill what="business phone number" />
-          )}
-        </li>
-        <li>
-          <strong>Address:</strong> {BUSINESS_ADDRESS ?? <ToFill what="business address" />}
-        </li>
-      </ul>
+      <p>
+        SatlyPrep is an online-only service, so there is no phone line or office to visit. Email is
+        the way to reach us.
+      </p>
     ),
   },
   {
