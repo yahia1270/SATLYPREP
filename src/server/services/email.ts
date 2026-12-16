@@ -22,14 +22,6 @@ export function maskEmail(email: string): string {
   return `${user.slice(0, 2)}***${user.slice(-1)}@${domain}`;
 }
 
-export function getEmailProviderLabel(): string {
-  if (process.env.RESEND_API_KEY?.trim()) return 'Resend';
-  if (process.env.SENDGRID_API_KEY?.trim()) return 'SendGrid';
-  if (process.env.SMTP_HOST?.trim() || process.env.SMTP_USER?.trim()) return 'SMTP';
-  if (process.env.EMAIL_WEBHOOK_URL?.trim()) return 'Webhook';
-  return 'System Mailer';
-}
-
 export function isEmailConfigured(): boolean {
   return Boolean(
     process.env.RESEND_API_KEY?.trim() ||

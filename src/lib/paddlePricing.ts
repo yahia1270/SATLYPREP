@@ -27,12 +27,6 @@ export function parseMonthlyPriceUsd(raw: unknown): number | null {
   return value;
 }
 
-export interface UsdPlanPrice {
-  key: string;
-  priceUsd: number;
-  amountCents: number;
-}
-
 /** The plan as sold in USD: same key, label and Premium period, price in whole dollars. */
 export function resolveUsdPlan(
   planKey: string,

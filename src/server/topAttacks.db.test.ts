@@ -59,7 +59,6 @@ test('SSRF (static): the server only fetches fixed or configured addresses', () 
   const ALLOWED: Record<string, string> = {
     'src/server/services/paymob.ts': 'PAYMOB_BASE_URL (env) + fixed paths',
     'src/server/services/email.ts': 'Resend/SendGrid constants; EMAIL_WEBHOOK_URL (env, https, private hosts refused)',
-    'src/server/services/sms.ts': 'SMS provider URL from env',
     'src/server/services/exchangeRates.ts': 'constant SOURCE_URL',
   };
   const files = [...walk('src/server'), ...walk('src/db'), ...walk('src/middleware'), 'server.ts'];

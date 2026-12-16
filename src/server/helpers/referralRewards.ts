@@ -193,9 +193,6 @@ export async function creditReferralProDays(
     });
 }
 
-// Backwards-compatible alias
-export const creditReferrerSubscription = creditReferralProDays;
-
 export async function evaluateReferralQualificationForUser(
   referredUserId: number
 ): Promise<{
