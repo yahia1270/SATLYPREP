@@ -336,6 +336,10 @@ function SatlyShell() {
         return <LegalDocumentPage doc="terms" onNavigate={navigate} />;
       case 'privacy':
         return <LegalDocumentPage doc="privacy" onNavigate={navigate} />;
+      case 'refund-policy':
+        return <LegalDocumentPage doc="refund-policy" onNavigate={navigate} />;
+      case 'contact':
+        return <LegalDocumentPage doc="contact" onNavigate={navigate} />;
       case 'referral':
         return <ReferralPage onNavigate={navigate} />;
       case 'settings':
@@ -551,7 +555,9 @@ function SatlyShell() {
       {!needsEmailVerification &&
         !needsEmailLoginVerify &&
         activeRoute !== 'terms' &&
-        activeRoute !== 'privacy' && (
+        activeRoute !== 'privacy' &&
+        activeRoute !== 'refund-policy' &&
+        activeRoute !== 'contact' && (
           <LegalAcceptanceModal />
         )}
       {!needsEmailVerification &&
