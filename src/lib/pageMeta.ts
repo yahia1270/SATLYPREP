@@ -129,6 +129,14 @@ const PAGES: Record<string, { name: string; description: string }> = {
     name: 'Privacy Policy',
     description: 'How SatlyPrep collects, uses and protects your information.',
   },
+  'refund-policy': {
+    name: 'Refund Policy',
+    description: 'When and how SatlyPrep Pro payments are refunded, and how to ask for a refund.',
+  },
+  contact: {
+    name: 'Contact us',
+    description: 'How to reach SatlyPrep support about your account, payments or questions.',
+  },
   'not-found': {
     name: 'Page not found',
     description: 'This SatlyPrep page does not exist. Go back to practice questions or tests.',
