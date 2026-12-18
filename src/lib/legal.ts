@@ -25,12 +25,11 @@ export const REFUND_WINDOW_DAYS = {
 export const SUPPORT_RESPONSE_TIME = 'a few hours';
 
 /**
- * Who sells SatlyPrep. Consumer law (Egypt's Consumer Protection Law, EU and UK distance-selling
- * rules) requires the seller's legal name and a postal address to be shown before purchase.
+ * Who sells SatlyPrep. Consumer law (for example EU and UK distance-selling rules) requires the seller's legal name and a postal address to be shown before purchase.
  *
  * PLACEHOLDERS: these are left empty on purpose until the owner fills them in. Each line is shown
- * in the Terms, Refund Policy and Contact page only once it has a value; until then the documents
- * say the details are available on request by email.
+ * in the Terms, Privacy Policy and Contact page only once it has a value; until then nothing about
+ * the seller is shown.
  */
 export const SELLER_DETAILS = {
   /** Legal name of the person or company that sells SatlyPrep, e.g. a registered company name. */

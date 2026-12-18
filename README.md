@@ -6,7 +6,7 @@ Digital SAT prep platform: practice questions, full-length prediction tests, a b
 
 ## Why SatlyPrep?
 
-Quality SAT prep is often expensive and locked behind paywalls, especially for students in Egypt and the wider region. SatlyPrep gives students realistic practice that matches the format of the Digital SAT.
+Quality SAT prep is often expensive and locked behind paywalls. SatlyPrep gives students realistic practice that matches the format of the Digital SAT.
 
 ## Features
 

@@ -21,7 +21,7 @@ import { useCurrency } from '../hooks/useCurrency.ts';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 import { PENDING_PROMO_STORAGE_KEY } from '../components/NewsPopupModal.tsx';
 import { normalizeDiscountCode } from '../lib/discountCodes.ts';
-import { BASE_CURRENCY } from '../lib/currency.ts';
+import { checkoutCurrencyOptions, resolveCheckoutCurrency, type CheckoutCurrency } from '../lib/checkoutCurrency.ts';
 import { formatUsd } from '../lib/paddlePricing.ts';
 import { openPaddleCheckout } from '../lib/paddleClient.ts';
 import { IMMEDIATE_ACCESS_CONSENT_TEXT } from '../lib/legal.ts';
@@ -77,13 +77,12 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
   const [immediateAccessConsent, setImmediateAccessConsent] = useState(false);
   const { price, isConverted, currency: visitorCurrency } = useCurrency();
 
-  // Two ways to pay: Paymob in EGP (Egypt) and, when it is set up, Paddle in USD (everywhere
-  // else). The default follows the visitor's detected currency; the student can switch.
+  // Two ways to pay: Paymob in EGP and, when it is set up, Paddle in USD. The EGP option is only
+  // offered to visitors whose detected currency is EGP (see checkoutCurrencyOptions).
   const usdMonthlyPrice = paddle.enabled ? paddle.monthlyPriceUsd : null;
-  const [payInChoice, setPayInChoice] = useState<'EGP' | 'USD' | null>(null);
-  const payIn: 'EGP' | 'USD' = !usdMonthlyPrice
-    ? 'EGP'
-    : payInChoice ?? (visitorCurrency === BASE_CURRENCY ? 'EGP' : 'USD');
+  const [payInChoice, setPayInChoice] = useState<CheckoutCurrency | null>(null);
+  const payInOptions = checkoutCurrencyOptions(visitorCurrency, Boolean(usdMonthlyPrice));
+  const payIn: CheckoutCurrency = resolveCheckoutCurrency(payInOptions, payInChoice);
   const payInUsd = payIn === 'USD';
   const usdPlansByKey = useMemo(() => {
     const table: Record<string, { price: number; monthly?: number }> = {};
@@ -657,7 +656,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
             </p>
           </div>
 
-          {usdMonthlyPrice && (
+          {payInOptions.length > 1 && (
             <div className="space-y-1.5">
               <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
                 <Globe className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
@@ -668,7 +667,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                 aria-label="Checkout currency"
                 className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 p-1 text-xs font-semibold"
               >
-                {(['EGP', 'USD'] as const).map((option) => (
+                {payInOptions.map((option) => (
                   <button
                     key={option}
                     type="button"
@@ -684,7 +683,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                         : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                     }`}
                   >
-                    {option === 'EGP' ? 'EGP · Egypt' : 'US$ · Other countries'}
+                    {option === 'EGP' ? 'EGP' : 'US$'}
                   </button>
                 ))}
               </div>
@@ -762,7 +761,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
           {/* Discount Code Input (EGP checkout only) */}
           {payInUsd ? (
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Discount codes work with EGP checkout for now.
+              Discount codes can’t be used with US dollar checkout yet.
             </p>
           ) : (
           <div className="space-y-2">
