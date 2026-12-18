@@ -98,7 +98,8 @@ test('seller details stay unshown placeholders until filled in', () => {
 test('Terms name the governing law and keep consumers’ home-country rights', () => {
   const legal = read('src/pages/LegalDocumentPage.tsx');
   assert.match(legal, /Governing law and disputes/);
-  assert.match(legal, /laws of the Arab Republic of Egypt/);
+  assert.match(legal, /laws of the country where SatlyPrep is operated/);
+  assert.doesNotMatch(legal, /Egypt/);
   assert.match(legal, /consumer law of your country/);
   assert.match(legal, /If we stop running SatlyPrep/);
 });

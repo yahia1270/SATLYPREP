@@ -248,8 +248,8 @@ const TERMS: Section[] = [
     body: (
       <ul>
         <li>
-          These Terms are governed by the laws of the Arab Republic of Egypt, and the courts of
-          Egypt can hear disputes about them.
+          These Terms are governed by the laws of the country where SatlyPrep is operated, and
+          the courts of that country can hear disputes about them.
         </li>
         <li>
           If you are a consumer living in another country, you keep the protections that the

@@ -283,7 +283,7 @@ export async function createPaddleCheckoutForUser(params: {
     return {
       ok: false,
       status: 400,
-      error: 'Discount codes work with the EGP checkout for now. Remove the code to pay in US dollars.',
+      error: 'Discount codes can’t be used with US dollar checkout yet. Remove the code to continue.',
       code: 'DISCOUNT_EGP_ONLY',
     };
   }
