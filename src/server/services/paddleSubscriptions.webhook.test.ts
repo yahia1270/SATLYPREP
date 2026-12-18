@@ -212,9 +212,14 @@ async function subscribedUser(api: ReturnType<typeof fakePaddle>, label: string,
   return { user: u, checkout: c, subId };
 }
 
+const createdCustomers: string[] = [];
+
 after(async () => {
   if (!hasDb) return;
-  const { db, users, payments, checkoutOrders, trialClaims, inArray } = await mods();
+  const { db, users, payments, checkoutOrders, trialClaims, paddleCustomers, inArray } = await mods();
+  if (createdCustomers.length) {
+    await db.delete(paddleCustomers).where(inArray(paddleCustomers.customerId, createdCustomers)).catch(() => {});
+  }
   const rows = await db.select({ id: users.id }).from(users).where(inArray(users.uid, createdUids));
   const ids = rows.map((r) => r.id);
   if (ids.length) {
@@ -423,4 +428,65 @@ test('manage: cancel keeps Pro to the end of the period, keep undoes it, portal 
   const stranger = await makeUser('nosub');
   const none = await cancelPaddleSubscriptionForUser(stranger.id, api.fetchImpl);
   assert.equal(none.ok, false);
+});
+
+test('mirror: a linked plan keeps its price, product and scheduled cancel; Pro stays until that date', { skip }, async () => {
+  const { cancelPaddleSubscriptionForUser } = await mods();
+  const api = fakePaddle();
+  const { user, subId } = await subscribedUser(api, 'mirror', 'active');
+  let s = await subRow(user.id);
+  assert.equal(s.externalPriceId, 'pri_x');
+  assert.equal(s.externalProductId, PRODUCT);
+  assert.equal(s.scheduledChangeAction, null);
+
+  const cancel = await cancelPaddleSubscriptionForUser(user.id, api.fetchImpl);
+  assert.equal(cancel.ok, true);
+  s = await subRow(user.id);
+  assert.equal(s.scheduledChangeAction, 'cancel');
+  assert.equal(s.scheduledChangeAt?.toISOString(), new Date(api.subscriptions.get(subId)!.current_billing_period.ends_at).toISOString());
+  assert.equal(s.plan, 'premium', 'a scheduled cancel does not take Pro away early');
+  assert.equal(s.status, 'active');
+});
+
+test('customers: created/updated upsert by Paddle id, ignore older events, and link through a linked plan', { skip }, async () => {
+  const { db, paddleCustomers, eq } = await mods();
+  const api = fakePaddle();
+  const customerId = `ctm_${run}cust${Date.now()}`;
+  createdCustomers.push(customerId);
+  const read = async () => (await db.select().from(paddleCustomers).where(eq(paddleCustomers.customerId, customerId)))[0];
+
+  // Out of order: the update (newer) lands before the create (older).
+  const newer = await deliver(api, 'customer.updated', { id: customerId, email: 'new@example.com', status: 'active', updated_at: '2027-01-02T00:00:00Z' });
+  assert.equal(newer.httpStatus, 200, JSON.stringify(newer.body));
+  const older = await deliver(api, 'customer.created', { id: customerId, email: 'old@example.com', status: 'active', updated_at: '2027-01-01T00:00:00Z' });
+  assert.equal(older.httpStatus, 200);
+  let c = await read();
+  assert.equal(c.email, 'new@example.com', 'an older event never overwrites a newer one');
+  assert.equal(c.userId, null, 'never linked by email');
+
+  // Repeated delivery of the same event: same single row.
+  await deliver(api, 'customer.updated', { id: customerId, email: 'new@example.com', status: 'active', updated_at: '2027-01-02T00:00:00Z' });
+  assert.equal((await db.select().from(paddleCustomers).where(eq(paddleCustomers.customerId, customerId))).length, 1);
+
+  // A newer event without an email keeps the stored one.
+  await deliver(api, 'customer.updated', { id: customerId, status: 'archived', updated_at: '2027-01-03T00:00:00Z' });
+  c = await read();
+  assert.equal(c.email, 'new@example.com');
+  assert.equal(c.status, 'archived');
+
+  // Once a plan linked to a student names this customer, the customer is linked to that student.
+  const { user, subId } = await subscribedUser(api, 'custlink', 'active');
+  api.subscriptions.get(subId)!.customer_id = customerId;
+  const upd = await deliver(api, 'subscription.updated', { id: subId });
+  assert.equal(upd.body.applied, true, JSON.stringify(upd.body));
+  c = await read();
+  assert.equal(c.userId, user.id);
+  assert.equal((await subRow(user.id)).externalCustomerId, customerId);
+
+  // Bad payloads and forged signatures are refused with a non-2xx answer.
+  const bad = await deliver(api, 'customer.updated', { id: 'not_a_customer' });
+  assert.equal(bad.httpStatus, 400);
+  const forged = await deliver(api, 'customer.updated', { id: customerId, email: 'evil@example.com', updated_at: '2030-01-01T00:00:00Z' }, { secret: 'wrong_secret' });
+  assert.ok(forged.httpStatus >= 400);
+  assert.equal((await read()).email, 'new@example.com');
 });

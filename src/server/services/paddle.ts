@@ -18,6 +18,7 @@ import {
   handleSubscriptionCheckoutCompleted,
   PADDLE_SUBSCRIPTION_EVENTS,
 } from './paddleSubscriptions.ts';
+import { handlePaddleCustomerEvent, PADDLE_CUSTOMER_EVENTS } from './paddleCustomers.ts';
 import { redactWebhookPayloadForStorage } from '../helpers/recurringBilling.ts';
 import {
   executeAtomicPaymentActivation,
@@ -45,8 +46,11 @@ import {
  *  4. An approved full refund or a chargeback (adjustment webhooks) revokes Premium like any
  *     refund does. Partial refunds are logged for an admin and change nothing.
  *
- * Everything is off unless all of PADDLE_ENV, PADDLE_API_KEY, PADDLE_CLIENT_TOKEN,
- * PADDLE_WEBHOOK_SECRET, PADDLE_PRODUCT_ID and PADDLE_MONTHLY_PRICE_USD are set (docs/PADDLE.md).
+ * Customer events (customer.created / customer.updated) are mirrored into paddle_customers
+ * (paddleCustomers.ts). Event types not listed here get a 200 and change nothing.
+ *
+ * Everything is off unless PADDLE_ENV, PADDLE_API_KEY, PADDLE_CLIENT_TOKEN, PADDLE_WEBHOOK_SECRET,
+ * PADDLE_PRODUCT_ID and at least one PADDLE_PRICE_ID_* are set (docs/PADDLE.md).
  */
 
 export {
@@ -592,6 +596,11 @@ export async function processPaddleWebhook(params: {
   const data = asRecord(event.data);
   if (!/^evt_[a-z0-9]+$/i.test(eventId) || !eventType) {
     return { httpStatus: 400, body: { error: 'Invalid Paddle webhook payload.' } };
+  }
+
+  // Paddle customers (email, status), mirrored by customer id.
+  if (PADDLE_CUSTOMER_EVENTS.has(eventType)) {
+    return handlePaddleCustomerEvent({ data });
   }
 
   // Auto-renewing plans: subscription events, our own subscription checkouts, and renewals.

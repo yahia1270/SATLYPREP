@@ -83,9 +83,44 @@ change a label or badge, edit that file; to change a price, change it in Paddle.
    customer portal (payment method, invoices, cancel) in a new tab. Server routes:
    `POST /api/payments/paddle/cancel`, `POST /api/payments/paddle/resume`,
    `POST /api/payments/paddle/portal`.
-7. **Refunds, chargebacks and account deletion:** an approved full refund or chargeback of any
+7. **What is saved:** each student's `subscriptions` row keeps the Paddle subscription and
+   customer ids, the status and period above, and, mirrored from Paddle, the price
+   (`external_price_id`), product (`external_product_id`) and any scheduled change
+   (`scheduled_change_action`: `cancel`, `pause` or `resume`, with `scheduled_change_at`).
+   Paddle customers are kept in `paddle_customers` (Paddle customer id, email, status, Paddle's
+   last update time), filled from `customer.created` and `customer.updated`. Every write is an
+   upsert keyed on Paddle's id, and a customer event older than the stored one (by Paddle's
+   `updated_at`) changes nothing. A customer is linked to a student (`user_id`) only through a
+   subscription that is already linked to that student, never by matching an email. When an
+   account is deleted its customer row stays, unlinked, like its payment records.
+8. **Refunds, chargebacks and account deletion:** an approved full refund or chargeback of any
    plan payment takes Pro away and cancels the Paddle subscription at once. Deleting an account
    cancels its Paddle subscription at once too.
+
+## Webhooks
+
+`POST /api/webhooks/paddle` reads the request body as raw bytes (`express.raw`, never parsed
+first) and checks the `Paddle-Signature` header against them before anything else: an
+HMAC-SHA256 of `ts:body` keyed with the notification destination's **secret key**
+(`PADDLE_WEBHOOK_SECRET`, not the API key), compared in constant time, and only within 60 seconds of
+the header's timestamp. This is the same check the Paddle SDK's `webhooks.unmarshal()` does. A missing
+or wrong signature gets **403** (never a 2xx, so a real delivery that failed is retried), a
+payload that isn't a Paddle event gets 400, and a moment when Paddle's API can't be read gets
+503 so Paddle sends the event again.
+
+Paddle delivers each event at least once and not always in order, so handlers are idempotent:
+`subscription.*` events re-read the subscription from Paddle's API and apply its current state,
+each processed event id is stored once in `payment_events`, renewals are recorded once per
+transaction, and customer rows are upserted by customer id.
+
+| Event | What happens |
+| --- | --- |
+| `subscription.created`, `.activated`, `.trialing`, `.updated`, `.past_due`, `.paused`, `.resumed`, `.canceled` | the student's plan is synced from Paddle (see the table above) |
+| `customer.created`, `customer.updated` | the customer is saved in `paddle_customers` |
+| `transaction.completed` | a checkout this server opened turns Pro on; a renewal is recorded |
+| `transaction.canceled` | an abandoned checkout is closed |
+| `adjustment.created`, `adjustment.updated` | an approved full refund or chargeback turns Pro off |
+| anything else | 200, nothing changes |
 
 Paddle discount codes aren't used: checkout hides the discount field, and a checkout that has a
 Paddle discount is not activated (logged for an admin).
@@ -130,11 +165,14 @@ before going live.
 7. **Notification destination:** Developer tools > Notifications > New destination.
    - URL: `https://<your domain>/api/webhooks/paddle`
    - Events: `transaction.completed`, `transaction.canceled`, `adjustment.created`,
-     `adjustment.updated`, `subscription.created`,
+     `adjustment.updated`, `customer.created`, `customer.updated`, `subscription.created`,
      `subscription.activated`, `subscription.trialing`, `subscription.updated`,
      `subscription.past_due`, `subscription.paused`, `subscription.resumed`,
      `subscription.canceled`
-   - Copy the destination's secret key into `PADDLE_WEBHOOK_SECRET` (secret).
+   - Copy the destination's secret key into `PADDLE_WEBHOOK_SECRET` (secret). It is shown on
+     the destination in Developer tools > Notifications. It is not the API key.
+   - Keep this destination for good: it is how Pro is turned on and off. If you change the site's
+     address, edit the destination's URL instead of making a new one.
 8. **Set the environment variables on Cloud Run** (keep the two secrets in Secret Manager;
    `scripts/cloud-run/move-secrets.sh` now includes them):
 

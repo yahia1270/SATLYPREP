@@ -8,12 +8,14 @@ import {
   getPaddlePublicPricing,
   computeAccessFromPaddleSubscription,
   isPaddlePortalUrl,
+  paddleSubscriptionMirror,
   PADDLE_PAST_DUE_GRACE_MS,
   PADDLE_RENEWAL_BUFFER_MS,
   paddleRenewalDate,
   planKeyFromPaddleSubscription,
   validateCatalogPrice,
 } from './paddleSubscriptions.ts';
+import { PADDLE_CUSTOMER_EVENTS, parsePaddleCustomer } from './paddleCustomers.ts';
 
 // Pure tests for auto-renewing Paddle plans: settings, catalog checks, the checkout body,
 // subscription state -> access, and the portal link check. No database and no calls to Paddle.
@@ -209,6 +211,56 @@ test('access: paused and canceled end Pro; unknown states change nothing', () =>
   assert.equal(c?.autoRenew, false);
   assert.equal(computeAccessFromPaddleSubscription({ status: 'something_new' }, { now: NOW }), null);
   assert.equal(computeAccessFromPaddleSubscription({ status: 'active' }, { now: NOW }), null);
+});
+
+test('access: a scheduled pause keeps Pro until that date too; trialing with one also keeps Pro', () => {
+  const pause = computeAccessFromPaddleSubscription(
+    { status: 'active', current_billing_period: period, scheduled_change: { action: 'pause', effective_at: period.ends_at } },
+    { now: NOW }
+  );
+  assert.equal(pause?.plan, 'premium');
+  assert.equal(pause?.status, 'active');
+  assert.equal(pause?.currentPeriodEnd?.toISOString(), new Date(period.ends_at).toISOString());
+  const trial = { starts_at: '2027-01-10T00:00:00Z', ends_at: '2027-01-13T00:00:00Z' };
+  const trialCancel = computeAccessFromPaddleSubscription(
+    { status: 'trialing', current_billing_period: trial, scheduled_change: { action: 'cancel', effective_at: trial.ends_at } },
+    { now: NOW }
+  );
+  assert.equal(trialCancel?.plan, 'premium');
+  assert.equal(trialCancel?.status, 'trialing');
+});
+
+test('mirror: price, product and scheduled change come from our own item only', () => {
+  const m = paddleSubscriptionMirror(
+    {
+      items: [
+        { price: { id: 'pri_01other', product_id: 'pro_01other' } },
+        { price: { id: 'pri_01monthly', product_id: PRODUCT } },
+      ],
+      scheduled_change: { action: 'cancel', effective_at: '2027-02-01T00:00:00Z', resume_at: null },
+    },
+    PRODUCT
+  );
+  assert.equal(m.externalPriceId, 'pri_01monthly');
+  assert.equal(m.externalProductId, PRODUCT);
+  assert.equal(m.scheduledChangeAction, 'cancel');
+  assert.equal(m.scheduledChangeAt?.toISOString(), '2027-02-01T00:00:00.000Z');
+
+  const none = paddleSubscriptionMirror({ items: [{ price: { id: 'pri_01other', product_id: 'pro_01other' } }], scheduled_change: null }, PRODUCT);
+  assert.deepEqual(none, { externalPriceId: null, externalProductId: null, scheduledChangeAction: null, scheduledChangeAt: null });
+  const odd = paddleSubscriptionMirror({ items: [], scheduled_change: { action: 'drop_tables', effective_at: 'x' } }, PRODUCT);
+  assert.equal(odd.scheduledChangeAction, null);
+});
+
+test('customers: only customer.created and customer.updated are customer events; ids and fields are checked', () => {
+  assert.deepEqual([...PADDLE_CUSTOMER_EVENTS].sort(), ['customer.created', 'customer.updated']);
+  const c = parsePaddleCustomer({ id: 'ctm_01abc', email: ' a@example.com ', status: 'active', updated_at: '2027-01-01T00:00:00Z' });
+  assert.deepEqual(c, { customerId: 'ctm_01abc', email: 'a@example.com', status: 'active', paddleUpdatedAt: new Date('2027-01-01T00:00:00Z') });
+  assert.equal(parsePaddleCustomer({ id: 'sub_01abc', email: 'a@example.com' }), null);
+  assert.equal(parsePaddleCustomer({ email: 'a@example.com' }), null);
+  const noEmail = parsePaddleCustomer({ id: 'ctm_01abc' });
+  assert.equal(noEmail?.email, null);
+  assert.equal(noEmail?.paddleUpdatedAt, null);
 });
 
 test('renewal date: shown without the buffer, only while the plan renews', () => {

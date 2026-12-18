@@ -311,6 +311,26 @@ export async function ensureSchemaColumns(): Promise<void> {
       await db.execute(
         sql`ALTER TABLE "checkout_orders" ADD COLUMN IF NOT EXISTS "immediate_access_consent_at" timestamp;`
       );
+      // Paddle fulfillment: price, product and scheduled change on each Paddle plan, and the
+      // mirrored Paddle customers (migrations/2026-12-18_paddle_fulfillment_mirror.sql).
+      await db.execute(sql`ALTER TABLE "subscriptions" ADD COLUMN IF NOT EXISTS "external_price_id" text;`);
+      await db.execute(sql`ALTER TABLE "subscriptions" ADD COLUMN IF NOT EXISTS "external_product_id" text;`);
+      await db.execute(sql`ALTER TABLE "subscriptions" ADD COLUMN IF NOT EXISTS "scheduled_change_action" text;`);
+      await db.execute(sql`ALTER TABLE "subscriptions" ADD COLUMN IF NOT EXISTS "scheduled_change_at" timestamp;`);
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "paddle_customers" (
+          "customer_id" text PRIMARY KEY NOT NULL,
+          "user_id" integer REFERENCES "users"("id") ON DELETE SET NULL,
+          "email" text,
+          "status" text,
+          "paddle_updated_at" timestamp,
+          "created_at" timestamp DEFAULT now() NOT NULL,
+          "updated_at" timestamp DEFAULT now() NOT NULL
+        );
+      `);
+      await db.execute(
+        sql`CREATE INDEX IF NOT EXISTS "paddle_customers_user_id_idx" ON "paddle_customers" ("user_id");`
+      );
       await ensureDiscountRedemptionGuards();
     })().catch((err) => {
       schemaPromise = null;

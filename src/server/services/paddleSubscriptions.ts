@@ -16,6 +16,7 @@ import {
   type PaddleSubscriptionPlanKey,
 } from './paddleConfig.ts';
 import { lockUserSubscription, recordSubscriptionHistoryEntry } from './paymentActivation.ts';
+import { linkPaddleCustomerToUser } from './paddleCustomers.ts';
 
 /**
  * Auto-renewing SatlyPrep Pro plans sold through Paddle Billing (1, 3, 6 and 12 months).
@@ -620,6 +621,34 @@ export function planKeyFromPaddleSubscription(sub: PaddleSubscriptionLike, produ
   return null;
 }
 
+/**
+ * What we mirror from a Paddle subscription besides access: the price and product of our item, and
+ * the change Paddle has scheduled (if any). A scheduled cancel or pause is only recorded here; it
+ * never takes Pro away before its date (see computeAccessFromPaddleSubscription).
+ */
+export function paddleSubscriptionMirror(
+  sub: PaddleSubscriptionLike,
+  productId: string
+): { externalPriceId: string | null; externalProductId: string | null; scheduledChangeAction: string | null; scheduledChangeAt: Date | null } {
+  let externalPriceId: string | null = null;
+  let externalProductId: string | null = null;
+  for (const raw of Array.isArray(sub.items) ? sub.items : []) {
+    const price = asRecord(asRecord(raw).price);
+    if (price.product_id !== productId) continue;
+    externalProductId = productId;
+    externalPriceId = typeof price.id === 'string' && /^pri_[a-z0-9]+$/i.test(price.id) ? price.id : null;
+    break;
+  }
+  const change = asRecord(sub.scheduled_change);
+  const action = typeof change.action === 'string' && /^(cancel|pause|resume)$/.test(change.action) ? change.action : null;
+  return {
+    externalPriceId,
+    externalProductId,
+    scheduledChangeAction: action,
+    scheduledChangeAt: action ? toDate(change.effective_at) : null,
+  };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Syncing a subscription into the database
 // ---------------------------------------------------------------------------------------------
@@ -739,11 +768,14 @@ async function applyPaddleSubscription(params: {
       cancelAtPeriodEnd: next.cancelAtPeriodEnd,
       cancelledAt: next.cancelledAt ?? (row?.externalSubscriptionId === subscriptionId ? row?.cancelledAt ?? null : null),
       gracePeriodEndsAt: next.gracePeriodEndsAt,
+      ...paddleSubscriptionMirror(sub, cfg.productId),
       updatedAt: now,
     };
     const [saved] = row
       ? await txDb.update(subscriptions).set(values).where(eq(subscriptions.userId, userId)).returning()
       : await txDb.insert(subscriptions).values({ userId, ...values }).returning();
+
+    if (customerId) await linkPaddleCustomerToUser(txDb, customerId, userId, now);
 
     const eventType = historyEventFor(row, next, subscriptionId);
     if (eventType && saved) {
