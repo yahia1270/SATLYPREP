@@ -315,9 +315,34 @@ export const subscriptions = pgTable('subscriptions', {
   cancelAtPeriodEnd: boolean('cancel_at_period_end').notNull().default(false),
   cancelledAt: timestamp('cancelled_at'),
   gracePeriodEndsAt: timestamp('grace_period_ends_at'),
+  // Paddle plans only, mirrored from the subscription as Paddle last reported it: the price and
+  // product on it, and any change Paddle has scheduled ('cancel' | 'pause' | 'resume') with its date.
+  externalPriceId: text('external_price_id'),
+  externalProductId: text('external_product_id'),
+  scheduledChangeAction: text('scheduled_change_action'),
+  scheduledChangeAt: timestamp('scheduled_change_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
+
+/**
+ * Paddle customers, mirrored from signed customer.* webhooks (and linked to a student when one of
+ * their Paddle subscriptions is). Keyed on Paddle's customer id, so repeated or out-of-order events
+ * upsert the same row. Kept, unlinked, when the account is deleted, like payment records.
+ */
+export const paddleCustomers = pgTable(
+  'paddle_customers',
+  {
+    customerId: text('customer_id').primaryKey(),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    email: text('email'),
+    status: text('status'), // Paddle's: 'active' | 'archived'
+    paddleUpdatedAt: timestamp('paddle_updated_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('paddle_customers_user_id_idx').on(table.userId)]
+);
 
 export const payments = pgTable(
   'payments',
