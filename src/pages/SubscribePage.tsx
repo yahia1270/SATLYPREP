@@ -18,6 +18,7 @@ import { loadPaddle, openPaddleCheckout, paymentLinkTransactionId } from '../lib
 import { IMMEDIATE_ACCESS_CONSENT_TEXT } from '../lib/legal.ts';
 import { PRO_FEATURES, PRO_PLANS, renewalPeriodLabel, type PlanPeriod } from '../lib/proPlans.ts';
 import { useLocalizedPrices } from '../lib/useLocalizedPrices.ts';
+import { SaleBadge, SalePrice } from '../components/SaleUi.tsx';
 
 interface SubscribePageProps {
   onNavigate: (route: NavRoute) => void;
@@ -38,6 +39,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
     paddle,
     apiFetch,
     refreshPricing,
+    sale,
     signInWithGoogle,
   } = useAuth();
 
@@ -53,7 +55,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
       return sold ? [{ ...plan, priceId: sold.priceId, trialDays: sold.trialDays }] : [];
     });
   }, [paddle]);
-  const { pricesByPriceId, loading: pricesLoading, error: pricesError } = useLocalizedPrices(paddle);
+  const { pricesByPriceId, salePricesByPriceId, loading: pricesLoading, error: pricesError } = useLocalizedPrices(paddle, sale);
 
   const [selectedKey, setSelectedKey] = useState<PlanPeriod>('1m');
   const [checkoutLoading, setCheckoutLoading] = useState<null | 'plan' | 'trial'>(null);
@@ -79,6 +81,8 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
   }, [plans, selectedKey]);
   const selected = plans.find((p) => p.period === selectedKey) ?? null;
   const selectedPrice = selected ? pricesByPriceId[selected.priceId] ?? null : null;
+  // The automatic sale: shown only when Paddle gave us the discounted price too (first payment only).
+  const selectedSalePrice = selected && sale ? salePricesByPriceId[selected.priceId] ?? null : null;
 
   // The server makes the final call (one free trial per person); this is what the student can expect.
   const trialEligible = Boolean(profile && !profile.trialUsed && profile.trialEligible !== false);
@@ -182,6 +186,14 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
               Plans renew automatically until you cancel. Cancel anytime in Account settings.
             </p>
+            {sale && Object.keys(salePricesByPriceId).length > 0 && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <SaleBadge percent={sale.percent} endsAt={sale.endsAt} />
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  Applied automatically at checkout, no code needed. First payment only.
+                </span>
+              </div>
+            )}
           </div>
 
           {isPremium && (
@@ -269,7 +281,9 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                       <div>
                         {/* Four cards share one row on laptops, so the price steps down a size there to stay on one line. */}
                         <div className="text-2xl xl:text-xl 2xl:text-2xl font-display font-bold tabular-nums whitespace-nowrap text-slate-900 dark:text-white min-h-[2rem]">
-                          {planPrice ?? (
+                          {planPrice && sale && salePricesByPriceId[plan.priceId] ? (
+                            <SalePrice original={planPrice} sale={salePricesByPriceId[plan.priceId]} />
+                          ) : planPrice ?? (
                             <span
                               className="inline-block h-6 w-20 animate-pulse rounded bg-slate-200 dark:bg-slate-700 align-middle"
                               aria-label="Loading price"
@@ -317,7 +331,11 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
               <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800 flex items-baseline justify-between gap-2">
                 <span className="font-semibold text-slate-700 dark:text-slate-200">Price</span>
                 <span className="text-2xl font-display font-bold tabular-nums text-blue-600 dark:text-blue-400">
-                  {selectedPrice ?? (pricesLoading ? '…' : '')}
+                  {selectedPrice && selectedSalePrice ? (
+                    <SalePrice original={selectedPrice} sale={selectedSalePrice} />
+                  ) : (
+                    selectedPrice ?? (pricesLoading ? '…' : '')
+                  )}
                 </span>
               </div>
             </div>
@@ -382,13 +400,15 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors"
               >
                 {checkoutLoading === 'plan' ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
-                <span>{checkoutLoading === 'plan' ? 'Opening checkout...' : `Subscribe${selectedPrice ? ` · ${selectedPrice}` : ''}`}</span>
+                <span>{checkoutLoading === 'plan' ? 'Opening checkout...' : `Subscribe${selectedSalePrice ?? selectedPrice ? ` · ${selectedSalePrice ?? selectedPrice}` : ''}`}</span>
               </button>
             )}
 
             {profile && selected && !checkoutOff && (
               <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                {`${selectedPrice ?? 'The plan price'} every ${renewalPeriodLabel(selected.months)}, charged today. `}
+                {selectedSalePrice && selectedPrice
+                  ? `${selectedSalePrice} today (${sale?.percent}% off), then ${selectedPrice} every ${renewalPeriodLabel(selected.months)}. `
+                  : `${selectedPrice ?? 'The plan price'} every ${renewalPeriodLabel(selected.months)}, charged today. `}
                 Your plan renews automatically until you cancel. Cancel anytime in Account settings; Pro stays on until
                 the end of the period you paid for.
               </p>

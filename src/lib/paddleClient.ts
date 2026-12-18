@@ -49,7 +49,10 @@ interface PaddleGlobal {
     checkout?: { settings: PaddleCheckoutSettings };
   }) => void;
   Checkout: { open: (opts: PaddleCheckoutOpenOptions) => void };
-  PricePreview: (request: { items: Array<{ priceId: string; quantity: number }> }) => Promise<PaddlePricePreviewResult>;
+  PricePreview: (request: {
+    items: Array<{ priceId: string; quantity: number }>;
+    discountId?: string;
+  }) => Promise<PaddlePricePreviewResult>;
 }
 
 declare global {
@@ -129,8 +132,14 @@ export function setPaddleEventListener(listener: ((event: PaddleEvent) => void) 
  * Paddle works out the visitor's country from their connection, and the server knows nothing
  * better (Cloud Run sets no country header).
  */
-export function buildPricePreviewRequest(priceIds: string[]): { items: Array<{ priceId: string; quantity: number }> } {
-  return { items: priceIds.map((priceId) => ({ priceId, quantity: 1 })) };
+export function buildPricePreviewRequest(
+  priceIds: string[],
+  discountId?: string | null
+): { items: Array<{ priceId: string; quantity: number }>; discountId?: string } {
+  return {
+    items: priceIds.map((priceId) => ({ priceId, quantity: 1 })),
+    ...(discountId ? { discountId } : {}),
+  };
 }
 
 /**
@@ -152,10 +161,12 @@ export async function previewLocalizedPrices(params: {
   environment: PaddleEnvironmentName;
   clientToken: string;
   priceIds: string[];
+  /** Preview the first payment with the automatic sale applied. */
+  discountId?: string | null;
 }): Promise<Record<string, string>> {
   if (params.priceIds.length === 0) return {};
   const paddle = await loadPaddle(params.environment, params.clientToken);
-  const result = await paddle.PricePreview(buildPricePreviewRequest(params.priceIds));
+  const result = await paddle.PricePreview(buildPricePreviewRequest(params.priceIds, params.discountId));
   return formattedTotalsByPriceId(result);
 }
 

@@ -18,6 +18,7 @@ import {
 } from '../services/paddleSubscriptions.ts';
 import { getClientIp } from '../middleware/rateLimit.ts';
 import { ensureDeviceId, hashDeviceId } from '../helpers/deviceId.ts';
+import { getActiveSaleForUser } from '../helpers/sale.ts';
 
 const router = Router();
 
@@ -74,6 +75,13 @@ router.post('/create', requireAuth, requireVerifiedEmail, checkoutLimiter, async
       });
     }
 
+    // The automatic sale (no code): the same promo the student sees on the site, first payment only.
+    const sale = await getActiveSaleForUser({
+      user: { id: user.id, email: user.email, role: user.role, createdAt: user.createdAt },
+      isPremium: false,
+      isNewUser: Date.now() - new Date(user.createdAt).getTime() <= 7 * 24 * 60 * 60 * 1000,
+    }).catch(() => null);
+
     // Paddle sells the auto-renewing plans (1, 3, 6 or 12 months).
     const sub = await createPaddleSubscriptionCheckoutForUser({
       req,
@@ -81,6 +89,7 @@ router.post('/create', requireAuth, requireVerifiedEmail, checkoutLimiter, async
       planId,
       discountCode: parsed.data.discountCode,
       startTrial: parsed.data.startTrial === true,
+      sale,
       immediateAccessConsentAt: consent.consentAt,
       ipAddress: getClientIp(req),
       deviceIdHash: hashDeviceId(ensureDeviceId(req, res)),
