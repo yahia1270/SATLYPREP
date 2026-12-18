@@ -91,7 +91,8 @@ test('seller details stay unshown placeholders until filled in', () => {
   assert.equal(sellerDetailsFilled(), false);
   const legal = read('src/pages/LegalDocumentPage.tsx');
   assert.match(legal, /sellerDetailsFilled\(\) \?/);
-  assert.match(legal, /available on request at/);
+  assert.doesNotMatch(legal, /available on request/);
+  assert.match(legal, /\) : null;/);
 });
 
 test('Terms name the governing law and keep consumers’ home-country rights', () => {
@@ -112,17 +113,17 @@ test('Privacy Policy names the providers, countries, cookies and retention perio
   assert.match(legal, /device fingerprint/);
   assert.match(legal, /DATA_RETENTION_DAYS\.securityLogs/);
   assert.match(legal, /DATA_RETENTION_DAYS\.trialRecords/);
-  assert.match(legal, /Personal Data Protection Centre/);
+  assert.match(legal, /local data\s+protection authority/);
   assert.ok(DATA_RETENTION_DAYS.securityLogs <= 366);
   // The cookie's real lifetime matches what the policy says.
   assert.match(read('src/server/helpers/deviceId.ts'), /400 \* 24 \* 60 \* 60/);
   assert.match(legal, /up to 400 days/);
 });
 
-test('Refund Policy explains the EU/UK cancellation right and Egyptian consumer rights', () => {
+test('Refund Policy explains the EU/UK cancellation right and local consumer rights', () => {
   const legal = read('src/pages/LegalDocumentPage.tsx');
   assert.match(legal, /Your legal right to cancel/);
-  assert.match(legal, /Consumer Protection Law \(No\. 181/);
+  assert.match(legal, /rights your local consumer law gives you/);
 });
 
 test('the Account Settings refund heading lists all three refund windows', () => {

@@ -249,9 +249,7 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
     },
     {
       q: 'How do I pay?',
-      a: paddle.enabled
-        ? 'In Egyptian pounds through Paymob, or in US dollars through Paddle from other countries. You see the exact amount before you pay.'
-        : 'In Egyptian pounds through Paymob. You see the exact amount before you pay.',
+      a: 'By card, through our secure payment partners. You see the exact amount and currency before you pay.',
     },
   ];
 
@@ -530,7 +528,7 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
                   When an SAT date is open for registration, you can also buy a pass that lasts
                   until that date.
                   {pricing.isEstimate &&
-                    ' Prices are converted from Egyptian pounds as an estimate; you are charged in EGP.'}
+                    ' Prices in your currency are estimates; checkout shows the exact amount and currency you pay.'}
                 </p>
                 <a
                   href="#subscribe"

@@ -16,8 +16,7 @@ import type { NavRoute } from '../components/SidebarLayout.tsx';
 /*
  * Plain-language Terms & Conditions, Privacy Policy, Refund Policy and Contact page, written from what the platform actually
  * does (see src/server and src/db/schema.ts). These are drafts: have them reviewed by a lawyer
- * qualified in Egyptian law (including the Personal Data Protection Law, No. 151 of 2020) before
- * relying on them. When you change either document, bump LEGAL_DOCUMENTS_VERSION in
+ * qualified in the law that applies to you before relying on them. When you change either document, bump LEGAL_DOCUMENTS_VERSION in
  * src/lib/legal.ts so every user is asked to accept the new version.
  */
 
@@ -41,7 +40,7 @@ const DocLink = ({ to, label }: { to: LegalDoc; label: string }) => (
 
 /**
  * Who sells SatlyPrep. The seller details in src/lib/legal.ts are placeholders until the owner
- * fills them in; until then this says the details are available by email.
+ * fills them in; until then nothing about the seller is shown.
  */
 const seller = sellerDetailsFilled() ? (
   <>
@@ -51,12 +50,7 @@ const seller = sellerDetailsFilled() ? (
       : ''}
     .
   </>
-) : (
-  <>
-    The legal name and postal address of the person who runs SatlyPrep are available on request at{' '}
-    {mail}.
-  </>
-);
+) : null;
 
 const months = (days: number) => Math.round(days / 30.4);
 
@@ -387,7 +381,7 @@ const PRIVACY: Section[] = [
         <ul>
           <li>Google, United States and other countries: sign-in (Firebase Authentication) and hosting (Google Cloud);</li>
           <li>Neon, United States: our database, which holds your account and study data;</li>
-          <li>Paymob, Egypt: payment processing (they receive your name, email and the amount);</li>
+          <li>Paymob: payment processing (they receive your name, email and the amount);</li>
           <li>Resend, United States: sending account and service emails;</li>
           <li>Cloudflare, United States: the “are you human” check on sign-up and sign-in (Turnstile);</li>
           <li>Desmos, United States: the graphing calculator, which loads from their site;</li>
@@ -397,10 +391,10 @@ const PRIVACY: Section[] = [
           </li>
         </ul>
         <p>
-          This means your data is stored and processed outside Egypt and outside your own country,
-          mainly in the United States. In some countries, including Egypt and the EU, these
-          transfers need safeguards or official approval. We rely on our providers’ data protection
-          terms and are working to complete the approvals the law requires.
+          This means your data may be stored and processed outside your own country, mainly in
+          the United States. Some countries, including those in the EU, require safeguards or
+          official approval for these transfers. We rely on our providers’ data protection terms
+          and are working to complete any approvals the law requires.
         </p>
         <p>
           We may also share data if the law requires it, or to protect our users or the platform.
@@ -481,7 +475,7 @@ const PRIVACY: Section[] = [
         <li>Withdraw any consent you gave, at any time, without affecting what we did before.</li>
         <li>
           If you’re unhappy with how we handled your data, you can complain to your local data
-          protection authority. In Egypt, that is the Personal Data Protection Centre.
+          protection authority.
         </li>
       </ul>
     ),
@@ -594,11 +588,7 @@ const REFUND: Section[] = [
           above apply instead.
         </li>
         <li>
-          <strong>Egypt:</strong> you keep your rights under the Consumer Protection Law (No. 181
-          of 2018).
-        </li>
-        <li>
-          <strong>Elsewhere:</strong> you keep any rights your local consumer law gives you.
+          <strong>Everywhere else:</strong> you keep any rights your local consumer law gives you.
         </li>
       </ul>
     ),
@@ -672,14 +662,18 @@ const CONTACT: Section[] = [
       </p>
     ),
   },
-  {
-    id: 'seller',
-    title: '4. Who runs SatlyPrep',
-    body: <p>{seller}</p>,
-  },
+  ...(seller
+    ? [
+        {
+          id: 'seller',
+          title: '4. Who runs SatlyPrep',
+          body: <p>{seller}</p>,
+        },
+      ]
+    : []),
   {
     id: 'safety',
-    title: '5. Keep your account safe',
+    title: `${seller ? 5 : 4}. Keep your account safe`,
     body: (
       <p>
         Never send your password, your full card number or a sign-in code to anyone, including us.

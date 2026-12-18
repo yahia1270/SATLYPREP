@@ -283,7 +283,7 @@ export async function createPaddleCheckoutForUser(params: {
     return {
       ok: false,
       status: 400,
-      error: 'Discount codes work with the Egypt (EGP) checkout for now. Remove the code to pay in US dollars.',
+      error: 'Discount codes work with the EGP checkout for now. Remove the code to pay in US dollars.',
       code: 'DISCOUNT_EGP_ONLY',
     };
   }
