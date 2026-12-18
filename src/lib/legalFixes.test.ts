@@ -73,7 +73,8 @@ test('the checkout page shows an unticked box and blocks payment until it is tic
   assert.match(page, /const \[immediateAccessConsent, setImmediateAccessConsent\] = useState\(false\)/);
   assert.match(page, /IMMEDIATE_ACCESS_CONSENT_TEXT/);
   assert.match(page, /immediateAccessConsent: true/);
-  assert.match(page, /disabled=\{checkoutLoading \|\| !selected \|\| !immediateAccessConsent\}/, 'the Subscribe button waits for the box');
+  assert.match(page, /disabled=\{checkoutLoading !== null \|\| !selected \|\| !immediateAccessConsent\}/, 'the Subscribe button waits for the box');
+  assert.match(page, /disabled=\{checkoutLoading !== null \|\| !immediateAccessConsent\}/, 'the free-trial button waits for the box too');
 });
 
 // ---------------- Legal text ----------------

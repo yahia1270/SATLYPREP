@@ -41,6 +41,8 @@ const createPaymentSchema = z
     planKey: z.string().trim().min(1).max(40).optional(),
     billingType: z.enum(['one_time', 'recurring']).optional(),
     discountCode: z.string().trim().max(40).optional(),
+    // Only the free-trial button sets this; choosing a plan never adds a trial.
+    startTrial: z.boolean().optional(),
     idempotencyKey: z.string().trim().max(100).optional(),
     // Paddle is the only checkout (kept as a field so older clients that send it still work).
     provider: z.enum(['paddle']).optional(),
@@ -78,6 +80,7 @@ router.post('/create', requireAuth, requireVerifiedEmail, checkoutLimiter, async
       user: { id: user.id, email: user.email },
       planId,
       discountCode: parsed.data.discountCode,
+      startTrial: parsed.data.startTrial === true,
       immediateAccessConsentAt: consent.consentAt,
       ipAddress: getClientIp(req),
       deviceIdHash: hashDeviceId(ensureDeviceId(req, res)),

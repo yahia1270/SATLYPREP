@@ -25,8 +25,9 @@ import { linkPaddleCustomerToUser } from './paddleCustomers.ts';
  *   hard-coded: sandbox and live ids differ). The server reads each price from Paddle's API and
  *   checks it belongs to PADDLE_PRODUCT_ID and bills on the expected cycle.
  * - One free trial per person: the catalog prices carry Paddle's 3-day trial, and the server only
- *   sends the catalog price to someone who could still take the site's own 72-hour trial. Everyone
- *   else gets a copy of the same price without a trial, so they pay at checkout. A Paddle trial
+ *   sends the catalog price to someone who pressed the free-trial button and could still take the
+ *   site's own 72-hour trial. Everyone else gets a copy of the same price without a trial, so they
+ *   pay at checkout. A Paddle trial
  *   marks the site trial as used, so the two never add up.
  * - A Paddle subscription is linked to a student only through a transaction this server created
  *   for them. Every later webhook re-reads the subscription from Paddle's API and applies its
@@ -300,6 +301,11 @@ export async function createPaddleSubscriptionCheckoutForUser(params: {
   user: { id: number; email: string };
   planId: string;
   discountCode?: string;
+  /**
+   * True only when the student pressed the free-trial button. Picking a plan alone starts that plan
+   * (charged at checkout); the trial is never added unasked.
+   */
+  startTrial?: boolean;
   immediateAccessConsentAt?: Date | null;
   ipAddress?: string | null;
   deviceIdHash?: string | null;
@@ -364,9 +370,20 @@ export async function createPaddleSubscriptionCheckoutForUser(params: {
   }
 
   const now = new Date();
-  const withTrial =
-    price.trialDays > 0 &&
-    (await isEligibleForPaddleTrial({ userId: user.id, ipAddress: params.ipAddress, deviceIdHash: params.deviceIdHash, now }));
+  let withTrial = false;
+  if (params.startTrial === true) {
+    withTrial =
+      price.trialDays > 0 &&
+      (await isEligibleForPaddleTrial({ userId: user.id, ipAddress: params.ipAddress, deviceIdHash: params.deviceIdHash, now }));
+    if (!withTrial) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'The free trial isn’t available for this account. Choose a plan to subscribe instead.',
+        code: 'TRIAL_NOT_AVAILABLE',
+      };
+    }
+  }
   const amountCents = withTrial ? 0 : price.amountCents;
 
   // Reuse a recent unpaid checkout for the same plan and terms instead of opening another one.

@@ -160,11 +160,12 @@ async function deliver(api: ReturnType<typeof fakePaddle>, eventType: string, da
   });
 }
 
-async function checkout(api: ReturnType<typeof fakePaddle>, user: { id: number; email: string | null }, planId = '1m') {
+async function checkout(api: ReturnType<typeof fakePaddle>, user: { id: number; email: string | null }, planId = '1m', startTrial = false) {
   const { createPaddleSubscriptionCheckoutForUser } = await mods();
   return createPaddleSubscriptionCheckoutForUser({
     user: { id: user.id, email: user.email! },
     planId,
+    startTrial,
     immediateAccessConsentAt: new Date(),
     endpointLabel: 'test',
     fetchImpl: api.fetchImpl,
@@ -201,7 +202,7 @@ async function paymentRows(userId: number) {
 /** Checkout + signed transaction.completed: the student ends up with a linked Paddle subscription. */
 async function subscribedUser(api: ReturnType<typeof fakePaddle>, label: string, status = 'trialing') {
   const u = await makeUser(label);
-  const c = await checkout(api, u);
+  const c = await checkout(api, u, '1m', status === 'trialing');
   assert.equal(c.ok, true, JSON.stringify(c));
   if (!c.ok) throw new Error('checkout failed');
   const subId = nextId('sub');
@@ -237,7 +238,7 @@ test('checkout: a new student gets the catalog price with Paddle’s free trial'
   clearPaddleCatalogCacheForTest();
   const api = fakePaddle();
   const u = await makeUser('trial');
-  const c = await checkout(api, u, '1m');
+  const c = await checkout(api, u, '1m', true);
   assert.equal(c.ok, true, JSON.stringify(c));
   if (!c.ok) return;
   assert.equal(c.trialDays, 3);
@@ -247,6 +248,17 @@ test('checkout: a new student gets the catalog price with Paddle’s free trial'
   const [p] = await paymentRows(u.id);
   assert.equal(p.billingType, 'recurring');
   assert.equal(p.status, 'pending');
+});
+
+test('checkout: choosing a plan starts it now, with no free trial unless asked', { skip }, async () => {
+  const api = fakePaddle();
+  const u = await makeUser('plainplan');
+  const c = await checkout(api, u, '1m');
+  assert.equal(c.ok, true, JSON.stringify(c));
+  if (!c.ok) return;
+  assert.equal(c.trialDays, 0);
+  assert.equal(c.amountCents, 1000);
+  assert.equal(api.created[0].items[0].price.trial_period, null);
 });
 
 test('checkout: a student who already had the site trial pays now (no second trial)', { skip }, async () => {

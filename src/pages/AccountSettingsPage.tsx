@@ -12,6 +12,7 @@ import {
   LogOut,
   Mail,
   Save,
+  Loader2,
   Scale,
   Settings,
   Sparkles,
@@ -255,7 +256,9 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
           examDate: resolvedExamDate,
         }),
       });
-      await refreshAccount();
+      // The PATCH already saved everything. Reloading the whole account (security, usage,
+      // subscription...) is slow, so it runs in the background instead of holding the button.
+      void refreshAccount().catch(() => {});
       setFeedback('Profile settings updated.');
       setTimeout(() => setFeedback(null), 2500);
     } catch (err) {
@@ -281,7 +284,7 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
       await apiFetch('/api/subscriptions/cancel', { method: 'POST' });
       setCancelConfirmOpen(false);
       await loadBilling();
-      await refreshAccount();
+      void refreshAccount().catch(() => {});
       setFeedback(
         'Cancellation scheduled. Future auto-renewals are stopped and your Premium access remains active through the end of your paid period.'
       );
@@ -624,9 +627,10 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold"
+            aria-busy={saving}
+            className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-70 text-white text-sm font-semibold"
           >
-            <Save className="h-4 w-4" />
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             <span>{saving ? 'Saving...' : 'Save Profile'}</span>
           </button>
         </div>
@@ -814,9 +818,9 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
                     <button
                       type="button"
                       onClick={() => setCancelConfirmOpen((prev) => !prev)}
-                      className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+                      className="px-4 py-2 rounded-xl border border-rose-300 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 shrink-0"
                     >
-                      {isRecurring ? 'Cancel Auto-Renewal' : 'Cancel at Period End'}
+                      Cancel subscription
                     </button>
                   )}
                 </div>
@@ -867,7 +871,7 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
               {cancelConfirmOpen && (
                 <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                   <p className="text-slate-700 dark:text-slate-200">
-                    Confirm cancellation? Future automatic charges will stop immediately, and your paid Premium access remains active until{' '}
+                    Cancel your subscription? You won’t be charged again, and Pro stays on until{' '}
                     <span className="font-semibold">
                       {periodEnd ? new Date(periodEnd).toLocaleDateString() : 'period end'}
                     </span>
@@ -880,15 +884,16 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
                       onClick={() => setCancelConfirmOpen(false)}
                       className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold text-slate-600 dark:text-slate-300"
                     >
-                      Keep Plan
+                      Keep plan
                     </button>
                     <button
                       type="button"
                       disabled={cancelingSub}
                       onClick={handleCancelSubscription}
-                      className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-semibold"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-semibold"
                     >
-                      {cancelingSub ? 'Canceling...' : 'Confirm Cancel'}
+                      {cancelingSub && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      <span>{cancelingSub ? 'Canceling...' : 'Yes, cancel subscription'}</span>
                     </button>
                   </div>
                 </div>
