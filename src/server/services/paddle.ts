@@ -24,12 +24,13 @@ import {
   lockUserSubscription,
   recordSubscriptionHistoryEntry,
   wasActivationRejected,
-} from './paymob.ts';
+} from './paymentActivation.ts';
 
 /**
- * Paddle Billing: card checkout in US dollars for students outside Egypt (Paymob stays the
- * checkout for Egypt, in EGP). Paddle is the merchant of record, so it handles each country's
- * sales tax and VAT.
+ * Paddle Billing: the site's checkout. Paddle is the merchant of record, so it handles each
+ * country's sales tax and VAT. Pro plans are sold as auto-renewing subscriptions
+ * (paddleSubscriptions.ts); this file holds the webhook handling, refunds and reconciliation they
+ * share, plus the older one-time US$ pass code below, which no route uses any more.
  *
  * Flow:
  *  1. POST /api/payments/create with provider 'paddle': the server prices the plan in USD, writes a
@@ -38,10 +39,10 @@ import {
  *  2. Paddle calls POST /api/webhooks/paddle. The Paddle-Signature header is checked against the raw
  *     body (HMAC-SHA256, timestamp window). Only a signed `transaction.completed` for a transaction
  *     this server created, with the expected price, currency and no Paddle discount, grants Premium,
- *     through the same activation code Paymob uses.
+ *     through the shared activation code (paymentActivation.ts).
  *  3. The payment-result page also asks the server, which reads the transaction from Paddle's API
  *     (authenticated) if the webhook has not arrived yet.
- *  4. An approved full refund or a chargeback (adjustment webhooks) revokes Premium like a Paymob
+ *  4. An approved full refund or a chargeback (adjustment webhooks) revokes Premium like any
  *     refund does. Partial refunds are logged for an admin and change nothing.
  *
  * Everything is off unless all of PADDLE_ENV, PADDLE_API_KEY, PADDLE_CLIENT_TOKEN,
@@ -447,8 +448,7 @@ async function activateFromVerifiedTransaction(params: {
     payment,
     receivedAmountCents: check.amountCents,
     receivedCurrency: check.currency,
-    paymobTransactionId: payment.externalInvoiceId || '',
-    paymobOrderId: '',
+    externalTransactionId: payment.externalInvoiceId || '',
     sourceTag: params.sourceTag,
     rawPayload: tx as Record<string, unknown>,
     req: params.req,

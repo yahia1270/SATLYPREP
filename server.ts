@@ -1,6 +1,6 @@
 // Must be the first import: ES imports are hoisted, so src/db/index.ts (which builds the Postgres
-// pool at import time) and the Paymob/Firebase modules would otherwise read process.env before
-// dotenv.config() had run, and every .env value (SQL_*, PAYMOB_*, ADMIN_*) would be ignored.
+// pool at import time) and the Paddle/Firebase modules would otherwise read process.env before
+// dotenv.config() had run, and every .env value (SQL_*, PADDLE_*, ADMIN_*) would be ignored.
 import './src/server/loadEnv.ts';
 import express from 'express';
 import compression from 'compression';
@@ -24,7 +24,6 @@ import { resolveTrustProxyConfig } from './src/server/middleware/rateLimit.ts';
 import { createCspReportRouter } from './src/server/middleware/contentSecurityPolicy.ts';
 import { createHiddenTabGuard } from './src/server/middleware/hiddenTabGuard.ts';
 import { getHiddenTabs } from './src/server/helpers/uiSettings.ts';
-import { validatePaymobEnv } from './src/server/services/paymob.ts';
 import { logPaddleConfigStatus } from './src/server/services/paddle.ts';
 import { initTwoFactorKey } from './src/server/helpers/totp.ts';
 import { isTurnstileConfigured } from './src/server/helpers/turnstile.ts';
@@ -113,10 +112,6 @@ async function startServer() {
       '[SECURITY] Cloudflare Turnstile is not configured (VITE_TURNSTILE_SITE_KEY / TURNSTILE_SECRET_KEY): sign-in and sign-up bot checks are skipped. Rate limits and auth tickets still apply.'
     );
   }
-  validatePaymobEnv({
-    log: true,
-    strict: process.env.PAYMOB_STRICT_ENV === 'true',
-  });
   logPaddleConfigStatus();
 
   if (dbInfo.provider === 'neon' && !dbInfo.pooled) {
@@ -155,12 +150,7 @@ async function startServer() {
   // Rate limit before any body is read, so oversized or repeated bodies are counted and refused
   // without being parsed first.
   app.use('/api', (req, res, next) => {
-    if (
-      req.path === '/health' ||
-      req.path === '/webhooks/paymob' ||
-      req.path === '/webhooks/paddle' ||
-      req.path === '/account/billing/paymob/callback'
-    ) {
+    if (req.path === '/health' || req.path === '/webhooks/paddle') {
       return next();
     }
     return globalApiDdosLimiter(req, res, next);

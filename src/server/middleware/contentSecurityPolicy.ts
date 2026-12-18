@@ -40,8 +40,6 @@ const VIDEO_EMBEDS = [
 export interface CspContext {
   /** frame-ancestors sources, always starting with 'self'. */
   frameAncestors: string[];
-  /** Paymob checkout origins (form posts and the payment iframe). */
-  paymobOrigins: string[];
   /** Whether the enforced policy may allow inline <script> (dev server, or the emergency switch). */
   allowInlineScripts: boolean;
   /** Neon realtime origins the browser opens (https and wss), from NEON_REALTIME_URL. */
@@ -84,7 +82,6 @@ function scriptSrc(opts: { inline: boolean; evalAllowed: boolean; extra?: string
 }
 
 function sharedDirectives(ctx: CspContext): string[] {
-  const paymob = ctx.paymobOrigins.join(' ');
   return [
     "img-src 'self' data: blob: https:",
     "media-src 'self' blob: https:",
@@ -92,10 +89,9 @@ function sharedDirectives(ctx: CspContext): string[] {
     "object-src 'none'",
     "base-uri 'self'",
     `frame-ancestors ${ctx.frameAncestors.join(' ')}`,
-    `form-action 'self' ${paymob}`,
+    "form-action 'self'",
     [
       "frame-src 'self'",
-      paymob,
       'https://*.firebaseapp.com https://accounts.google.com',
       TURNSTILE,
       'https://www.google.com https://apis.google.com',

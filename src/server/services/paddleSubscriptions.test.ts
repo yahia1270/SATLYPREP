@@ -4,6 +4,8 @@ import { getPaddleConfig, getPaddlePublicConfig, isPaddleConfigured } from './pa
 import {
   buildPaddleSubscriptionTransactionBody,
   checkSubscriptionCheckoutTransaction,
+  clearPaddleCatalogCacheForTest,
+  getPaddlePublicPricing,
   computeAccessFromPaddleSubscription,
   isPaddlePortalUrl,
   PADDLE_PAST_DUE_GRACE_MS,
@@ -274,4 +276,46 @@ test('portal link: only https links on paddle.com are handed to the browser', ()
   assert.equal(isPaddlePortalUrl('https://user:pw@customer-portal.paddle.com/x'), false);
   assert.equal(isPaddlePortalUrl('javascript:alert(1)'), false);
   assert.equal(isPaddlePortalUrl(null), false);
+});
+
+// ------------------------------------------------------------------ public pricing (what the browser gets)
+
+test('public pricing: environment, public token and price ids only; no amounts, API key or secret', async () => {
+  const keys = ['PADDLE_ENV', 'PADDLE_API_KEY', 'PADDLE_CLIENT_TOKEN', 'PADDLE_WEBHOOK_SECRET', 'PADDLE_PRODUCT_ID', 'PADDLE_PRICE_ID_1M', 'PADDLE_PRICE_ID_12M', 'PADDLE_MONTHLY_PRICE_USD'];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  Object.assign(process.env, baseEnv, { PADDLE_PRICE_ID_1M: 'pri_01monthly', PADDLE_PRICE_ID_12M: 'pri_01yearly', PADDLE_MONTHLY_PRICE_USD: '' });
+  clearPaddleCatalogCacheForTest();
+  try {
+    const fakeFetch = (async (url: string) => {
+      const yearly = String(url).includes('pri_01yearly');
+      const body = yearly
+        ? catalogPrice({ id: 'pri_01yearly', billing_cycle: { interval: 'year', frequency: 1 }, unit_price: { amount: '7800', currency_code: 'USD' } })
+        : catalogPrice();
+      return new Response(JSON.stringify({ data: body }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }) as unknown as typeof fetch;
+    const pricing = await getPaddlePublicPricing(fakeFetch);
+    assert.deepEqual(pricing, {
+      enabled: true,
+      environment: 'sandbox',
+      clientToken: 'test_clienttoken',
+      plans: [
+        { key: '1m', priceId: 'pri_01monthly', months: 1, trialDays: 3 },
+        { key: '12m', priceId: 'pri_01yearly', months: 12, trialDays: 3 },
+      ],
+    });
+    const text = JSON.stringify(pricing);
+    assert.ok(!text.includes('pdl_sdbx_apikey_test'));
+    assert.ok(!text.includes('pdl_ntfset_test_only_secret'));
+    assert.doesNotMatch(text, /amount|1000|7800/);
+
+    clearPaddleCatalogCacheForTest();
+    process.env.PADDLE_ENV = '';
+    assert.deepEqual(await getPaddlePublicPricing(fakeFetch), { enabled: false });
+  } finally {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+    clearPaddleCatalogCacheForTest();
+  }
 });

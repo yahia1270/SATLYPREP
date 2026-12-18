@@ -70,10 +70,10 @@ test('every major page, asset and API response forbids framing by other sites', 
 test('third-party integrations the app embeds stay allowed', async () => {
   const base = await listen(makeApp());
   const csp = (await fetch(base + '/')).headers.get('content-security-policy') || '';
-  for (const origin of ['https://accept.paymob.com', 'https://challenges.cloudflare.com', 'https://www.desmos.com', 'https://accounts.google.com', 'https://www.youtube.com']) {
+  for (const origin of ['https://challenges.cloudflare.com', 'https://www.desmos.com', 'https://accounts.google.com', 'https://www.youtube.com']) {
     assert.match(csp, new RegExp(`frame-src[^;]*${origin.replace(/\./g, '\\.')}`), `frame-src keeps ${origin}`);
   }
-  assert.match(csp, /form-action[^;]*https:\/\/accept\.paymob\.com/, 'Paymob checkout form posts still allowed');
+  assert.doesNotMatch(csp, /paymob/i, 'Paymob checkout is gone, so its origins are no longer allowed');
 });
 
 test('FRAME_ANCESTORS can allow a trusted https embedder; unsafe values are ignored', async () => {

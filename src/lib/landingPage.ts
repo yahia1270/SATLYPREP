@@ -3,9 +3,7 @@
  * be tested on its own.
  */
 import { isInPageHash } from './siteRoutes.ts';
-import { formatUsd } from './paddlePricing.ts';
-import { BASE_CURRENCY } from './currency.ts';
-import { getDurationPlans, type DurationPlanKey } from './subscriptionPlans.ts';
+import { PRO_PLANS, type PlanPeriod } from './proPlans.ts';
 
 /**
  * The landing page is the signed-out home page: the bare address ("/", or "/" with an in-page
@@ -34,79 +32,43 @@ export function isWaitingForHomeDecision(state: {
 }
 
 export interface LandingPlanPrice {
-  key: DurationPlanKey;
+  key: PlanPeriod;
   title: string;
-  /** The price as shown, e.g. "250 EGP", "$12" or "≈ $5". */
-  price: string;
-  /** Whole-percent saving against paying monthly; 0 for the 1-month pass. */
-  savingsPct: number;
+  /** Paddle's formatted total in the visitor's currency (e.g. "£8.00"), or null while loading. */
+  price: string | null;
+  /** Shown beside the plan, from src/lib/proPlans.ts (e.g. "Best value"). */
+  badge?: string;
 }
 
 export interface LandingPricing {
   plans: LandingPlanPrice[];
-  /** Which checkout these prices belong to. */
-  currency: 'EGP' | 'USD';
-  /** True when EGP prices are shown converted to the visitor's currency, as an estimate. */
-  isEstimate: boolean;
-  /** True when these are auto-renewing plans (Paddle subscriptions) rather than one-time passes. */
-  recurring: boolean;
+  /** The monthly plan's price, for "From … a month"; null when it isn't known yet. */
+  monthlyPrice: string | null;
 }
 
 /**
- * The Pro pass prices from the same source the Subscribe screen uses: the admin-set monthly
- * price (EGP, Paymob) and, when Paddle is set up, its USD monthly price. Visitors outside Egypt
- * see USD when Paddle is on, matching the Subscribe screen's default.
+ * The Pro plans and prices the landing page lists: the same plans the Subscribe screen sells
+ * (src/lib/proPlans.ts, only those the server has a Paddle price for), each with the price Paddle
+ * formatted for the visitor. No price math here: the strings come from Paddle.PricePreview().
  */
 export function landingPricing(options: {
-  monthlyPriceEgp: number;
-  monthlyPriceUsd: number | null;
-  /** Auto-renewing USD plans from Paddle's catalog, when the server sells them. */
-  usdSubscriptionPlans?: Array<{ key: string; months: number; amountCents: number }> | null;
-  visitorCurrency: string;
-  formatEgp: (amountEgp: number) => string;
-  egpIsConverted: boolean;
+  /** Plans the server sells (from GET /api/account/pricing); null or empty when checkout is off. */
+  plans: Array<{ key: string; priceId: string }> | null;
+  /** Paddle's formatted totals, keyed by price id. */
+  pricesByPriceId: Record<string, string>;
 }): LandingPricing {
-  const useUsd = Boolean(options.monthlyPriceUsd) && options.visitorCurrency !== BASE_CURRENCY;
-  const subPlans = options.usdSubscriptionPlans;
-  if (useUsd && subPlans && subPlans.length > 0) {
-    const monthly = subPlans.find((p) => p.months === 1);
-    return {
-      currency: 'USD',
-      isEstimate: false,
-      recurring: true,
-      plans: getDurationPlans(options.monthlyPriceUsd || 1)
-        .map((plan) => {
-          const sub = subPlans.find((p) => p.key === plan.key);
-          if (!sub) return null;
-          const savingsPct =
-            monthly && sub.months > 1 ? Math.max(0, Math.round((1 - sub.amountCents / (monthly.amountCents * sub.months)) * 100)) : 0;
-          return { key: plan.key, title: plan.title, price: formatUsd(sub.amountCents / 100), savingsPct };
-        })
-        .filter((p): p is LandingPlanPrice => p !== null),
-    };
+  const sold = options.plans ?? [];
+  const plans: LandingPlanPrice[] = [];
+  for (const plan of PRO_PLANS) {
+    const match = sold.find((p) => p.key === plan.period);
+    if (!match) continue;
+    plans.push({
+      key: plan.period,
+      title: plan.label,
+      price: options.pricesByPriceId[match.priceId] ?? null,
+      ...(plan.badge ? { badge: plan.badge } : {}),
+    });
   }
-  if (useUsd && options.monthlyPriceUsd) {
-    return {
-      currency: 'USD',
-      isEstimate: false,
-      recurring: false,
-      plans: getDurationPlans(options.monthlyPriceUsd).map((plan) => ({
-        key: plan.key,
-        title: plan.title,
-        price: formatUsd(plan.priceEgp),
-        savingsPct: plan.savingsPct,
-      })),
-    };
-  }
-  return {
-    currency: 'EGP',
-    isEstimate: options.egpIsConverted,
-    recurring: false,
-    plans: getDurationPlans(options.monthlyPriceEgp).map((plan) => ({
-      key: plan.key,
-      title: plan.title,
-      price: options.formatEgp(plan.priceEgp),
-      savingsPct: plan.savingsPct,
-    })),
-  };
+  const monthly = plans.find((p) => p.key === '1m');
+  return { plans, monthlyPrice: monthly?.price ?? null };
 }

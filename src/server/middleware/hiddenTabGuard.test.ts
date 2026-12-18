@@ -34,8 +34,6 @@ test('each hidden tab maps to the API behind its page', () => {
     ['POST', '/account/referrals/generate', 'referral'],
     ['GET', '/account/referrals/validate/ABC123', 'referral'],
     ['POST', '/payments/create', 'subscribe'],
-    ['POST', '/account/billing/checkout', 'subscribe'],
-    ['POST', '/account/billing/validate-discount', 'subscribe'],
     ['HEAD', '/rush/overview', 'rush'],
   ];
   for (const [method, path, tab] of cases) {
@@ -66,9 +64,8 @@ test('shared, admin and payment-safety endpoints are never tied to a hidden tab'
     ['GET', '/payments/history'],
     ['GET', '/account/billing'],
     ['POST', '/account/billing/cancel'],
-    ['POST', '/account/billing/paymob/callback'],
     ['POST', '/subscriptions/cancel'],
-    ['POST', '/webhooks/paymob'],
+    ['POST', '/webhooks/paddle'],
     // Claiming a code is part of sign-up.
     ['POST', '/account/referrals/claim'],
     // Look-alike prefixes must not match.

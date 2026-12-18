@@ -56,17 +56,15 @@ test('checkout refuses to start without the "start access now" box ticked', () =
   if (ok.ok) assert.equal(ok.consentAt.toISOString(), now.toISOString());
 });
 
-test('the consent text says what is given up, and both checkout routes enforce and save it', () => {
+test('the consent text says what is given up, and the checkout route enforces and saves it', () => {
   assert.match(IMMEDIATE_ACCESS_CONSENT_TEXT, /start right away/);
   assert.match(IMMEDIATE_ACCESS_CONSENT_TEXT, /EU or the UK/);
   assert.match(IMMEDIATE_ACCESS_CONSENT_TEXT, /lose my 14-day right to cancel/);
-  for (const route of ['src/server/routes/payments.ts', 'src/server/routes/account.ts']) {
-    const src = read(route);
-    assert.match(src, /checkImmediateAccessConsent\(/, route);
-    assert.match(src, /immediateAccessConsentAt: consent\.consentAt/, route);
-  }
-  const billing = read('src/server/helpers/billingService.ts');
-  assert.match(billing, /immediateAccessConsentAt: params\.immediateAccessConsentAt \?\? null/);
+  const route = read('src/server/routes/payments.ts');
+  assert.match(route, /checkImmediateAccessConsent\(/);
+  assert.match(route, /immediateAccessConsentAt: consent\.consentAt/);
+  const paddleCheckout = read('src/server/services/paddleSubscriptions.ts');
+  assert.match(paddleCheckout, /immediateAccessConsentAt: params\.immediateAccessConsentAt \?\? null/);
   assert.match(read('src/db/ensureSchema.ts'), /"immediate_access_consent_at" timestamp/);
 });
 
@@ -75,8 +73,7 @@ test('the checkout page shows an unticked box and blocks payment until it is tic
   assert.match(page, /const \[immediateAccessConsent, setImmediateAccessConsent\] = useState\(false\)/);
   assert.match(page, /IMMEDIATE_ACCESS_CONSENT_TEXT/);
   assert.match(page, /immediateAccessConsent: true/);
-  const disabledButtons = page.match(/disabled=\{checkoutLoading \|\| !immediateAccessConsent\}/g) ?? [];
-  assert.equal(disabledButtons.length, 2, 'both the pay button and the free-code button wait for the box');
+  assert.match(page, /disabled=\{checkoutLoading \|\| !selected \|\| !immediateAccessConsent\}/, 'the Subscribe button waits for the box');
 });
 
 // ---------------- Legal text ----------------
@@ -106,7 +103,7 @@ test('Terms name the governing law and keep consumers’ home-country rights', (
 
 test('Privacy Policy names the providers, countries, cookies and retention periods actually used', () => {
   const legal = read('src/pages/LegalDocumentPage.tsx');
-  for (const provider of ['Neon', 'Paymob', 'Resend', 'Cloudflare', 'Desmos', 'Vimeo', 'Loom', 'YouTube', 'Firebase']) {
+  for (const provider of ['Neon', 'Paddle', 'Paymob', 'Resend', 'Cloudflare', 'Desmos', 'Vimeo', 'Loom', 'YouTube', 'Firebase']) {
     assert.match(legal, new RegExp(provider), provider);
   }
   assert.match(legal, /United States/);

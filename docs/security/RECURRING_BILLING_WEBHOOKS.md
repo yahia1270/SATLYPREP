@@ -1,5 +1,8 @@
 # Recurring billing: webhook security requirements
 
+> **Update (2026-12-18):** Paymob has been removed; Paddle is the only checkout (see `docs/PADDLE.md`). The Paymob routes and code described here no longer exist. This note is kept for the history of the fix.
+
+
 Status (2026-12-07): **recurring billing is disabled** (`RECURRING_BILLING_ENABLED = false` in
 `src/server/helpers/recurringBilling.ts`). Checkout refuses `billingType: 'recurring'`, and every
 Paymob Subscription Module webhook is signature-checked, logged as

@@ -10,6 +10,7 @@ import {
   isProtectedPath,
   mountProductionFrontend,
   resolveServerMode,
+  typedRouteRedirectTarget,
 } from './frontend.ts';
 
 const tmpDirs: string[] = [];
@@ -246,4 +247,12 @@ test('development guard blocks protected paths before a permissive dev server', 
   } finally {
     await srv.close();
   }
+});
+
+test('typedRouteRedirectTarget keeps only a valid Paddle payment link id on /subscribe', () => {
+  assert.equal(typedRouteRedirectTarget('subscribe', {}), '/#subscribe');
+  assert.equal(typedRouteRedirectTarget('subscribe', { _ptxn: 'txn_01abcdefghijk' }), '/?_ptxn=txn_01abcdefghijk#subscribe');
+  assert.equal(typedRouteRedirectTarget('subscribe', { _ptxn: 'txn_01abc"><script>' }), '/#subscribe');
+  assert.equal(typedRouteRedirectTarget('subscribe', { _ptxn: ['txn_01abcdefghijk', 'txn_01bbbbbbbbbbb'] }), '/#subscribe');
+  assert.equal(typedRouteRedirectTarget('terms', { _ptxn: 'txn_01abcdefghijk' }), '/#terms');
 });

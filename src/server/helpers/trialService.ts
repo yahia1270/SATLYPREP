@@ -4,7 +4,7 @@ import { subscriptions, trialClaims, users } from '../../db/schema.ts';
 import { canonicalizeEmail, isDisposableEmailDomain } from '../../lib/emailCanonical.ts';
 import { computeSubscriptionEntitlement, getEffectiveSubscription } from './analytics.ts';
 import { evaluateAbuseRiskScore, hashAntiAbuseSignal } from './antiAbuse.ts';
-import { recordSubscriptionHistoryEntry } from '../services/paymob.ts';
+import { recordSubscriptionHistoryEntry } from '../services/paymentActivation.ts';
 import { emailLookupKeys } from './dataRetention.ts';
 
 export const TRIAL_DURATION_HOURS = 72;

@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { PADDLE_CURRENCY, parseMonthlyPriceUsd } from '../../lib/paddlePricing.ts';
+import { PRO_PLANS, type PlanPeriod } from '../../lib/proPlans.ts';
 
 /**
  * Paddle settings and webhook signature checks. Kept free of database imports so the security
@@ -7,19 +8,19 @@ import { PADDLE_CURRENCY, parseMonthlyPriceUsd } from '../../lib/paddlePricing.t
  */
 export type PaddleEnvironment = 'sandbox' | 'production';
 
-/** Auto-renewing plans sold through Paddle. Each one's price id comes from its own env var. */
-export const PADDLE_SUBSCRIPTION_PLAN_KEYS = ['1m', '3m', '6m', '12m'] as const;
-export type PaddleSubscriptionPlanKey = (typeof PADDLE_SUBSCRIPTION_PLAN_KEYS)[number];
-export const PADDLE_PRICE_ID_ENV: Record<PaddleSubscriptionPlanKey, string> = {
-  '1m': 'PADDLE_PRICE_ID_1M',
-  '3m': 'PADDLE_PRICE_ID_3M',
-  '6m': 'PADDLE_PRICE_ID_6M',
-  '12m': 'PADDLE_PRICE_ID_12M',
-};
+/** Auto-renewing plans sold through Paddle (src/lib/proPlans.ts). Each one's price id comes from its own env var. */
+export const PADDLE_SUBSCRIPTION_PLAN_KEYS: readonly PlanPeriod[] = PRO_PLANS.map((p) => p.period);
+export type PaddleSubscriptionPlanKey = PlanPeriod;
+export const PADDLE_PRICE_ID_ENV = Object.fromEntries(PRO_PLANS.map((p) => [p.period, p.priceEnvVar])) as Record<
+  PaddleSubscriptionPlanKey,
+  string
+>;
 
 export interface PaddleConfig {
   enabled: boolean;
-  environment: PaddleEnvironment;
+  /** null when PADDLE_ENV is missing or not 'sandbox'/'production': it is never guessed. */
+  environment: PaddleEnvironment | null;
+  /** '' when environment is null. */
   apiBaseUrl: string;
   apiKey: string;
   clientToken: string;
@@ -48,7 +49,8 @@ export const PADDLE_WEBHOOK_TOLERANCE_SECONDS = 60;
 
 export function getPaddleConfig(env: NodeJS.ProcessEnv = process.env): PaddleConfig {
   const rawEnv = String(env.PADDLE_ENV || '').trim().toLowerCase();
-  const environment: PaddleEnvironment = rawEnv === 'production' ? 'production' : 'sandbox';
+  const environment: PaddleEnvironment | null =
+    rawEnv === 'production' ? 'production' : rawEnv === 'sandbox' ? 'sandbox' : null;
   const apiKey = String(env.PADDLE_API_KEY || '').trim();
   const clientToken = String(env.PADDLE_CLIENT_TOKEN || '').trim();
   const webhookSecret = String(env.PADDLE_WEBHOOK_SECRET || '').trim();
@@ -64,16 +66,19 @@ export function getPaddleConfig(env: NodeJS.ProcessEnv = process.env): PaddleCon
     if (/^pri_[a-z0-9]+$/i.test(value)) subscriptionPriceIds[key] = value;
     else problems.push(name);
   }
-  const mode: PaddleConfig['mode'] =
-    Object.keys(subscriptionPriceIds).length > 0 || problems.length > 0 ? 'subscription' : 'one_time';
+  // Auto-renewing plans are the default. The older one-time passes are only used when no price id
+  // is set and PADDLE_MONTHLY_PRICE_USD is (kept for payments made that way; the page no longer sells them).
+  const noPriceIds = Object.keys(subscriptionPriceIds).length === 0 && problems.length === 0;
+  const mode: PaddleConfig['mode'] = noPriceIds && monthlyPriceUsd !== null ? 'one_time' : 'subscription';
+  if (mode === 'subscription' && noPriceIds) {
+    problems.push(PRO_PLANS.map((p) => p.priceEnvVar).join('/'));
+  }
 
-  if (rawEnv !== 'sandbox' && rawEnv !== 'production') problems.push('PADDLE_ENV');
+  if (environment === null) problems.push('PADDLE_ENV');
   if (!apiKey) problems.push('PADDLE_API_KEY');
   if (!clientToken) problems.push('PADDLE_CLIENT_TOKEN');
   if (!webhookSecret) problems.push('PADDLE_WEBHOOK_SECRET');
   if (!/^pro_[a-z0-9]+$/i.test(productId)) problems.push('PADDLE_PRODUCT_ID');
-  // One-time passes are priced from PADDLE_MONTHLY_PRICE_USD; auto-renewing plans from the catalog.
-  if (mode === 'one_time' && monthlyPriceUsd === null) problems.push('PADDLE_MONTHLY_PRICE_USD');
 
   // Keys say which environment they belong to; a sandbox key with PADDLE_ENV=production (or the
   // other way round) would fail at checkout, so refuse to turn on instead.
@@ -88,7 +93,7 @@ export function getPaddleConfig(env: NodeJS.ProcessEnv = process.env): PaddleCon
   return {
     enabled: problems.length === 0,
     environment,
-    apiBaseUrl: PADDLE_API_BASE[environment],
+    apiBaseUrl: environment ? PADDLE_API_BASE[environment] : '',
     apiKey,
     clientToken,
     webhookSecret,
@@ -110,7 +115,9 @@ export function getPaddlePublicConfig(env: NodeJS.ProcessEnv = process.env):
   | { enabled: true; environment: PaddleEnvironment; clientToken: string; monthlyPriceUsd: number; currency: string } {
   const cfg = getPaddleConfig(env);
   // Auto-renewing plans are priced from Paddle's catalog (see paddleSubscriptions.ts).
-  if (!cfg.enabled || cfg.mode !== 'one_time' || cfg.monthlyPriceUsd === null) return { enabled: false };
+  if (!cfg.enabled || !cfg.environment || cfg.mode !== 'one_time' || cfg.monthlyPriceUsd === null) {
+    return { enabled: false };
+  }
   return {
     enabled: true,
     environment: cfg.environment,
@@ -120,27 +127,28 @@ export function getPaddlePublicConfig(env: NodeJS.ProcessEnv = process.env):
   };
 }
 
-/** Startup log: say whether Paddle is on, and if partly set up, which settings are missing. */
-export function logPaddleConfigStatus(env: NodeJS.ProcessEnv = process.env): void {
+/**
+ * Startup log. Paddle is the site's only checkout, so when it is off this says so loudly, naming
+ * the settings that are missing or invalid (never their values). The server still starts, so the
+ * rest of the site keeps working while checkout shows "not available".
+ */
+export function logPaddleConfigStatus(env: NodeJS.ProcessEnv = process.env, log: Pick<Console, 'log' | 'error' | 'warn'> = console): void {
   const cfg = getPaddleConfig(env);
-  const anySet = [
-    'PADDLE_ENV',
-    'PADDLE_API_KEY',
-    'PADDLE_CLIENT_TOKEN',
-    'PADDLE_WEBHOOK_SECRET',
-    'PADDLE_PRODUCT_ID',
-    'PADDLE_MONTHLY_PRICE_USD',
-    ...Object.values(PADDLE_PRICE_ID_ENV),
-  ].some((k) => String(env[k] || '').trim() !== '');
   if (cfg.enabled) {
     const what =
       cfg.mode === 'subscription'
         ? `auto-renewing plans ${Object.keys(cfg.subscriptionPriceIds).join(', ')}`
         : 'one-time passes';
-    console.log(`[PADDLE] USD checkout is on (${cfg.environment}, ${what}).`);
-  } else if (anySet) {
-    console.warn(`[PADDLE] USD checkout is off: missing or invalid ${cfg.problems.join(', ')}. See docs/PADDLE.md.`);
+    log.log(`[PADDLE] Checkout is on (${cfg.environment}, ${what}).`);
+    if (cfg.mode === 'subscription') {
+      const missing = PADDLE_SUBSCRIPTION_PLAN_KEYS.filter((k) => !cfg.subscriptionPriceIds[k]).map((k) => PADDLE_PRICE_ID_ENV[k]);
+      if (missing.length > 0) log.warn(`[PADDLE] These plans are hidden until their price id is set: ${missing.join(', ')}.`);
+    }
+    return;
   }
+  log.error(
+    `[PADDLE] Checkout is OFF: missing or invalid ${cfg.problems.join(', ')}. Students can't subscribe until these are set. See docs/PADDLE.md.`
+  );
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -14,10 +14,7 @@ import {
 import { auth, googleAuthProvider } from '../lib/firebase.ts';
 import { validateStrongPassword } from '../lib/passwordPolicy.ts';
 import { getDeviceFingerprintHash } from '../lib/deviceFingerprint.ts';
-import {
-  DEFAULT_MONTHLY_PRICE_EGP,
-  normalizeMonthlyPriceEgp,
-} from '../lib/subscriptionPlans.ts';
+import { parsePaddlePublicConfig, type PaddlePublicConfig } from '../lib/paddlePublicConfig.ts';
 import {
   PENDING_REFERRAL_STORAGE_KEY,
   isValidReferralCodeFormat,
@@ -158,80 +155,7 @@ function mapFirebaseAuthError(err: unknown): string {
   }
 }
 
-export type PaddlePublicConfig =
-  | { enabled: false }
-  | {
-      enabled: true;
-      environment: 'sandbox' | 'production';
-      clientToken: string;
-      monthlyPriceUsd: number;
-      currency: string;
-      /** 'subscription': USD checkout sells auto-renewing plans priced from Paddle's catalog. */
-      mode: 'subscription' | 'one_time';
-      subscriptionPlans: PaddleSubscriptionPlan[];
-    };
-
-export interface PaddleSubscriptionPlan {
-  key: string;
-  months: number;
-  amountCents: number;
-  currency: string;
-  trialDays: number;
-}
-
-function parsePaddleSubscriptionPlans(raw: unknown): PaddleSubscriptionPlan[] {
-  if (!Array.isArray(raw)) return [];
-  const plans: PaddleSubscriptionPlan[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== 'object') continue;
-    const r = item as Record<string, unknown>;
-    if (
-      typeof r.key !== 'string' ||
-      !/^(1m|3m|6m|12m)$/.test(r.key) ||
-      typeof r.months !== 'number' ||
-      !(r.months > 0) ||
-      typeof r.amountCents !== 'number' ||
-      !(r.amountCents > 0)
-    ) {
-      continue;
-    }
-    plans.push({
-      key: r.key,
-      months: r.months,
-      amountCents: r.amountCents,
-      currency: typeof r.currency === 'string' ? r.currency : 'USD',
-      trialDays: typeof r.trialDays === 'number' && r.trialDays > 0 ? r.trialDays : 0,
-    });
-  }
-  return plans;
-}
-
-function parsePaddlePublicConfig(raw: unknown): PaddlePublicConfig {
-  if (!raw || typeof raw !== 'object') return { enabled: false };
-  const r = raw as Record<string, unknown>;
-  if (
-    r.enabled !== true ||
-    (r.environment !== 'sandbox' && r.environment !== 'production') ||
-    typeof r.clientToken !== 'string' ||
-    !r.clientToken ||
-    typeof r.monthlyPriceUsd !== 'number' ||
-    !(r.monthlyPriceUsd > 0)
-  ) {
-    return { enabled: false };
-  }
-  const subscriptionPlans = parsePaddleSubscriptionPlans(r.subscriptionPlans);
-  const mode = r.mode === 'subscription' ? 'subscription' : 'one_time';
-  if (mode === 'subscription' && subscriptionPlans.length === 0) return { enabled: false };
-  return {
-    enabled: true,
-    environment: r.environment,
-    clientToken: r.clientToken,
-    monthlyPriceUsd: r.monthlyPriceUsd,
-    currency: typeof r.currency === 'string' ? r.currency : 'USD',
-    mode,
-    subscriptionPlans,
-  };
-}
+export type { PaddlePublicConfig, PaddlePublicPlan } from '../lib/paddlePublicConfig.ts';
 
 interface AuthContextValue {
   firebaseUser: User | null;
@@ -242,10 +166,7 @@ interface AuthContextValue {
   isPremium: boolean;
   inGracePeriod: boolean;
   usage: DailyUsage | null;
-  paymobConfigured: boolean;
-  recurringConfigured: boolean;
-  monthlyPriceEgp: number;
-  /** Paddle USD card checkout for students outside Egypt; { enabled: false } when not set up. */
+  /** Paddle checkout (the only checkout); { enabled: false } when not set up. */
   paddle: PaddlePublicConfig;
   pendingReferralCode: string | null;
   loading: boolean;
@@ -387,9 +308,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [inGracePeriod, setInGracePeriod] = useState(false);
   const [usage, setUsage] = useState<DailyUsage | null>(null);
   const [legalStatus, setLegalStatus] = useState<LegalStatus | null>(null);
-  const [paymobConfigured, setPaymobConfigured] = useState(false);
-  const [recurringConfigured, setRecurringConfigured] = useState(false);
-  const [monthlyPriceEgp, setMonthlyPriceEgp] = useState<number>(DEFAULT_MONTHLY_PRICE_EGP);
   const [paddle, setPaddle] = useState<PaddlePublicConfig>({ enabled: false });
   const [pendingReferralCode, setPendingReferralCode] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -542,24 +460,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await fetch('/api/account/pricing', { credentials: 'include' });
       if (!res.ok) return;
-      const data = (await res.json()) as {
-        monthlyPriceEgp?: number;
-        paymobConfigured?: boolean;
-        recurringConfigured?: boolean;
-        paddle?: unknown;
-      };
-      if (data.monthlyPriceEgp !== undefined) {
-        setMonthlyPriceEgp(normalizeMonthlyPriceEgp(data.monthlyPriceEgp));
-      }
+      const data = (await res.json()) as { paddle?: unknown };
       setPaddle(parsePaddlePublicConfig(data.paddle));
-      if (typeof data.paymobConfigured === 'boolean') {
-        setPaymobConfigured(data.paymobConfigured);
-      }
-      if (typeof data.recurringConfigured === 'boolean') {
-        setRecurringConfigured(data.recurringConfigured);
-      }
     } catch {
-      // Non-blocking fallback to default pricing
+      // Non-blocking: checkout shows as unavailable until pricing loads
     }
   }, []);
 
@@ -808,11 +712,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         usage: DailyUsage;
         legal?: LegalStatus;
         hiddenTabs?: unknown;
-        billing: {
-          paymobConfigured: boolean;
-          recurringConfigured?: boolean;
-          monthlyPriceEgp?: number;
-        };
       }>('/api/account/me');
       setProfile(data.user);
       if (data.hiddenTabs !== undefined) {
@@ -882,11 +781,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             // ignore
           }
         }
-      }
-      setPaymobConfigured(Boolean(data.billing?.paymobConfigured));
-      setRecurringConfigured(Boolean(data.billing?.recurringConfigured));
-      if (data.billing?.monthlyPriceEgp !== undefined) {
-        setMonthlyPriceEgp(normalizeMonthlyPriceEgp(data.billing.monthlyPriceEgp));
       }
       setAuthError(null);
 
@@ -1612,9 +1506,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isPremium,
         inGracePeriod,
         usage,
-        paymobConfigured,
-        recurringConfigured,
-        monthlyPriceEgp,
         paddle,
         pendingReferralCode,
         loading,

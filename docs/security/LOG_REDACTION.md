@@ -1,5 +1,8 @@
 # Secrets in logged URLs (Paymob `?hmac=`)
 
+> **Update (2026-12-18):** Paymob has been removed; Paddle is the only checkout (see `docs/PADDLE.md`). The Paymob routes and code described here no longer exist. This note is kept for the history of the fix.
+
+
 Paymob puts its payment signature in the query string:
 
 - `POST /api/webhooks/paymob?hmac=…` (and the legacy `POST /api/account/billing/paymob/callback?hmac=…`)

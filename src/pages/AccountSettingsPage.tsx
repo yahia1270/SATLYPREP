@@ -19,7 +19,6 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
-import { useCurrency } from '../hooks/useCurrency.ts';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 import { AccountSecuritySection } from '../components/AccountSecuritySection.tsx';
 import {
@@ -33,7 +32,6 @@ import {
   getUsernameCooldownStatus,
   validateDisplayName,
 } from '../lib/usernameValidation.ts';
-import { getStartingPriceEgp } from '../lib/subscriptionPlans.ts';
 import { EscapeToClose } from '../hooks/useEscapeToClose.ts';
 
 interface BillingData {
@@ -67,7 +65,6 @@ interface BillingData {
     paidAt?: string | null;
     createdAt: string;
   }>;
-  paymobConfigured: boolean;
   recurringConfigured?: boolean;
   /** Auto-renewing Paddle plan: next billing date. */
   renewsAt?: string | null;
@@ -104,13 +101,11 @@ interface AccountSettingsPageProps {
 }
 
 export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {}) {
-  const { price } = useCurrency();
   const {
     profile,
     subscription,
     isPremium,
     usage,
-    monthlyPriceEgp,
     apiFetch,
     openAuthModal,
     openTrialModal,
@@ -928,8 +923,8 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
             <div>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 mb-3">
                 <h3 className="font-display font-bold text-slate-900 dark:text-white">SatlyPrep Pro</h3>
-                <span className="font-mono text-sm font-bold text-blue-600 dark:text-blue-400 tabular-nums">
-                  Starting at {price(getStartingPriceEgp(new Date(), monthlyPriceEgp))}
+                <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                  Monthly, 3, 6 or 12 months
                 </span>
               </div>
               <ul className="space-y-2 text-xs text-slate-700 dark:text-slate-300 mb-5">

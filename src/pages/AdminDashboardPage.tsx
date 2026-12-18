@@ -2381,13 +2381,13 @@ export function AdminDashboardPage({
       const res = await apiFetch<{
         payment: unknown;
         subscriptionRevoked: boolean;
-        paymobWarning?: string | null;
+        providerNote?: string | null;
       }>(`/api/admin/payments/${paymentId}/refund`, {
         method: 'POST',
       });
       await loadAllAdmin();
       await refreshAccount();
-      const warningText = res?.paymobWarning ? ` (Paymob Note: ${res.paymobWarning})` : '';
+      const warningText = res?.providerNote ? `. ${res.providerNote}` : '';
       showNotice(`Payment #${paymentId} (${email || 'student'}) marked refunded & Pro revoked${warningText}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to refund payment.');
@@ -4053,7 +4053,7 @@ export function AdminDashboardPage({
                     <span>Monthly Subscription Base Price</span>
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Set the 1-month Pro price in EGP. Every multi-month pack (3, 6, 12 months), every approved SAT exam-date pass, and Paymob checkout totals automatically scale with this price.
+                    Old EGP price, kept for records only. Students now pay through Paddle, so plan prices are set on the Paddle prices (PADDLE_PRICE_ID_*), not here.
                   </p>
                 </div>
                 <div className="text-right tabular-nums">
@@ -4239,7 +4239,7 @@ export function AdminDashboardPage({
                     </span>
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Configure percentage or fixed EGP discounts, max discount caps, minimum pack price, eligible plans, per-user &amp; total usage limits, first-purchase rules, and active dates.
+                    EGP codes from the old checkout. Paddle checkout doesn’t take these codes; make discounts in Paddle instead.
                   </p>
                 </div>
                 {editingDiscountId && (
@@ -4499,7 +4499,7 @@ export function AdminDashboardPage({
                   Configured Discount Codes ({discountCodesList.length})
                 </h3>
                 <span className="text-xs text-slate-500 dark:text-slate-400">
-                  Validated server-side at Paymob &amp; free promo checkout
+                  Not used by Paddle checkout
                 </span>
               </div>
 
@@ -7230,7 +7230,7 @@ export function AdminDashboardPage({
                   <span>Recent Payments &amp; Refunds ({adminPayments.length})</span>
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Verified Paymob &amp; promo ledger. Refunding revokes Premium access immediately and excludes the payment from revenue.
+                  Payments ledger. Refunding here revokes Pro access and excludes the payment from revenue; send the money back from the payment provider’s dashboard.
                 </p>
               </div>
             </div>
@@ -7965,7 +7965,7 @@ export function AdminDashboardPage({
                 </div>
               </div>
               <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium pt-1">
-                This will trigger an automatic refund through Paymob to return funds to the customer&apos;s payment method and instantly revoke Pro access.
+                This records the refund and instantly revokes Pro access. It does not send money: refund the payment in the Paddle dashboard (or the Paymob dashboard for an old payment).
               </p>
             </div>
 

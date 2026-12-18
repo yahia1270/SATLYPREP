@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { isWaitingForHomeDecision, landingPricing, shouldShowLanding } from './landingPage.ts';
-import { getDurationPlans } from './subscriptionPlans.ts';
 
 const root = path.resolve(import.meta.dirname, '../..');
 
@@ -51,53 +50,33 @@ test('nothing is decided until sign-in state is known', () => {
   assert.equal(isWaitingForHomeDecision({ authResolved: false, route: 'terms', hash: '#terms' }), false);
 });
 
-test('landing prices match the Subscribe screen plans (EGP)', () => {
+test('landing prices are the plans the server sells, with Paddle\'s formatted totals as they are', () => {
   const pricing = landingPricing({
-    monthlyPriceEgp: 250,
-    monthlyPriceUsd: null,
-    visitorCurrency: 'EGP',
-    formatEgp: (n) => `${n} EGP`,
-    egpIsConverted: false,
+    plans: [
+      { key: '12m', priceId: 'pri_year' },
+      { key: '1m', priceId: 'pri_month' },
+      { key: '3m', priceId: 'pri_quarter' },
+    ],
+    pricesByPriceId: { pri_month: '£8.00', pri_quarter: '£22.00', pri_year: '£62.00' },
   });
-  const plans = getDurationPlans(250);
-  assert.equal(pricing.currency, 'EGP');
-  assert.equal(pricing.isEstimate, false);
+  // Order and labels come from src/lib/proPlans.ts; a plan with no price id (6m) is left out.
   assert.deepEqual(
-    pricing.plans.map((p) => [p.key, p.price, p.savingsPct]),
-    plans.map((p) => [p.key, `${p.priceEgp} EGP`, p.savingsPct])
+    pricing.plans.map((p) => [p.key, p.title, p.price]),
+    [
+      ['1m', 'Monthly', '£8.00'],
+      ['3m', '3 months', '£22.00'],
+      ['12m', 'Yearly', '£62.00'],
+    ]
   );
+  assert.equal(pricing.monthlyPrice, '£8.00');
+  assert.equal(pricing.plans.find((p) => p.key === '12m')?.badge, 'Best value');
 });
 
-test('visitors outside Egypt see USD when Paddle is set up, else converted EGP marked as an estimate', () => {
-  const usd = landingPricing({
-    monthlyPriceEgp: 250,
-    monthlyPriceUsd: 10,
-    visitorCurrency: 'USD',
-    formatEgp: (n) => `${n} EGP`,
-    egpIsConverted: true,
-  });
-  assert.equal(usd.currency, 'USD');
-  assert.equal(usd.isEstimate, false);
-  assert.equal(usd.plans[0].price, '$10');
-
-  const egyptWithPaddle = landingPricing({
-    monthlyPriceEgp: 250,
-    monthlyPriceUsd: 10,
-    visitorCurrency: 'EGP',
-    formatEgp: (n) => `${n} EGP`,
-    egpIsConverted: false,
-  });
-  assert.equal(egyptWithPaddle.currency, 'EGP');
-
-  const converted = landingPricing({
-    monthlyPriceEgp: 250,
-    monthlyPriceUsd: null,
-    visitorCurrency: 'USD',
-    formatEgp: () => '≈ $5',
-    egpIsConverted: true,
-  });
-  assert.equal(converted.currency, 'EGP');
-  assert.equal(converted.isEstimate, true);
+test('landing prices stay empty (never made up) until Paddle answers, and with checkout off', () => {
+  const loading = landingPricing({ plans: [{ key: '1m', priceId: 'pri_month' }], pricesByPriceId: {} });
+  assert.equal(loading.plans[0].price, null);
+  assert.equal(loading.monthlyPrice, null);
+  assert.deepEqual(landingPricing({ plans: null, pricesByPriceId: {} }), { plans: [], monthlyPrice: null });
 });
 
 test('the landing page links the legal pages and makes no unchecked claims', () => {
@@ -110,31 +89,8 @@ test('the landing page links the legal pages and makes no unchecked claims', () 
   for (const phrase of [/\d[\d,]*\+?\s+students/i, /guarantee/i, /official (SAT|College Board) questions/i, /testimonial/i]) {
     assert.doesNotMatch(src, phrase);
   }
-  // Prices come from landingPricing, not typed into the page.
-  assert.doesNotMatch(src, /\d+\s*EGP/);
-});
-
-test('with auto-renewing Paddle plans, USD visitors see the catalog prices and savings', () => {
-  const pricing = landingPricing({
-    monthlyPriceEgp: 250,
-    monthlyPriceUsd: 10,
-    usdSubscriptionPlans: [
-      { key: '1m', months: 1, amountCents: 1000 },
-      { key: '3m', months: 3, amountCents: 2700 },
-      { key: '12m', months: 12, amountCents: 7800 },
-    ],
-    visitorCurrency: 'USD',
-    formatEgp: (n) => `${n} EGP`,
-    egpIsConverted: true,
-  });
-  assert.equal(pricing.currency, 'USD');
-  assert.equal(pricing.recurring, true);
-  assert.deepEqual(
-    pricing.plans.map((p) => [p.key, p.price, p.savingsPct]),
-    [
-      ['1m', '$10', 0],
-      ['3m', '$27', 10],
-      ['12m', '$78', 35],
-    ]
-  );
+  // Prices come from Paddle through landingPricing, not typed into the page, and Egypt and EGP
+  // are not mentioned.
+  assert.doesNotMatch(src, /\d+\s*EGP|\bEGP\b|Egypt/);
+  assert.doesNotMatch(src, /\$\d/);
 });

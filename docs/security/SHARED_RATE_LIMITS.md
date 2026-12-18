@@ -29,7 +29,7 @@ practice session or a Rush session; question reports.
 
 Per instance only (`shared: false`): limits that run on (almost) every request, where a database
 write per request would add load exactly when the site is busiest: the global API flood guard,
-catalog and review reads, answer submissions, exam and Rush actions, billing status checks, Paymob
+catalog and review reads, answer submissions, exam and Rush actions, billing status checks, payment
 webhooks, the skill report and the verified-admin allowance. Cloudflare's WAF rate limit
 (`CLOUD_RUN_HARDENING.md`, step 4) and the instance cap are the real defence against floods.
 

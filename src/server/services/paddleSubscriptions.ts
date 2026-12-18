@@ -11,12 +11,11 @@ import { evaluateServerTrialEligibility } from '../helpers/trialService.ts';
 import { asRecord, PaddleApiError, PADDLE_UNAVAILABLE_MESSAGE, paddleRequest, type FetchLike } from './paddleApi.ts';
 import {
   getPaddleConfig,
-  getPaddlePublicConfig,
   PADDLE_SUBSCRIPTION_PLAN_KEYS,
   type PaddleConfig,
   type PaddleSubscriptionPlanKey,
 } from './paddleConfig.ts';
-import { lockUserSubscription, recordSubscriptionHistoryEntry } from './paymob.ts';
+import { lockUserSubscription, recordSubscriptionHistoryEntry } from './paymentActivation.ts';
 
 /**
  * Auto-renewing SatlyPrep Pro plans sold through Paddle Billing (1, 3, 6 and 12 months).
@@ -163,35 +162,44 @@ export function clearPaddleCatalogCacheForTest(): void {
   catalogCache = null;
 }
 
-/** What the browser needs for USD checkout ({ enabled: false } when Paddle is off or its prices can't be read). */
-export async function getPaddlePublicPricing(fetchImpl: FetchLike = fetch) {
+/** One plan as the browser sees it: which Paddle price to preview and subscribe to. */
+export interface PaddlePublicPlan {
+  key: PaddleSubscriptionPlanKey;
+  priceId: string;
+  months: number;
+  trialDays: number | null;
+}
+
+export type PaddlePublicPricing =
+  | { enabled: false }
+  | {
+      enabled: true;
+      environment: 'sandbox' | 'production';
+      /** Public client-side token (test_... or live_...). Never the API key. */
+      clientToken: string;
+      plans: PaddlePublicPlan[];
+    };
+
+/**
+ * What the browser needs for checkout: the environment, the public client token and each plan's
+ * price id. No amounts: the page asks Paddle.js (PricePreview) for prices in the visitor's own
+ * currency. { enabled: false } when Paddle is off or its prices can't be read.
+ */
+export async function getPaddlePublicPricing(fetchImpl: FetchLike = fetch): Promise<PaddlePublicPricing> {
   const cfg = getPaddleConfig();
-  if (!cfg.enabled) return { enabled: false as const };
-  if (cfg.mode !== 'subscription') {
-    return getPaddlePublicConfig();
-  }
+  if (!cfg.enabled || !cfg.environment || cfg.mode !== 'subscription') return { enabled: false };
   let catalog: PaddleCatalogPrice[] = [];
   try {
     catalog = await getPaddleSubscriptionCatalog(cfg, fetchImpl);
   } catch {
     catalog = [];
   }
-  if (catalog.length === 0) return { enabled: false as const };
-  const monthly = catalog.find((p) => p.key === '1m') ?? catalog[0];
+  if (catalog.length === 0) return { enabled: false };
   return {
-    enabled: true as const,
-    mode: 'subscription' as const,
+    enabled: true,
     environment: cfg.environment,
     clientToken: cfg.clientToken,
-    currency: 'USD',
-    monthlyPriceUsd: Math.round(monthly.amountCents / monthly.months) / 100,
-    subscriptionPlans: catalog.map((p) => ({
-      key: p.key,
-      months: p.months,
-      amountCents: p.amountCents,
-      currency: p.currency,
-      trialDays: p.trialDays,
-    })),
+    plans: catalog.map((p) => ({ key: p.key, priceId: p.priceId, months: p.months, trialDays: p.trialDays })),
   };
 }
 

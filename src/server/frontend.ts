@@ -129,6 +129,20 @@ export function createProtectedFileGuard(mode: ServerMode) {
   };
 }
 
+/** A Paddle transaction id (Paddle's payment links add it as ?_ptxn=txn_...). */
+const PADDLE_TXN_ID = /^txn_[a-z0-9]{10,64}$/i;
+
+/**
+ * Where a typed screen path redirects. Only Paddle's own `_ptxn` parameter is carried over, so a
+ * Paddle payment link (satlyprep.ai.studio/subscribe?_ptxn=txn_...) still opens its checkout on
+ * the Subscribe screen. Anything else in the query is dropped.
+ */
+export function typedRouteRedirectTarget(route: string, query: Record<string, unknown>): string {
+  const ptxn = typeof query._ptxn === 'string' ? query._ptxn : '';
+  if (route === 'subscribe' && PADDLE_TXN_ID.test(ptxn)) return `/?_ptxn=${ptxn}#${route}`;
+  return `/#${route}`;
+}
+
 /**
  * Serves the built SPA from `distPath` in production. Only the Vite build output is served
  * (never the repository root), dotfiles are denied, and protected paths return 404 before any
@@ -173,7 +187,7 @@ export function mountProductionFrontend(app: Express, distPath: string): { built
     if (isKnownPagePath(req.path)) return res.sendFile(indexHtml);
     // A screen name typed as a path (/subscribe) goes to that screen (/#subscribe).
     const typedRoute = hashRouteForPath(req.path);
-    if (typedRoute) return res.redirect(302, `/#${typedRoute}`);
+    if (typedRoute) return res.redirect(302, typedRouteRedirectTarget(typedRoute, req.query));
     // A missing file (an old JS chunk, a deleted image) gets a plain 404, never the page:
     // HTML served as JavaScript only produces confusing errors in the browser.
     if (path.extname(req.path)) {
