@@ -84,8 +84,23 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
   const payInOptions = checkoutCurrencyOptions(visitorCurrency, Boolean(usdMonthlyPrice));
   const payIn: CheckoutCurrency = resolveCheckoutCurrency(payInOptions, payInChoice);
   const payInUsd = payIn === 'USD';
+  // Auto-renewing plans (Paddle catalog prices) when the server sells them; else one-time passes.
+  const usdSubscriptionPlans = paddle.enabled && paddle.mode === 'subscription' ? paddle.subscriptionPlans : null;
+  const usdRecurring = payInUsd && usdSubscriptionPlans !== null;
   const usdPlansByKey = useMemo(() => {
-    const table: Record<string, { price: number; monthly?: number }> = {};
+    const table: Record<string, { price: number; monthly?: number; months?: number; trialDays?: number }> = {};
+    if (usdSubscriptionPlans) {
+      for (const plan of usdSubscriptionPlans) {
+        const priceUsd = plan.amountCents / 100;
+        table[plan.key] = {
+          price: priceUsd,
+          monthly: Math.round((priceUsd / plan.months) * 100) / 100,
+          months: plan.months,
+          trialDays: plan.trialDays,
+        };
+      }
+      return table;
+    }
     if (!usdMonthlyPrice) return table;
     for (const plan of getDurationPlans(usdMonthlyPrice)) {
       table[plan.key] = { price: plan.priceEgp, monthly: plan.monthlyEquivalentEgp };
@@ -94,7 +109,17 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
       table[exam.key] = { price: exam.priceEgp };
     }
     return table;
-  }, [usdMonthlyPrice]);
+  }, [usdMonthlyPrice, usdSubscriptionPlans]);
+  // Exam passes and plans without a Paddle price aren't sold as auto-renewing plans.
+  useEffect(() => {
+    if (usdRecurring && !usdPlansByKey[selectedKey]) {
+      const first = Object.keys(usdPlansByKey)[0];
+      if (first) setSelectedKey(first);
+    }
+  }, [usdRecurring, usdPlansByKey, selectedKey]);
+  const visibleDurationPlans = usdRecurring ? durationPlans.filter((plan) => usdPlansByKey[plan.key]) : durationPlans;
+  const usdMonthlyBase = usdPlansByKey['1m']?.price ?? null;
+  const renewalPeriod = (months: number) => (months === 1 ? 'month' : months === 12 ? 'year' : `${months} months`);
   /** Price of a plan in the checkout currency (USD from Paddle settings, else EGP / converted). */
   const planPrice = (key: string, egp: number) =>
     payInUsd && usdPlansByKey[key] ? formatUsd(usdPlansByKey[key].price) : price(egp);
@@ -309,6 +334,11 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
   const canPayOnlineForMode = payInUsd || paymobConfigured;
   const finalPriceUsd = usdPlansByKey[selectedPlan.key]?.price ?? null;
   const shownDiscount = payInUsd ? null : appliedDiscount;
+  const selectedUsd = usdPlansByKey[selectedPlan.key];
+  const selectedMonths = selectedUsd?.months ?? 1;
+  // The server makes the final call (one free trial per person); this is what the student can expect.
+  const showsUsdTrial =
+    usdRecurring && Boolean(selectedUsd?.trialDays) && Boolean(profile && !profile.trialUsed && profile.trialEligible !== false);
 
   const handlePaddleCheckout = async () => {
     if (!profile) {
@@ -327,15 +357,19 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
       const res = await apiFetch<{
         paymentId: number;
         paddleTransactionId: string;
+        trialDays?: number;
       }>('/api/payments/create', {
         method: 'POST',
         body: JSON.stringify({
           planId: selectedPlan.key,
-          billingType: 'one_time',
+          billingType: usdRecurring ? 'recurring' : 'one_time',
           provider: 'paddle',
           immediateAccessConsent: true,
         }),
       });
+      if (showsUsdTrial && !res.trialDays) {
+        setNotice('Your free trial was already used, so this plan starts today and is charged at checkout.');
+      }
       await openPaddleCheckout({
         environment: paddle.environment,
         clientToken: paddle.clientToken,
@@ -473,7 +507,9 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
               Pick your Pro plan
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-              Pay once. Nothing renews on its own.
+              {usdRecurring
+                ? 'Plans renew automatically until you cancel. Cancel anytime in Account settings.'
+                : 'Pay once. Nothing renews on its own.'}
             </p>
           </div>
 
@@ -509,12 +545,12 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                 <span>Plans</span>
               </h2>
               <span className="text-xs text-slate-500 dark:text-slate-400">
-                Pay once · No automatic renewals
+                {usdRecurring ? 'Renews automatically · Cancel anytime' : 'Pay once · No automatic renewals'}
               </span>
             </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-                  {durationPlans.map((plan) => {
+                  {visibleDurationPlans.map((plan) => {
                     const isSelected = selectedKey === plan.key;
                     return (
                       <button
@@ -557,8 +593,21 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                             {planPrice(plan.key, plan.priceEgp)}
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                            {planMonthly(plan.key, plan.monthlyEquivalentEgp)}/mo · {plan.durationDays} days
-                            {plan.savingsPct > 0 ? ` · Save ${plan.savingsPct}%` : ''}
+                            {usdRecurring && usdPlansByKey[plan.key]
+                              ? (() => {
+                                  const usd = usdPlansByKey[plan.key];
+                                  const months = usd.months ?? 1;
+                                  const save =
+                                    usdMonthlyBase && months > 1
+                                      ? Math.round((1 - usd.price / (usdMonthlyBase * months)) * 100)
+                                      : 0;
+                                  return `${planMonthly(plan.key, plan.monthlyEquivalentEgp)}/mo · Renews every ${renewalPeriod(months)}${
+                                    save > 0 ? ` · Save ${save}%` : ''
+                                  }`;
+                                })()
+                              : `${planMonthly(plan.key, plan.monthlyEquivalentEgp)}/mo · ${plan.durationDays} days${
+                                  plan.savingsPct > 0 ? ` · Save ${plan.savingsPct}%` : ''
+                                }`}
                           </div>
                         </div>
                       </button>
@@ -567,7 +616,8 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                 </div>
               </section>
 
-              {/* Specific Approved Exam-Date Passes */}
+              {/* Specific Approved Exam-Date Passes (one-time; not sold as auto-renewing plans) */}
+              {!usdRecurring && (
               <section className="space-y-3.5">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -643,6 +693,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                   </div>
                 )}
               </section>
+              )}
         </div>
 
         {/* Right: Order Summary & Payment Box */}
@@ -700,15 +751,23 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
             <div className="flex items-center justify-between gap-2">
               <span className="text-slate-500 dark:text-slate-400">Payment</span>
               <span className="font-semibold text-slate-800 dark:text-slate-200 text-right">
-                Pay once
+                {usdRecurring ? `Renews every ${renewalPeriod(selectedMonths)}` : 'Pay once'}
               </span>
             </div>
+            {showsUsdTrial && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400">Free trial</span>
+                <span className="font-medium text-emerald-700 dark:text-emerald-300 text-right">
+                  {selectedUsd?.trialDays} days, then charged
+                </span>
+              </div>
+            )}
             <div className="flex items-center justify-between gap-2">
               <span className="text-slate-500 dark:text-slate-400">
                 Pro until
               </span>
               <span className="font-medium text-slate-800 dark:text-slate-200 tabular-nums">
-                {expiresFormatted}
+                {usdRecurring ? 'You cancel' : expiresFormatted}
               </span>
             </div>
             {shownDiscount && (
@@ -737,8 +796,9 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
             </div>
             {payInUsd && (
               <p className="text-[11px] text-slate-500 dark:text-slate-400 text-right">
-                Charged in US dollars by Paddle, our payment partner. Sales tax or VAT for your
-                country may be added at checkout.
+                {usdRecurring
+                  ? `Charged by Paddle, our payment partner, every ${renewalPeriod(selectedMonths)} until you cancel. Prices are in US dollars, or your local currency in some countries, and sales tax or VAT for your country may be added at checkout.`
+                  : 'Charged in US dollars by Paddle, our payment partner. Sales tax or VAT for your country may be added at checkout.'}
               </p>
             )}
             {!payInUsd && isConverted && finalPriceEgp > 0 && (
@@ -889,6 +949,10 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                 <span>
                   {checkoutLoading
                     ? 'Opening checkout...'
+                    : usdRecurring
+                    ? showsUsdTrial
+                      ? `Start ${selectedUsd?.trialDays}-day free trial`
+                      : `Subscribe (${finalPriceUsd !== null ? formatUsd(finalPriceUsd) : ''} USD)`
                     : `Continue to Payment (${finalPriceUsd !== null ? formatUsd(finalPriceUsd) : ''} USD)`}
                 </span>
               </button>
@@ -914,6 +978,16 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                 <Mail className="h-4 w-4" />
                 <span>Activate via satlysupport@gmail.com</span>
               </a>
+            )}
+
+            {usdRecurring && profile && (
+              <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                {showsUsdTrial
+                  ? `Free for ${selectedUsd?.trialDays} days, then ${finalPriceUsd !== null ? formatUsd(finalPriceUsd) : ''} every ${renewalPeriod(selectedMonths)}. `
+                  : `${finalPriceUsd !== null ? formatUsd(finalPriceUsd) : ''} every ${renewalPeriod(selectedMonths)}. `}
+                Your plan renews automatically until you cancel. Cancel anytime in Account settings; Pro stays on
+                until the end of the period you paid for{showsUsdTrial ? ', and cancelling during the trial means you are not charged' : ''}.
+              </p>
             )}
 
             {profile && !profile.trialUsed && profile.trialEligible !== false && !isPremium && (

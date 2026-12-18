@@ -12,6 +12,7 @@ interface PaddleCheckoutOpenOptions {
     displayMode?: 'overlay' | 'inline';
     successUrl?: string;
     allowLogout?: boolean;
+    showAddDiscounts?: boolean;
     theme?: 'light' | 'dark';
   };
   customer?: { email: string };
@@ -91,6 +92,8 @@ export async function openPaddleCheckout(params: {
       displayMode: 'overlay',
       successUrl: params.successUrl,
       allowLogout: false,
+      // Prices are set by the server; Paddle discount codes aren't used.
+      showAddDiscounts: false,
       theme: params.theme,
     },
     customer: params.email ? { email: params.email } : undefined,

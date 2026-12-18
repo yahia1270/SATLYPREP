@@ -74,7 +74,11 @@ import {
   processPaymobWebhook,
   recordSubscriptionHistoryEntry,
 } from '../services/paymob.ts';
-import { getPaddlePublicConfig } from '../services/paddle.ts';
+import {
+  cancelPaddleSubscriptionImmediately,
+  getPaddlePublicPricing,
+  paddleRenewalDate,
+} from '../services/paddleSubscriptions.ts';
 import { getExchangeRates } from '../services/exchangeRates.ts';
 import referralsRouter from './referrals.ts';
 
@@ -129,7 +133,7 @@ router.get('/pricing', async (_req, res) => {
       paymobConfigured: isPaymobConfigured(),
       recurringConfigured: false,
       // USD card checkout through Paddle for students outside Egypt ({ enabled: false } when unset).
-      paddle: getPaddlePublicConfig(),
+      paddle: await getPaddlePublicPricing(),
     });
   } catch (error) {
     console.error('Error in GET /api/account/pricing:', error);
@@ -494,6 +498,8 @@ router.delete('/me', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = req.dbUser!;
 
+    // Stop an auto-renewing Paddle plan first, so a deleted account is never charged again.
+    await cancelPaddleSubscriptionImmediately(user.id);
     await deleteAccountWithCleanup({ id: user.id, email: user.email, canonicalEmail: user.canonicalEmail });
     clearSessionCookie(res, req);
     clearCsrfCookie(res, req);
@@ -652,6 +658,9 @@ router.get('/billing', requireAuth, billingActionLimiter, async (req: AuthReques
       paymobConfigured: isPaymobConfigured(),
       recurringConfigured: isPaymobRecurringConfigured(),
       monthlyPriceEgp,
+      // Auto-renewing Paddle plan: the next billing date (null otherwise).
+      renewsAt: paddleRenewalDate(effectiveSub),
+      paddleManaged: effectiveSub.provider === 'paddle' && effectiveSub.billingType === 'recurring',
     });
   } catch (error) {
     console.error('Error in GET /api/account/billing:', error);

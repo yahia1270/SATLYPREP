@@ -166,7 +166,45 @@ export type PaddlePublicConfig =
       clientToken: string;
       monthlyPriceUsd: number;
       currency: string;
+      /** 'subscription': USD checkout sells auto-renewing plans priced from Paddle's catalog. */
+      mode: 'subscription' | 'one_time';
+      subscriptionPlans: PaddleSubscriptionPlan[];
     };
+
+export interface PaddleSubscriptionPlan {
+  key: string;
+  months: number;
+  amountCents: number;
+  currency: string;
+  trialDays: number;
+}
+
+function parsePaddleSubscriptionPlans(raw: unknown): PaddleSubscriptionPlan[] {
+  if (!Array.isArray(raw)) return [];
+  const plans: PaddleSubscriptionPlan[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    if (
+      typeof r.key !== 'string' ||
+      !/^(1m|3m|6m|12m)$/.test(r.key) ||
+      typeof r.months !== 'number' ||
+      !(r.months > 0) ||
+      typeof r.amountCents !== 'number' ||
+      !(r.amountCents > 0)
+    ) {
+      continue;
+    }
+    plans.push({
+      key: r.key,
+      months: r.months,
+      amountCents: r.amountCents,
+      currency: typeof r.currency === 'string' ? r.currency : 'USD',
+      trialDays: typeof r.trialDays === 'number' && r.trialDays > 0 ? r.trialDays : 0,
+    });
+  }
+  return plans;
+}
 
 function parsePaddlePublicConfig(raw: unknown): PaddlePublicConfig {
   if (!raw || typeof raw !== 'object') return { enabled: false };
@@ -181,12 +219,17 @@ function parsePaddlePublicConfig(raw: unknown): PaddlePublicConfig {
   ) {
     return { enabled: false };
   }
+  const subscriptionPlans = parsePaddleSubscriptionPlans(r.subscriptionPlans);
+  const mode = r.mode === 'subscription' ? 'subscription' : 'one_time';
+  if (mode === 'subscription' && subscriptionPlans.length === 0) return { enabled: false };
   return {
     enabled: true,
     environment: r.environment,
     clientToken: r.clientToken,
     monthlyPriceUsd: r.monthlyPriceUsd,
     currency: typeof r.currency === 'string' ? r.currency : 'USD',
+    mode,
+    subscriptionPlans,
   };
 }
 

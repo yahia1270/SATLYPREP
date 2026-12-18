@@ -10,6 +10,14 @@ import {
   type PaddleConfig,
 } from './paddleConfig.ts';
 import { logSecurityEvent } from '../helpers/securityAudit.ts';
+import { PaddleApiError, paddleRequest, type FetchLike } from './paddleApi.ts';
+import {
+  cancelPaddleSubscriptionImmediately,
+  handlePaddleRenewalTransaction,
+  handlePaddleSubscriptionEvent,
+  handleSubscriptionCheckoutCompleted,
+  PADDLE_SUBSCRIPTION_EVENTS,
+} from './paddleSubscriptions.ts';
 import { redactWebhookPayloadForStorage } from '../helpers/recurringBilling.ts';
 import {
   executeAtomicPaymentActivation,
@@ -57,48 +65,7 @@ export {
 // API
 // ---------------------------------------------------------------------------------------------
 
-export class PaddleApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code: string
-  ) {
-    super(message);
-  }
-}
-
-type FetchLike = typeof fetch;
-
-async function paddleRequest(
-  cfg: PaddleConfig,
-  path: string,
-  init: { method?: 'GET' | 'POST'; body?: unknown } = {},
-  fetchImpl: FetchLike = fetch
-): Promise<Record<string, unknown>> {
-  const resp = await fetchImpl(`${cfg.apiBaseUrl}${path}`, {
-    method: init.method ?? 'GET',
-    headers: {
-      Authorization: `Bearer ${cfg.apiKey}`,
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      'Paddle-Version': '1',
-    },
-    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-    signal: AbortSignal.timeout(15_000),
-  });
-  const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!resp.ok) {
-    const err = (data.error && typeof data.error === 'object' ? data.error : {}) as Record<string, unknown>;
-    // Paddle's error code only (never echo the request, which carries the API key header).
-    console.error(`[PADDLE] ${init.method ?? 'GET'} ${path} failed: HTTP ${resp.status} ${String(err.code || '')}`);
-    throw new PaddleApiError(
-      'Card checkout is unavailable right now. For payment issues, contact satlysupport@gmail.com.',
-      502,
-      'PADDLE_API_ERROR'
-    );
-  }
-  return data;
-}
+export { PaddleApiError, paddleRequest, type FetchLike } from './paddleApi.ts';
 
 export interface PaddleTransactionLike {
   id?: unknown;
@@ -271,7 +238,8 @@ export async function createPaddleCheckoutForUser(params: {
   fetchImpl?: FetchLike;
 }): Promise<PaddleCheckoutResult> {
   const cfg = getPaddleConfig();
-  if (!cfg.enabled || cfg.monthlyPriceUsd === null) {
+  // With auto-renewing plans set up, one-time USD passes are no longer sold (paddleSubscriptions.ts).
+  if (!cfg.enabled || cfg.mode !== 'one_time' || cfg.monthlyPriceUsd === null) {
     return {
       ok: false,
       status: 503,
@@ -453,6 +421,8 @@ async function activateFromVerifiedTransaction(params: {
   endpoint: string;
 }): Promise<{ activated: boolean; reason?: string }> {
   const { payment, tx } = params;
+  // Auto-renewing plans are activated through the subscription flow (paddleSubscriptions.ts).
+  if (payment.billingType === 'recurring') return { activated: false, reason: 'recurring_payment' };
   if (payment.userId === null) return { activated: false, reason: 'account_deleted' };
   if (payment.status === 'refunded' || payment.status === 'canceled') {
     return { activated: false, reason: `payment_${payment.status}` };
@@ -563,7 +533,7 @@ async function revokeForAdjustment(params: {
           subscriptionId: revoked.id,
           paymentId: payment.id,
           planId: revoked.planId || 'free',
-          billingType: 'one_time',
+          billingType: payment.billingType === 'recurring' ? 'recurring' : 'one_time',
           status: nextStatus,
           eventType: params.kind === 'refunded' ? 'refunded' : 'chargeback',
           startsAt: revoked.currentPeriodStart,
@@ -591,6 +561,8 @@ export async function processPaddleWebhook(params: {
   req?: Request;
   endpoint: string;
   nowSeconds?: number;
+  /** Paddle API client (tests pass a fake). */
+  fetchImpl?: FetchLike;
 }): Promise<PaddleWebhookResult> {
   const cfg = getPaddleConfig();
   if (!cfg.webhookSecret) {
@@ -620,6 +592,52 @@ export async function processPaddleWebhook(params: {
   const data = asRecord(event.data);
   if (!/^evt_[a-z0-9]+$/i.test(eventId) || !eventType) {
     return { httpStatus: 400, body: { error: 'Invalid Paddle webhook payload.' } };
+  }
+
+  // Auto-renewing plans: subscription events, our own subscription checkouts, and renewals.
+  try {
+    if (PADDLE_SUBSCRIPTION_EVENTS.has(eventType)) {
+      return await handlePaddleSubscriptionEvent({
+        eventType,
+        eventId,
+        data,
+        event,
+        req: params.req,
+        endpoint: params.endpoint,
+        fetchImpl: params.fetchImpl,
+      });
+    }
+    if (eventType === 'transaction.completed') {
+      const payment = await findPaddlePayment(String(data.id || ''));
+      const isRecordedRenewal = Boolean(payment?.specialReference?.startsWith('satlypr-'));
+      if (payment && payment.billingType === 'recurring' && !isRecordedRenewal) {
+        return await handleSubscriptionCheckoutCompleted({
+          payment,
+          tx: data,
+          eventId,
+          event,
+          req: params.req,
+          endpoint: params.endpoint,
+          fetchImpl: params.fetchImpl,
+        });
+      }
+      if ((!payment || isRecordedRenewal) && typeof data.subscription_id === 'string' && data.subscription_id) {
+        return await handlePaddleRenewalTransaction({
+          tx: data,
+          eventId,
+          event,
+          req: params.req,
+          endpoint: params.endpoint,
+          fetchImpl: params.fetchImpl,
+        });
+      }
+    }
+  } catch (err) {
+    if (err instanceof PaddleApiError) {
+      // Paddle's API could not be read just now: a non-2xx answer makes Paddle send the event again.
+      return { httpStatus: 503, body: { error: 'Temporarily unable to process this event.' } };
+    }
+    throw err;
   }
 
   if (eventType === 'transaction.completed') {
@@ -720,6 +738,10 @@ export async function processPaddleWebhook(params: {
       rawBody: event,
     });
     if (result.duplicate) return { httpStatus: 200, body: { received: true, duplicate: true } };
+    // A refunded or charged-back plan stops renewing at once, so the card isn't charged again.
+    if (payment.billingType === 'recurring' && payment.userId) {
+      await cancelPaddleSubscriptionImmediately(payment.userId, params.fetchImpl);
+    }
     void logSecurityEvent({
       eventType: kind === 'refunded' ? 'PAYMENT_REFUNDED' : 'PAYMENT_CHARGEBACK',
       severity: 'warning',
@@ -753,6 +775,24 @@ export async function reconcilePaymentWithPaddle(
   if (!cfg.enabled) return { status: payment.status, payment, source: 'local_unverifiable', activated: false };
 
   const tx = await fetchPaddleTransaction(payment.externalInvoiceId, cfg, fetchImpl);
+  if (payment.billingType === 'recurring') {
+    let activated = false;
+    if (tx.status === 'completed') {
+      const result = await handleSubscriptionCheckoutCompleted({
+        payment,
+        tx: tx as Record<string, unknown>,
+        eventId: `api_${payment.externalInvoiceId}`,
+        event: { event_type: 'transaction.completed', source: 'paddle_api' },
+        req,
+        endpoint: 'reconcilePaymentWithPaddle',
+        fetchImpl,
+      });
+      activated = result.body.activated === true;
+    }
+    const [current] = await db.select().from(payments).where(eq(payments.id, paymentId)).limit(1);
+    const latest = current ?? payment;
+    return { status: latest.status, payment: latest, source: 'paddle_api', activated };
+  }
   const outcome = await activateFromVerifiedTransaction({
     payment,
     tx,

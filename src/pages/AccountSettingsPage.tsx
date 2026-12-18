@@ -69,6 +69,10 @@ interface BillingData {
   }>;
   paymobConfigured: boolean;
   recurringConfigured?: boolean;
+  /** Auto-renewing Paddle plan: next billing date. */
+  renewsAt?: string | null;
+  /** True when the plan is an auto-renewing Paddle subscription (managed at Paddle). */
+  paddleManaged?: boolean;
 }
 
 interface SubscriptionHistoryItem {
@@ -134,6 +138,7 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
   const [saving, setSaving] = useState(false);
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
   const [cancelingSub, setCancelingSub] = useState(false);
+  const [billingActionBusy, setBillingActionBusy] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [refundPolicyModalOpen, setRefundPolicyModalOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
@@ -289,6 +294,44 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
       setError(err instanceof Error ? err.message : 'Could not cancel subscription.');
     } finally {
       setCancelingSub(false);
+    }
+  };
+
+  // Auto-renewing Paddle plan: undo a scheduled cancel, or open Paddle's billing page
+  // (payment method, invoices, cancel) in a new tab.
+  const handleKeepPlan = async () => {
+    setBillingActionBusy(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      await apiFetch('/api/payments/paddle/resume', { method: 'POST' });
+      await loadBilling();
+      await refreshAccount();
+      setFeedback('Your plan will renew automatically again.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not keep your plan.');
+    } finally {
+      setBillingActionBusy(false);
+    }
+  };
+
+  const handleManageBilling = async () => {
+    setBillingActionBusy(true);
+    setError(null);
+    const popup = window.open('', '_blank');
+    try {
+      const res = await apiFetch<{ url: string }>('/api/payments/paddle/portal', { method: 'POST' });
+      if (popup) {
+        popup.opener = null;
+        popup.location.href = res.url;
+      } else {
+        window.location.href = res.url;
+      }
+    } catch (err) {
+      popup?.close();
+      setError(err instanceof Error ? err.message : 'Could not open billing management.');
+    } finally {
+      setBillingActionBusy(false);
     }
   };
 
@@ -659,14 +702,20 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-6">
         {(() => {
           const activeSub = billing?.subscription || subscription;
-          const periodEnd = activeSub?.currentPeriodEnd || activeSub?.expiresAt || null;
+          // Auto-renewing Paddle plans show their real billing date (the server keeps a short buffer on access).
+          const periodEnd = billing?.renewsAt || activeSub?.currentPeriodEnd || activeSub?.expiresAt || null;
+          const paddleManaged = Boolean(billing?.paddleManaged);
           const remaining = formatTimeRemaining(periodEnd);
           const isTrialing = isPremium && activeSub?.status === 'trialing';
           const isRecurring = activeSub?.billingType === 'recurring';
           const isPastDue = activeSub?.status === 'past_due';
           const isGraceActive = Boolean(activeSub?.inGracePeriod || billing?.inGracePeriod || (isPremium && isPastDue));
           const isTimed = isPremium && !isTrialing && Boolean(periodEnd);
-          const planLabel = isTrialing
+          const planLabel = isTrialing && paddleManaged
+            ? activeSub?.cancelAtPeriodEnd
+              ? 'SatlyPrep Pro Free Trial (Cancelled · Ends with the trial, no charge)'
+              : 'SatlyPrep Pro Free Trial (Auto-renewing plan starts when the trial ends)'
+            : isTrialing
             ? activeSub?.cancelAtPeriodEnd
               ? '3-Day Free Trial (Cancels at period end)'
               : '3-Day Free Trial (Full Premium)'
@@ -743,6 +792,27 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
                   </p>
                 </div>
 
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {paddleManaged && (activeSub?.status !== 'canceled') && (
+                  <button
+                    type="button"
+                    onClick={handleManageBilling}
+                    disabled={billingActionBusy}
+                    className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    Manage billing
+                  </button>
+                )}
+                {isPremium && paddleManaged && billing?.subscription.cancelAtPeriodEnd && (
+                  <button
+                    type="button"
+                    onClick={handleKeepPlan}
+                    disabled={billingActionBusy}
+                    className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold"
+                  >
+                    Keep my plan
+                  </button>
+                )}
                 {isPremium &&
                   (billing?.subscription.provider === 'paymob' || billing?.subscription.provider === 'paddle') &&
                   !billing?.subscription.cancelAtPeriodEnd && (
@@ -754,6 +824,7 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
                       {isRecurring ? 'Cancel Auto-Renewal' : 'Cancel at Period End'}
                     </button>
                   )}
+                </div>
               </div>
 
               {isGraceActive && activeSub?.gracePeriodEndsAt && (
@@ -772,10 +843,10 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
                   </div>
                   <button
                     type="button"
-                    onClick={handleGoToSubscribe}
+                    onClick={paddleManaged ? handleManageBilling : handleGoToSubscribe}
                     className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold shrink-0"
                   >
-                    Renew Plan
+                    {paddleManaged ? 'Update payment method' : 'Renew Plan'}
                   </button>
                 </div>
               )}

@@ -133,16 +133,26 @@ const TERMS: Section[] = [
     body: (
       <ul>
         <li>
-          SatlyPrep has a free plan with daily limits and paid one-time passes (for a number of
-          months, or until a chosen SAT test date). The price and currency are shown before you pay.
+          SatlyPrep has a free plan with daily limits and paid plans: one-time passes (for a number
+          of months, or until a chosen SAT test date) and, for card payments in US dollars, plans
+          that renew automatically (every month, 3 months, 6 months or year). The price, currency
+          and how often you are charged are shown before you pay.
         </li>
         <li>
           Payments are processed by a third-party payment provider. We don’t see or store your full
           card details. For payment issues, contact {mail}.
         </li>
         <li>
-          Passes don’t renew automatically. An exam-date pass ends at the end of the chosen test
-          date. Access ends when your pass expires.
+          One-time passes don’t renew automatically. An exam-date pass ends at the end of the
+          chosen test date. Access ends when your pass expires.
+        </li>
+        <li>
+          Auto-renewing plans renew automatically at the end of each period, and you are charged
+          the plan’s price each time, until you cancel. You can cancel anytime in Account settings;
+          you keep access until the end of the period you already paid for and are not charged
+          again. If your plan starts with a free trial, it becomes paid when the trial ends unless
+          you cancel before then. There is one free trial per person, whether it is the 3-day trial
+          on the site or a plan’s trial.
         </li>
         <li>
           Premium starts as soon as your payment goes through. At checkout you tick a box to ask
@@ -522,10 +532,16 @@ const REFUND: Section[] = [
     body: (
       <ul>
         <li>
-          SatlyPrep Premium is sold as one-time passes: for 1, 3, 6 or 12 months, or until a chosen
-          SAT test date. The price and currency are shown before you pay.
+          SatlyPrep Premium is sold as one-time passes (for 1, 3, 6 or 12 months, or until a chosen
+          SAT test date) and, for card payments in US dollars, as plans that renew automatically.
+          The price, currency and how often you are charged are shown before you pay.
         </li>
-        <li>Passes don’t renew automatically, so you won’t be charged again unless you buy another pass.</li>
+        <li>One-time passes don’t renew automatically, so you won’t be charged again unless you buy another pass.</li>
+        <li>
+          Auto-renewing plans renew automatically until you cancel. Cancel anytime in Account
+          settings to stop future payments; access lasts until the end of the period you paid for.
+          The refund times below apply to each payment, counted from the day of that payment.
+        </li>
         <li>
           The 3-day free trial is free. No payment is taken for it, so there is nothing to refund.
         </li>

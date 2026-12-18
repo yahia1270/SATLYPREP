@@ -74,5 +74,7 @@ console.log(
 );
 if (problems.length) {
   console.error(`FAILED: ${problems.join('; ')}.`);
-  process.exit(1);
+  // exitCode, not process.exit(): exiting at once can cut off the test report still being
+  // written to a pipe (CI then showed "1 failed" without saying which test).
+  process.exitCode = 1;
 }

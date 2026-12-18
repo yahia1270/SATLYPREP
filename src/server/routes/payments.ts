@@ -11,6 +11,15 @@ import { createAuditedRateLimiter } from '../helpers/securityAudit.ts';
 import { createPaddleCheckoutForUser, isPaddlePayment, reconcilePaymentWithPaddle } from '../services/paddle.ts';
 import { reconcilePaymentWithPaymob } from '../services/paymob.ts';
 import { checkImmediateAccessConsent } from '../helpers/checkoutConsent.ts';
+import { getPaddleConfig } from '../services/paddleConfig.ts';
+import {
+  cancelPaddleSubscriptionForUser,
+  createPaddlePortalLinkForUser,
+  createPaddleSubscriptionCheckoutForUser,
+  resumePaddleSubscriptionForUser,
+} from '../services/paddleSubscriptions.ts';
+import { getClientIp } from '../middleware/rateLimit.ts';
+import { ensureDeviceId, hashDeviceId } from '../helpers/deviceId.ts';
 
 const router = Router();
 
@@ -55,6 +64,34 @@ router.post('/create', requireAuth, requireVerifiedEmail, checkoutLimiter, async
     const consent = checkImmediateAccessConsent(parsed.data.immediateAccessConsent);
     if (!consent.ok) {
       return res.status(consent.status).json({ error: consent.error, code: consent.code });
+    }
+
+    if (parsed.data.provider === 'paddle' && getPaddleConfig().mode === 'subscription') {
+      // USD checkout sells the auto-renewing plans (1, 3, 6 or 12 months).
+      const sub = await createPaddleSubscriptionCheckoutForUser({
+        req,
+        user: { id: user.id, email: user.email },
+        planId,
+        discountCode: parsed.data.discountCode,
+        immediateAccessConsentAt: consent.consentAt,
+        ipAddress: getClientIp(req),
+        deviceIdHash: hashDeviceId(ensureDeviceId(req, res)),
+        endpointLabel: 'POST /api/payments/create',
+      });
+      if (!sub.ok) {
+        return res.status(sub.status).json({ error: sub.error, ...(sub.code ? { code: sub.code } : {}) });
+      }
+      return res.status(201).json({
+        provider: 'paddle',
+        paymentId: sub.paymentId,
+        specialReference: sub.specialReference,
+        paddleTransactionId: sub.transactionId,
+        billingType: 'recurring',
+        planId: sub.planId,
+        amountCents: sub.amountCents,
+        currency: sub.currency,
+        trialDays: sub.trialDays,
+      });
     }
 
     if (parsed.data.provider === 'paddle') {
@@ -306,6 +343,42 @@ router.post('/:id/reconcile', requireAuth, statusLimiter, async (req: AuthReques
   } catch (error) {
     console.error('Error in POST /api/payments/:id/reconcile:', error);
     return res.status(500).json({ error: 'Failed to reconcile payment.' });
+  }
+});
+
+// Auto-renewing Paddle plans: stop renewing, keep renewing, or open Paddle's billing portal.
+router.post('/paddle/cancel', requireAuth, statusLimiter, async (req: AuthRequest, res) => {
+  try {
+    const result = await cancelPaddleSubscriptionForUser(req.dbUser!.id);
+    if (!result.ok) return res.status(result.status).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
+    const subscription = await getEffectiveSubscription(req.dbUser!.id);
+    return res.json({ subscription, alreadyScheduled: result.value.alreadyScheduled });
+  } catch (error) {
+    console.error('Error in POST /api/payments/paddle/cancel:', error);
+    return res.status(500).json({ error: 'Failed to cancel the plan.' });
+  }
+});
+
+router.post('/paddle/resume', requireAuth, statusLimiter, async (req: AuthRequest, res) => {
+  try {
+    const result = await resumePaddleSubscriptionForUser(req.dbUser!.id);
+    if (!result.ok) return res.status(result.status).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
+    const subscription = await getEffectiveSubscription(req.dbUser!.id);
+    return res.json({ subscription, resumed: result.value.resumed });
+  } catch (error) {
+    console.error('Error in POST /api/payments/paddle/resume:', error);
+    return res.status(500).json({ error: 'Failed to keep the plan.' });
+  }
+});
+
+router.post('/paddle/portal', requireAuth, statusLimiter, async (req: AuthRequest, res) => {
+  try {
+    const result = await createPaddlePortalLinkForUser(req.dbUser!.id);
+    if (!result.ok) return res.status(result.status).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
+    return res.json({ url: result.value.url });
+  } catch (error) {
+    console.error('Error in POST /api/payments/paddle/portal:', error);
+    return res.status(500).json({ error: 'Failed to open billing management.' });
   }
 });
 

@@ -195,6 +195,7 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
   const pricing = landingPricing({
     monthlyPriceEgp,
     monthlyPriceUsd: paddle.enabled ? paddle.monthlyPriceUsd : null,
+    usdSubscriptionPlans: paddle.enabled && paddle.mode === 'subscription' ? paddle.subscriptionPlans : null,
     visitorCurrency: currency,
     formatEgp: price,
     egpIsConverted: isConverted,
@@ -229,7 +230,9 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
     },
     {
       q: 'Does Pro renew on its own?',
-      a: 'No. Every Pro pass is a one-time payment. When it ends you go back to the free plan unless you buy another.',
+      a: pricing.recurring
+        ? 'Yes. Pro plans renew automatically at the end of each period until you cancel. You can cancel anytime in Account settings, and Pro stays on until the end of the period you paid for.'
+        : 'No. Every Pro pass is a one-time payment. When it ends you go back to the free plan unless you buy another.',
     },
     {
       q: 'Can I get a refund?',
@@ -428,8 +431,12 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
             <SectionHeading
               id="pricing"
               eyebrow="Pricing"
-              title="Start free, pay once if you want more"
-              intro="Pro passes are one-time payments. Nothing renews on its own."
+              title={pricing.recurring ? 'Start free, upgrade when you want more' : 'Start free, pay once if you want more'}
+              intro={
+                pricing.recurring
+                  ? 'Pro plans renew automatically until you cancel. Cancel anytime.'
+                  : 'Pro passes are one-time payments. Nothing renews on its own.'
+              }
             />
             <div className="mt-10 grid gap-4 lg:grid-cols-3">
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col">
@@ -493,7 +500,8 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
                 </div>
                 {startingPrice && (
                   <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-                    From <span className="font-semibold text-slate-900 dark:text-white">{startingPrice}</span> for one month
+                    From <span className="font-semibold text-slate-900 dark:text-white">{startingPrice}</span>{' '}
+                    {pricing.recurring ? 'a month' : 'for one month'}
                   </p>
                 )}
                 <ul className="mt-5 space-y-2.5 text-sm text-slate-700 dark:text-slate-200">
@@ -525,8 +533,9 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
                   ))}
                 </dl>
                 <p className="mt-3 text-xs text-slate-500 dark:text-slate-400 leading-relaxed flex-1">
-                  When an SAT date is open for registration, you can also buy a pass that lasts
-                  until that date.
+                  {pricing.recurring
+                    ? 'Each plan renews automatically for the same length until you cancel. Sales tax or VAT may be added at checkout.'
+                    : 'When an SAT date is open for registration, you can also buy a pass that lasts until that date.'}
                   {pricing.isEstimate &&
                     ' Prices in your currency are estimates; checkout shows the exact amount and currency you pay.'}
                 </p>
