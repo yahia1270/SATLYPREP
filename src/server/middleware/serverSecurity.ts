@@ -125,35 +125,17 @@ export function apiNoStoreMiddleware(_req: Request, res: Response, next: NextFun
 }
 
 export function securityHeadersMiddleware(req: Request, res: Response, next: NextFunction) {
-  let paymobOrigin = 'https://accept.paymob.com';
-  const configuredPaymobBase = process.env.PAYMOB_BASE_URL?.trim();
-  if (configuredPaymobBase) {
-    try {
-      paymobOrigin = new URL(configuredPaymobBase).origin;
-    } catch {
-      // Keep default Paymob origin
-    }
-  }
-  const paymobOrigins = Array.from(
-    new Set([
-      paymobOrigin,
-      'https://accept.paymob.com',
-      'https://ksa.paymob.com',
-      'https://uae.paymob.com',
-      'https://oman.paymob.com',
-    ])
-  );
-  // Paddle (USD checkout) only when it is configured; otherwise nothing changes.
+  // Paddle checkout only when it is configured; otherwise nothing changes.
   const paddleConfig = getPaddleConfig();
   const paddleEnvironment = paddleConfig.enabled ? paddleConfig.environment : null;
   const paddle = paddleCspOrigins(paddleEnvironment);
-  const paymobPerm = [...paymobOrigins, ...paddle.frame].map((o) => `"${o}"`).join(' ');
+  const paymentPerm = paddle.frame.map((o) => ` "${o}"`).join('');
 
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader(
     'Permissions-Policy',
-    `camera=(), microphone=(), geolocation=(), payment=(self ${paymobPerm})`
+    `camera=(), microphone=(), geolocation=(), payment=(self${paymentPerm})`
   );
   res.setHeader('X-DNS-Prefetch-Control', 'off');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
@@ -177,7 +159,6 @@ export function securityHeadersMiddleware(req: Request, res: Response, next: Nex
   // Content Security Policy: see contentSecurityPolicy.ts for what each policy allows and why.
   const cspContext = {
     frameAncestors,
-    paymobOrigins,
     allowInlineScripts: inlineScriptsAllowed(),
     realtimeOrigins: realtimeOriginsFromEnv(),
     paddle,

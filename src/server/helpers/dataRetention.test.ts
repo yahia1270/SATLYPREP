@@ -188,9 +188,9 @@ test('old security logs and trial records are deleted after the stated periods',
   await db.delete(securityAuditLogs).where(eq(securityAuditLogs.id, newLog.id));
 });
 
-test('checkout without the "start access now" box is refused by both checkout routes', { skip }, async () => {
+test('checkout without the "start access now" box is refused', { skip }, async () => {
   const a = await account(`buyer.${run}@example.com`);
-  for (const p of ['/api/payments/create', '/api/account/billing/checkout']) {
+  for (const p of ['/api/payments/create']) {
     const r = await call(a.cookie, p, { planId: '1m', billingType: 'one_time' });
     assert.equal(r.status, 400, `${p}: ${JSON.stringify(r.json)}`);
     assert.equal(r.json.code, 'IMMEDIATE_ACCESS_CONSENT_REQUIRED');

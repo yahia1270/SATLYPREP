@@ -1,32 +1,54 @@
-# Paddle: card checkout in US dollars
+# Paddle: SatlyPrep Pro checkout
 
-Paymob only charges in Egyptian pounds. Paddle lets students outside Egypt pay by card (and
-Apple Pay, Google Pay, PayPal where Paddle offers them) in **US dollars**. Paddle is the
-*merchant of record*: it charges the buyer, adds and pays each country's sales tax or VAT,
-handles refunds and chargebacks, and pays you out.
+Paddle is the only checkout. Students pick **SatlyPrep Pro** for a month, 3 months, 6 months or a
+year; the plan renews for the same length until they cancel. Paddle is the *merchant of record*:
+it charges the buyer (card, PayPal, Apple Pay and the other methods turned on in Paddle), adds
+and pays each country's sales tax or VAT, handles refunds and chargebacks, and pays you out.
 
-Paymob stays exactly as it is for EGP. **Paddle is off until the settings below are set.** With
-any of them missing, the site behaves exactly as before: Paymob only, no Paddle script, nothing
-from Paddle allowed in the Content Security Policy, and `/api/webhooks/paddle` answers 404.
+**Checkout is off until the settings below are set.** With `PADDLE_ENV`, a key, the product or
+every price id missing or invalid, the server logs `[PADDLE] Checkout is OFF` with the setting
+names at startup, Subscribe says checkout isn't available, no Paddle script loads, nothing from
+Paddle is allowed in the Content Security Policy, and `/api/webhooks/paddle` answers 404.
+`PADDLE_ENV` is never guessed: it must be `sandbox` or `production`.
 
-## Two modes
+## Prices in the visitor's currency
 
-- **Auto-renewing plans** (when any `PADDLE_PRICE_ID_*` is set): US$ checkout sells SatlyPrep
-  Pro as a subscription that renews every 1, 3, 6 or 12 months until the student cancels. Prices,
-  country prices and the free trial come from Paddle's catalog. SAT-date passes stay EGP only.
-- **One-time passes** (no `PADDLE_PRICE_ID_*` set): the older flow below, priced from
-  `PADDLE_MONTHLY_PRICE_USD`. Nothing renews.
+Subscribe and the landing page ask Paddle.js for each plan's price with
+`Paddle.PricePreview()`. No country or address is sent (Cloud Run gives the server no country),
+so Paddle works out the visitor's country from their connection and returns the price in their
+currency, using the price's country overrides where it has them (for example GB, IE, AU) and
+US dollars elsewhere. The page shows Paddle's `formattedTotals.total` exactly as Paddle sends
+it: the browser does no price math and no re-formatting. Checkout shows the final amount, with
+any tax, before the student pays.
 
-## Auto-renewing plans
+## Checkout
+
+1. Subscribe (signed in, with the immediate-access box ticked) posts to
+   `POST /api/payments/create`. The server checks the plan, records a pending payment, and
+   creates a Paddle transaction for that student with the plan's price (with or without the
+   trial, see below) and quantity 1.
+2. The browser opens it with `Paddle.Checkout.open()` in the **overlay** display mode and the
+   **one-page** variant, with the student's email filled in (from their account, or Firebase
+   sign-in). Discount codes and logging out are hidden.
+3. When payment succeeds, Paddle sends the student to `/payment-result/<id>`, which checks the
+   payment with the server (and Paddle's API if the webhook is late), then offers the dashboard.
+4. Paddle's default payment link points at `/subscribe`. A link with `?_ptxn=txn_...` keeps the
+   transaction id through the redirect to `/#subscribe`, and Paddle.js opens that checkout (same
+   overlay, one-page settings) as soon as it loads.
+
+Plans live in one file, `src/lib/proPlans.ts`: each `Plan` has its period, label, months, the
+name of its price setting (`PADDLE_PRICE_ID_*`), an optional badge and the feature list. To
+change a label or badge, edit that file; to change a price, change it in Paddle.
+
+## How the plans work
 
 1. **Prices:** each plan's price id comes from its own setting: `PADDLE_PRICE_ID_1M`,
    `PADDLE_PRICE_ID_3M`, `PADDLE_PRICE_ID_6M`, `PADDLE_PRICE_ID_12M` (set only the plans you want
    to sell; sandbox and live ids differ, so they are never written in the code). The server reads
    each price from Paddle's API (cached 10 minutes) and only sells it when it belongs to
    `PADDLE_PRODUCT_ID`, is active, bills on the plan's cycle (1, 3, 6 months or 1 year), has a US$
-   base price, a quantity of 1 and a trial of 7 days or less. Subscribe and the landing page show
-   those exact prices. Paddle charges local prices where the price has country overrides (for
-   example GB, IE, AU) and adds tax.
+   base price, a quantity of 1 and a trial of 7 days or less. Only plans with a price id are
+   listed, in the order and with the labels in `src/lib/proPlans.ts`.
 2. **One free trial per person:** the catalog prices carry Paddle's 3-day trial (card needed).
    The server sends the catalog price only to a student who could still start the site's own
    72-hour trial (same checks: verified email, never had a trial on this email, device and network
@@ -68,35 +90,14 @@ from Paddle allowed in the Content Security Policy, and `/api/webhooks/paddle` a
 Paddle discount codes aren't used: checkout hides the discount field, and a checkout that has a
 Paddle discount is not activated (logged for an admin).
 
-## One-time passes (no price ids set)
+## Payments made before Paddle (Paymob)
 
-1. On **Subscribe**, a "Pay in" switch shows **EGP · Egypt** and **US$ · Other countries**. It
-   starts on EGP for visitors whose device time zone (or browser language) points to Egypt and on
-   US$ for everyone else. The student can switch; both options charge the full price, so the
-   choice can't be used to pay less.
-2. US$ checkout: the server prices the plan from `PADDLE_MONTHLY_PRICE_USD`, records a pending
-   payment, and creates a Paddle transaction with that exact price (quantity fixed at 1). The
-   browser loads Paddle.js and opens Paddle's checkout over the page.
-3. Paddle calls `POST /api/webhooks/paddle`. The server checks the `Paddle-Signature` header
-   (HMAC-SHA256 with your webhook secret, 60-second window) and only grants Premium for a
-   `transaction.completed` that this server created, with the same price, currency and
-   reference and no Paddle discount. Premium is granted by the same code Paymob uses, so passes
-   stack the same way. Repeats of the same event change nothing.
-4. If the webhook is late, the payment-result page asks the server, which reads the transaction
-   from Paddle's API.
-5. An approved full refund or a chargeback takes Premium away (like a Paymob refund). A partial
-   refund is logged for an admin and changes nothing.
-
-Discount codes are priced in EGP, so they work with the EGP checkout only for now. Admin
-revenue shows EGP and USD totals separately.
-
-## USD prices
-
-There is one USD setting: `PADDLE_MONTHLY_PRICE_USD`, the price of **1 month in whole US
-dollars**. The 3, 6 and 12 month packs and the SAT-date passes are derived from it with the same
-formulas as the EGP prices. For example, with `10`: 1 month $10, 3 months $26, 6 months $46,
-12 months $78. Paddle may add tax at checkout depending on the buyer's country (Paddle's
-"account setting" tax mode).
+Paymob, the earlier EGP checkout, has been removed: its routes, services and settings are gone.
+Nothing in the database was dropped. Old Paymob payments, subscriptions and history rows stay,
+so students keep the Pro time they paid for and their payment history still shows. An admin
+refund of an old Paymob payment still revokes Pro and is recorded here; the money itself is
+sent back from the Paymob dashboard. Old Paymob discount codes stay in the database but don't
+apply to Paddle checkout.
 
 ## What is yours to do
 
@@ -110,24 +111,26 @@ before going live.
    work. Expect them to want your own domain (a shared `*.run.app` address may not pass) and
    live, linked **Terms**, **Privacy** and **Refund** pages whose wording fits Paddle as the
    seller of record. Paddle's reviewers may ask for changes.
-3. **Checkout settings:** set the default payment link to your site's address and add the
-   domain to the approved list.
+3. **Checkout settings:** set the default payment link to your site's Subscribe page (for
+   example `https://<your domain>/subscribe`) and add the domain to the approved list. In the
+   sandbox this is already set to `https://satlyprep.ai.studio/subscribe`.
 4. **Create a product** in Catalog > Products (for example "SatlyPrep Pro", tax category for
    digital goods or e-learning as Paddle suggests). Copy its id (`pro_...`) into
-   `PADDLE_PRODUCT_ID`. For auto-renewing plans, add a recurring price per plan (monthly, every
-   3 months, every 6 months, yearly; quantity 1; optional trial of up to 7 days with card
-   required) and copy each price id (`pri_...`) into its `PADDLE_PRICE_ID_*` setting. For
-   one-time passes you don't need prices: the server sends the price with each checkout.
+   `PADDLE_PRODUCT_ID`. Add a recurring price per plan (monthly, every 3 months, every 6 months,
+   yearly; quantity 1; optional trial of up to 7 days with card required; country prices if you
+   want them) and copy each price id (`pri_...`) into its `PADDLE_PRICE_ID_*` setting.
 5. **API key:** Developer tools > Authentication > API keys. Create one that can read and write
-   **transactions** and, for auto-renewing plans, read **prices**, read and write
+   **transactions**, read **prices**, read and write
    **subscriptions**, and create **customer portal sessions**. Put it in `PADDLE_API_KEY`
    (secret).
 6. **Client-side token:** Developer tools > Authentication > Client-side tokens. Put it in
-   `PADDLE_CLIENT_TOKEN` (this one is public; the browser uses it).
+   `PADDLE_CLIENT_TOKEN` (this one is public; the browser uses it, and the server hands it to
+   the page, so it is never written in the code). Sandbox tokens start with `test_`, live ones
+   with `live_`.
 7. **Notification destination:** Developer tools > Notifications > New destination.
    - URL: `https://<your domain>/api/webhooks/paddle`
    - Events: `transaction.completed`, `transaction.canceled`, `adjustment.created`,
-     `adjustment.updated`, and for auto-renewing plans also `subscription.created`,
+     `adjustment.updated`, `subscription.created`,
      `subscription.activated`, `subscription.trialing`, `subscription.updated`,
      `subscription.past_due`, `subscription.paused`, `subscription.resumed`,
      `subscription.canceled`
@@ -142,8 +145,7 @@ before going live.
    | `PADDLE_CLIENT_TOKEN` | client-side token |
    | `PADDLE_WEBHOOK_SECRET` | notification secret (secret) |
    | `PADDLE_PRODUCT_ID` | `pro_...` |
-   | `PADDLE_MONTHLY_PRICE_USD` | e.g. `10` (one-time passes only; not needed for auto-renewing plans) |
-   | `PADDLE_PRICE_ID_1M` | `pri_...` monthly price (auto-renewing plans) |
+   | `PADDLE_PRICE_ID_1M` | `pri_...` monthly price |
    | `PADDLE_PRICE_ID_3M` | `pri_...` every-3-months price |
    | `PADDLE_PRICE_ID_6M` | `pri_...` every-6-months price |
    | `PADDLE_PRICE_ID_12M` | `pri_...` yearly price |
@@ -151,9 +153,10 @@ before going live.
    Sandbox keys and tokens only work with `PADDLE_ENV=sandbox` and live ones with
    `production`; the server refuses to turn Paddle on with a mismatch and logs which setting is
    wrong at startup (names only, never values).
-9. **Test in sandbox:** pick US$ on Subscribe, pay with Paddle's test card, and check that Pro
-   turns on and the payment shows on the payment-result page. Refund it from the Paddle
-   dashboard and check that Pro turns off. For auto-renewing plans also check: a new account
+9. **Test in sandbox:** check that Subscribe shows a price on every plan, pick one, pay with
+   Paddle's test card (4242 4242 4242 4242, any future date, any CVC) in the overlay, and check
+   that Pro turns on and the payment shows on the payment-result page. Refund it from the Paddle
+   dashboard and check that Pro turns off. Also check: a new account
    gets the free trial and Account settings shows the renewal date; a second checkout on an
    account that already had a trial is charged at once; **Cancel Auto-Renewal** and **Keep my
    plan** change the plan in Paddle; **Manage billing** opens Paddle's portal; and a renewal
@@ -161,7 +164,7 @@ before going live.
    payment and moves the renewal date.
 10. **Go live:** repeat steps 4 to 8 in the live Paddle account and set `PADDLE_ENV=production`.
 
-To turn Paddle off again, remove any one of the settings (for example `PADDLE_ENV`) and redeploy.
-To go back from auto-renewing plans to one-time passes, remove the `PADDLE_PRICE_ID_*` settings
-(and set `PADDLE_MONTHLY_PRICE_USD`); plans already sold keep renewing in Paddle until cancelled,
-and their webhooks keep working.
+To turn checkout off again, remove any one of the settings (for example `PADDLE_ENV`) and
+redeploy; plans already sold keep renewing in Paddle until cancelled.
+
+`PADDLE_MONTHLY_PRICE_USD` (the older one-time US$ passes) is no longer used and can be deleted.

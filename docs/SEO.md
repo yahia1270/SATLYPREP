@@ -34,7 +34,7 @@ the home page, and a sitemap entry such as `/#terms` would only repeat it. Typed
 screens appear in search results on their own, they would need real addresses, which is a larger
 change.
 
-Signed-in screens, Admin and the Paymob return page are never listed.
+Signed-in screens, Admin and the checkout return page are never listed.
 
 ## Changing the share image
 

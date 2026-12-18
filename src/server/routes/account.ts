@@ -18,13 +18,6 @@ import {
 import { ensureSeeded } from '../../db/seed.ts';
 import { adminAuth } from '../../lib/firebase-admin.ts';
 import type { NewsAnnouncementDTO } from '../../lib/newsTypes.ts';
-import {
-  getApprovedExamDatePlans,
-  getDurationPlans,
-  getRecurringPlans,
-  getStartingPriceEgp,
-  resolveSubscriptionPlan,
-} from '../../lib/subscriptionPlans.ts';
 import { getUsernameCooldownStatus, validateDisplayName } from '../../lib/usernameValidation.ts';
 import { getActivePromoForUser } from '../helpers/promos.ts';
 import {
@@ -50,12 +43,7 @@ import {
   getUserDailyUsage,
   getUserFullAnalytics,
 } from '../helpers/analytics.ts';
-import {
-  cancelSubscriptionForUser,
-  createPaymentCheckoutForUser,
-  getConfiguredMonthlyPriceEgp,
-} from '../helpers/billingService.ts';
-import { evaluateDiscountCodeForPlan } from '../helpers/discounts.ts';
+import { cancelSubscriptionForUser } from '../helpers/billingService.ts';
 import { isAdminUser } from '../helpers/dbPermissions.ts';
 import { getHiddenTabs } from '../helpers/uiSettings.ts';
 import { isUserTargetedByNews, isUserTargetedBySurvey } from '../../lib/targeting.ts';
@@ -67,13 +55,7 @@ import {
 } from '../helpers/securityAudit.ts';
 import { checkTrialVolume } from '../helpers/securityMonitor.ts';
 import { getSkillReport } from '../helpers/skillReport.ts';
-import { createRateLimiter } from '../middleware/rateLimit.ts';
-import {
-  isPaymobConfigured,
-  isPaymobRecurringConfigured,
-  processPaymobWebhook,
-  recordSubscriptionHistoryEntry,
-} from '../services/paymob.ts';
+import { recordSubscriptionHistoryEntry } from '../services/paymentActivation.ts';
 import {
   cancelPaddleSubscriptionImmediately,
   getPaddlePublicPricing,
@@ -92,18 +74,10 @@ import {
   evaluateServerTrialEligibility,
   TRIAL_HOUSEHOLD_LIMIT,
 } from '../helpers/trialService.ts';
-import { checkImmediateAccessConsent } from '../helpers/checkoutConsent.ts';
 import { deleteAccountWithCleanup } from '../helpers/dataRetention.ts';
 
 const router = Router();
 router.use('/referrals', referralsRouter);
-
-const checkoutLimiter = createAuditedRateLimiter({
-  bucket: 'billing:checkout',
-  windowMs: 5 * 60_000,
-  maxAttempts: 15,
-  message: 'Too many checkout attempts. Please wait a few minutes before trying again.',
-});
 
 const billingActionLimiter = createAuditedRateLimiter({
   bucket: 'billing:action',
@@ -112,29 +86,11 @@ const billingActionLimiter = createAuditedRateLimiter({
   maxAttempts: 30,
 });
 
-const paymobWebhookLimiter = createRateLimiter({
-  bucket: 'billing:paymob-webhook',
-  shared: false, // runs on (almost) every request: this instance's own counters only
-  windowMs: 60_000,
-  maxAttempts: 180,
-});
-
 router.get('/pricing', async (_req, res) => {
   try {
-    await ensureSeeded();
-    const monthlyPriceEgp = await getConfiguredMonthlyPriceEgp();
-    const now = new Date();
-    res.json({
-      monthlyPriceEgp,
-      startingPriceEgp: getStartingPriceEgp(now, monthlyPriceEgp),
-      recurringPlans: [],
-      durationPlans: getDurationPlans(monthlyPriceEgp),
-      examPlans: getApprovedExamDatePlans(now, monthlyPriceEgp),
-      paymobConfigured: isPaymobConfigured(),
-      recurringConfigured: false,
-      // USD card checkout through Paddle for students outside Egypt ({ enabled: false } when unset).
-      paddle: await getPaddlePublicPricing(),
-    });
+    // Paddle is the only checkout. The browser asks Paddle.js for each plan's price in the
+    // visitor's own currency, so no amounts are sent from here ({ enabled: false } when unset).
+    res.json({ paddle: await getPaddlePublicPricing() });
   } catch (error) {
     console.error('Error in GET /api/account/pricing:', error);
     res.status(500).json({ error: 'Failed to load subscription pricing.' });
@@ -166,9 +122,6 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
     const premium = user.role === 'admin' || entitlement.isPremium;
     const inGracePeriod = entitlement.inGracePeriod;
     const usage = await getUserDailyUsage(user.id);
-    const paymobConfigured = isPaymobConfigured();
-    const recurringConfigured = isPaymobRecurringConfigured();
-    const monthlyPriceEgp = await getConfiguredMonthlyPriceEgp();
 
     const emailLoginVerified = req.dbSession ? req.dbSession.emailLoginVerified : true;
     const requiresEmailLoginVerify = Boolean(user.emailVerified && !emailLoginVerified);
@@ -246,11 +199,6 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
       usage,
       legal: await getLegalStatus(user.id),
       hiddenTabs: await getHiddenTabs(),
-      billing: {
-        paymobConfigured,
-        recurringConfigured,
-        monthlyPriceEgp,
-      },
     });
   } catch (error) {
     console.error('Error in GET /api/account/me:', error);
@@ -634,7 +582,7 @@ router.put('/study-plan', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
-// Billing & Subscription endpoints (Real Paymob checkout when configured; never simulates fake payments)
+// Billing & Subscription endpoints (checkout itself is Paddle: see routes/payments.ts)
 router.get('/billing', requireAuth, billingActionLimiter, async (req: AuthRequest, res) => {
   try {
     const userId = req.dbUser!.id;
@@ -648,16 +596,11 @@ router.get('/billing', requireAuth, billingActionLimiter, async (req: AuthReques
       .where(eq(payments.userId, userId))
       .orderBy(desc(payments.createdAt), desc(payments.id));
 
-    const monthlyPriceEgp = await getConfiguredMonthlyPriceEgp();
-
     res.json({
       subscription: effectiveSub,
       isPremium: premium,
       inGracePeriod,
       payments: history,
-      paymobConfigured: isPaymobConfigured(),
-      recurringConfigured: isPaymobRecurringConfigured(),
-      monthlyPriceEgp,
       // Auto-renewing Paddle plan: the next billing date (null otherwise).
       renewsAt: paddleRenewalDate(effectiveSub),
       paddleManaged: effectiveSub.provider === 'paddle' && effectiveSub.billingType === 'recurring',
@@ -786,148 +729,6 @@ router.post('/trial/start', requireAuth, requireVerifiedEmail, trialActivationLi
     console.error('Error in POST /api/account/trial/start:', error);
     res.status(500).json({ error: 'Failed to activate 72-hour free trial.' });
   }
-});
-
-router.post('/billing/validate-discount', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const schema = z.object({
-      code: z.string().trim().min(1).max(40),
-      planKey: z.string().trim().min(1).max(40).default('1m'),
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ error: 'Please enter a valid discount code and plan.' });
-    }
-
-    const monthlyPriceEgp = await getConfiguredMonthlyPriceEgp();
-    const resolvedPlan = resolveSubscriptionPlan(
-      parsed.data.planKey,
-      new Date(),
-      monthlyPriceEgp
-    );
-    if (!resolvedPlan) {
-      return res.status(400).json({
-        error:
-          'Invalid subscription plan. Please choose 1, 3, 6, or 12 months, or an officially approved upcoming SAT exam date.',
-      });
-    }
-
-    const evalResult = await evaluateDiscountCodeForPlan({
-      codeRaw: parsed.data.code,
-      userId: req.dbUser!.id,
-      plan: resolvedPlan,
-    });
-    if (!evalResult.ok) {
-      return res.status(evalResult.status).json({ error: evalResult.error });
-    }
-
-    res.json({
-      discount: {
-        id: evalResult.discount.id,
-        code: evalResult.discount.code,
-        description: evalResult.discount.description,
-        discountType: evalResult.discount.discountType,
-        discountValue: evalResult.discount.discountValue,
-        maxDiscountEgp: evalResult.discount.maxDiscountEgp,
-        applicableScope: evalResult.discount.applicableScope,
-      },
-      pricing: evalResult.pricing,
-    });
-  } catch (error) {
-    console.error('Error in POST /api/account/billing/validate-discount:', error);
-    res.status(500).json({ error: 'Failed to validate discount code.' });
-  }
-});
-
-const checkoutSchema = z.object({
-  planKey: z.string().trim().min(1).max(40).default('1m'),
-  planId: z.string().trim().min(1).max(40).optional(),
-  billingType: z.enum(['one_time', 'recurring']).optional(),
-  discountCode: z.string().trim().max(40).optional(),
-  idempotencyKey: z.string().trim().max(100).optional(),
-  immediateAccessConsent: z.boolean().optional(),
-});
-
-router.post('/billing/checkout', requireAuth, requireVerifiedEmail, checkoutLimiter, async (req: AuthRequest, res) => {
-  try {
-    const parsedBody = checkoutSchema.safeParse(req.body ?? {});
-    if (!parsedBody.success) {
-      return res.status(400).json({ error: 'Invalid checkout request payload.' });
-    }
-
-    const planId = parsedBody.data.planId || parsedBody.data.planKey || '1m';
-    const user = req.dbUser!;
-
-    const consent = checkImmediateAccessConsent(parsedBody.data.immediateAccessConsent);
-    if (!consent.ok) {
-      return res.status(consent.status).json({ error: consent.error, code: consent.code });
-    }
-
-    const result = await createPaymentCheckoutForUser({
-      req,
-      user: {
-        id: user.id,
-        email: user.email,
-        displayName: user.displayName,
-      },
-      planId,
-      billingType: parsedBody.data.billingType,
-      discountCode: parsedBody.data.discountCode,
-      idempotencyKey: parsedBody.data.idempotencyKey,
-      immediateAccessConsentAt: consent.consentAt,
-      endpointLabel: 'POST /api/account/billing/checkout',
-    });
-
-    if (!result.ok) {
-      return res.status(result.status).json({
-        error: result.error,
-        ...(result.code ? { code: result.code } : {}),
-      });
-    }
-
-    if (result.activatedDirectly) {
-      return res.json({
-        activatedDirectly: true,
-        message: result.message,
-        paymentId: result.paymentId,
-      });
-    }
-
-    return res.json({
-      paymentId: result.paymentId,
-      specialReference: result.specialReference,
-      checkoutUrl: result.checkoutUrl,
-      billingType: result.billingType,
-    });
-  } catch (error) {
-    console.error('Error in POST /api/account/billing/checkout:', error);
-    res.status(500).json({ error: 'Failed to start checkout. For payment issues, contact satlysupport@gmail.com.' });
-  }
-});
-
-// Legacy alias kept for Paymob accounts still pointing to /api/account/billing/paymob/callback
-router.post('/billing/paymob/callback', paymobWebhookLimiter, async (req, res) => {
-  try {
-    const queryHmac = typeof req.query.hmac === 'string' ? req.query.hmac : '';
-    const body =
-      req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
-    const result = await processPaymobWebhook({
-      body,
-      queryHmac,
-      req,
-      endpoint: 'POST /api/account/billing/paymob/callback',
-    });
-    return res.status(result.httpStatus).json(result.body);
-  } catch (error) {
-    console.error('Error in POST /api/account/billing/paymob/callback:', error);
-    res.status(500).json({ error: 'Paymob callback processing failed.' });
-  }
-});
-
-// Paymob Transaction Response Redirect (NEVER activates Premium; client checks server status)
-router.get('/billing/paymob/response', (req, res) => {
-  const success = String(req.query.success || '').toLowerCase() === 'true';
-  res.redirect(success ? '/?billing=pending_verification' : '/?billing=canceled');
 });
 
 router.post('/billing/cancel', requireAuth, billingActionLimiter, async (req: AuthRequest, res) => {

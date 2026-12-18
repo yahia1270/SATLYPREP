@@ -8,8 +8,8 @@
  * Static checks always run. Live attacks need a DISPOSABLE Postgres in DATABASE_URL (as in CI);
  * they create their own throw-away users and delete them afterwards.
  *
- * Covered elsewhere and not repeated here: SQL injection (sqlInjection.db.test.ts), Paymob
- * webhook forgery and replay in depth (services/paymob*.test.ts), sign-in bypass through Firebase
+ * Covered elsewhere and not repeated here: SQL injection (sqlInjection.db.test.ts), Paddle
+ * webhook forgery and replay in depth (services/paddle*.test.ts), sign-in bypass through Firebase
  * (routes/auth.login.test.ts), logout and token reuse (middleware/auth.logout.test.ts), exam
  * answer leaks (routes/examLeak.test.ts), framing in a real browser
  * (middleware/securityHeaders.test.ts).
@@ -57,7 +57,6 @@ test('XSS (static): raw HTML only ever comes from KaTeX with trust off', () => {
 test('SSRF (static): the server only fetches fixed or configured addresses', () => {
   // Every server file that calls fetch(), and why its URL is not attacker-controlled.
   const ALLOWED: Record<string, string> = {
-    'src/server/services/paymob.ts': 'PAYMOB_BASE_URL (env) + fixed paths',
     'src/server/services/email.ts': 'Resend/SendGrid constants; EMAIL_WEBHOOK_URL (env, https, private hosts refused)',
     'src/server/services/exchangeRates.ts': 'constant SOURCE_URL',
   };
@@ -192,7 +191,15 @@ function raw(rawPath: string, headers: Record<string, string> = {}) {
 
 before(async () => {
   if (!hasDb) return;
-  process.env.PAYMOB_HMAC_SECRET = process.env.PAYMOB_HMAC_SECRET || `test-hmac-${run}`;
+  // Paddle switched on with test-only values, so its webhook really checks signatures here.
+  Object.assign(process.env, {
+    PADDLE_ENV: 'sandbox',
+    PADDLE_API_KEY: 'pdl_sdbx_test_only_key',
+    PADDLE_CLIENT_TOKEN: 'test_only_client_token',
+    PADDLE_WEBHOOK_SECRET: `pdl_ntfset_test_${run}`,
+    PADDLE_PRODUCT_ID: 'pro_01testonlyproduct',
+    PADDLE_PRICE_ID_1M: 'pri_01testonlymonthly',
+  });
   for (const k of ['RESEND_API_KEY', 'SENDGRID_API_KEY', 'SMTP_HOST', 'SMTP_USER', 'EMAIL_WEBHOOK_URL',
     'TURNSTILE_SECRET_KEY', 'VITE_TURNSTILE_SITE_KEY', 'TURNSTILE_SITE_KEY', 'FRAME_ANCESTORS', 'APP_URL',
     'CORS_ALLOWED_ORIGIN']) delete process.env[k];
@@ -237,7 +244,7 @@ before(async () => {
   app.use('/api', sec.apiNoStoreMiddleware);
   app.use('/api', sec.corsPolicyMiddleware);
   app.use('/api', sec.csrfProtectionMiddleware);
-  app.use('/api', (req, res, next) => (req.path === '/webhooks/paymob' ? next() : sec.globalApiDdosLimiter(req, res, next)));
+  app.use('/api', (req, res, next) => (req.path === '/webhooks/paddle' ? next() : sec.globalApiDdosLimiter(req, res, next)));
   app.use(express.json({ limit: '5mb' }));
   app.use('/api', sec.wafGuardMiddleware);
   app.use(createCspReportRouter());
@@ -536,19 +543,13 @@ test('#10 Mass assignment: extra fields cannot make a student admin, verified or
 
 // 11. Business logic (payments, discounts, referrals)
 
-test('#11 Business logic: own referral code, made-up plans and unverified checkout are refused', { skip }, async () => {
+test('#11 Business logic: own referral code and unverified checkout are refused', { skip }, async () => {
   const s = await makeUser('biz');
   const gen = await call('/api/account/referrals/generate', { cookie: s.cookie, body: {} });
   assert.equal(gen.status, 200, gen.text);
   const code = gen.json.activeCode?.code ?? gen.json.activeCode;
   const self = await call('/api/account/referrals/claim', { cookie: s.cookie, body: { code } });
   assert.equal(self.status, 400, `self-referral -> ${self.status} ${self.text}`);
-
-  for (const planKey of ['0m', '-1m', '999m', 'exam:2099-01-01', "1m' OR '1'='1"]) {
-    const r = await call('/api/account/billing/validate-discount', { cookie: s.cookie, body: { code: 'ANYCODE', planKey } });
-    assert.ok(r.status === 400 || r.status === 404, `plan ${planKey} -> ${r.status}`);
-    assert.equal(r.json.pricing, undefined);
-  }
 
   const unverified = await makeUser('biz-unverified', { emailVerified: false });
   const pay = await call('/api/payments/create', { cookie: unverified.cookie, body: { planId: '1m', amountCents: 1 } });
@@ -588,22 +589,24 @@ test('#16 Open redirect: crafted paths never send the browser to another site', 
     if (!loc) continue;
     assert.ok(loc.startsWith('/') && !loc.startsWith('//') && !loc.startsWith('/\\'), `${p} -> Location: ${loc}`);
   }
-  const back = await call('/api/account/billing/paymob/response?redirect=https://evil.example&next=//evil.example');
-  const loc = back.headers.get('location');
-  if (loc) assert.ok(loc.startsWith('/') && !loc.startsWith('//'), `payment return -> ${loc}`);
+  // Paddle's payment link adds ?_ptxn=; only a real transaction id is carried to the Subscribe screen.
+  for (const q of ['_ptxn=//evil.example', '_ptxn=txn_01abcdefghij%2F%2Fevil.example', '_ptxn=https://evil.example']) {
+    const r = await raw(`/subscribe?${q}`);
+    assert.equal(r.headers.location, '/#subscribe', `${q} -> ${r.headers.location}`);
+  }
+  assert.equal((await raw('/subscribe?_ptxn=txn_01abcdefghijk')).headers.location, '/?_ptxn=txn_01abcdefghijk#subscribe');
 });
 
 // 17. Webhook forgery, 19. prototype pollution
 
-test('#17 Webhook forgery: unsigned or wrongly signed Paymob callbacks change nothing', { skip }, async () => {
-  const obj = { id: 1, amount_cents: 100, currency: 'EGP', success: true, order: { id: 1 }, integration_id: 1 };
-  for (const [label, url, body] of [
-    ['no signature', '/api/webhooks/paymob', { obj }],
-    ['made-up signature', `/api/webhooks/paymob?hmac=${'a'.repeat(128)}`, { obj }],
-    ['signature in body', '/api/webhooks/paymob', { obj, hmac: 'b'.repeat(128) }],
-    ['subscription event, no signature', '/api/webhooks/paymob', { trigger_type: 'Successful Transaction', subscription_data: { id: 5 } }],
+test('#17 Webhook forgery: unsigned or wrongly signed Paddle webhooks change nothing', { skip }, async () => {
+  const event = { event_id: 'evt_01forged', event_type: 'transaction.completed', data: { id: 'txn_01forged', status: 'completed' } };
+  for (const [label, headers] of [
+    ['no signature', {}],
+    ['made-up signature', { 'Paddle-Signature': `ts=${Math.floor(Date.now() / 1000)};h1=${'a'.repeat(64)}` }],
+    ['old signature', { 'Paddle-Signature': `ts=1;h1=${'b'.repeat(64)}` }],
   ] as const) {
-    const r = await call(url, { body, csrf: false, xrw: false });
+    const r = await call('/api/webhooks/paddle', { body: event, csrf: false, xrw: false, headers });
     assert.ok(r.status === 403 || r.status === 401 || r.status === 400, `${label} -> ${r.status} ${r.text}`);
   }
 });

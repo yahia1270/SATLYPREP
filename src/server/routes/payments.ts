@@ -5,11 +5,9 @@ import { db } from '../../db/index.ts';
 import { payments } from '../../db/schema.ts';
 import { AuthRequest, requireAuth, requireVerifiedEmail } from '../../middleware/auth.ts';
 import { computeSubscriptionEntitlement, getEffectiveSubscription } from '../helpers/analytics.ts';
-import { createPaymentCheckoutForUser } from '../helpers/billingService.ts';
 import { isAdminUser, parsePositiveIntId } from '../helpers/dbPermissions.ts';
 import { createAuditedRateLimiter } from '../helpers/securityAudit.ts';
-import { createPaddleCheckoutForUser, isPaddlePayment, reconcilePaymentWithPaddle } from '../services/paddle.ts';
-import { reconcilePaymentWithPaymob } from '../services/paymob.ts';
+import { isPaddlePayment, reconcilePaymentWithPaddle } from '../services/paddle.ts';
 import { checkImmediateAccessConsent } from '../helpers/checkoutConsent.ts';
 import { getPaddleConfig } from '../services/paddleConfig.ts';
 import {
@@ -44,8 +42,8 @@ const createPaymentSchema = z
     billingType: z.enum(['one_time', 'recurring']).optional(),
     discountCode: z.string().trim().max(40).optional(),
     idempotencyKey: z.string().trim().max(100).optional(),
-    // 'paymob' (EGP, Egypt; the default) or 'paddle' (USD card checkout for everyone else).
-    provider: z.enum(['paymob', 'paddle']).optional(),
+    // Paddle is the only checkout (kept as a field so older clients that send it still work).
+    provider: z.enum(['paddle']).optional(),
     immediateAccessConsent: z.boolean().optional(),
   })
   .strict();
@@ -60,108 +58,44 @@ router.post('/create', requireAuth, requireVerifiedEmail, checkoutLimiter, async
     const planId = parsed.data.planId || parsed.data.planKey || '1m';
     const user = req.dbUser!;
 
-    // Both checkouts need the buyer's request for immediate access (cancellation step).
+    // Checkout needs the buyer's request for immediate access (cancellation step).
     const consent = checkImmediateAccessConsent(parsed.data.immediateAccessConsent);
     if (!consent.ok) {
       return res.status(consent.status).json({ error: consent.error, code: consent.code });
     }
 
-    if (parsed.data.provider === 'paddle' && getPaddleConfig().mode === 'subscription') {
-      // USD checkout sells the auto-renewing plans (1, 3, 6 or 12 months).
-      const sub = await createPaddleSubscriptionCheckoutForUser({
-        req,
-        user: { id: user.id, email: user.email },
-        planId,
-        discountCode: parsed.data.discountCode,
-        immediateAccessConsentAt: consent.consentAt,
-        ipAddress: getClientIp(req),
-        deviceIdHash: hashDeviceId(ensureDeviceId(req, res)),
-        endpointLabel: 'POST /api/payments/create',
-      });
-      if (!sub.ok) {
-        return res.status(sub.status).json({ error: sub.error, ...(sub.code ? { code: sub.code } : {}) });
-      }
-      return res.status(201).json({
-        provider: 'paddle',
-        paymentId: sub.paymentId,
-        specialReference: sub.specialReference,
-        paddleTransactionId: sub.transactionId,
-        billingType: 'recurring',
-        planId: sub.planId,
-        amountCents: sub.amountCents,
-        currency: sub.currency,
-        trialDays: sub.trialDays,
+    const paddleConfig = getPaddleConfig();
+    if (!paddleConfig.enabled || paddleConfig.mode !== 'subscription') {
+      return res.status(503).json({
+        error: 'Checkout is not available right now. For payment issues, contact satlysupport@gmail.com.',
+        code: 'PADDLE_NOT_CONFIGURED',
       });
     }
 
-    if (parsed.data.provider === 'paddle') {
-      if (parsed.data.billingType === 'recurring') {
-        return res.status(400).json({
-          error: 'Recurring subscriptions are currently disabled. Please select a one-time pass.',
-          code: 'RECURRING_DISABLED',
-        });
-      }
-      const paddle = await createPaddleCheckoutForUser({
-        req,
-        user: { id: user.id, email: user.email, displayName: user.displayName },
-        planId,
-        discountCode: parsed.data.discountCode,
-        immediateAccessConsentAt: consent.consentAt,
-        endpointLabel: 'POST /api/payments/create',
-      });
-      if (!paddle.ok) {
-        return res.status(paddle.status).json({ error: paddle.error, ...(paddle.code ? { code: paddle.code } : {}) });
-      }
-      return res.status(201).json({
-        provider: 'paddle',
-        paymentId: paddle.paymentId,
-        specialReference: paddle.specialReference,
-        paddleTransactionId: paddle.transactionId,
-        billingType: 'one_time',
-        planId: paddle.planId,
-        amountCents: paddle.amountCents,
-        currency: paddle.currency,
-      });
-    }
-
-    const result = await createPaymentCheckoutForUser({
+    // Paddle sells the auto-renewing plans (1, 3, 6 or 12 months).
+    const sub = await createPaddleSubscriptionCheckoutForUser({
       req,
-      user: {
-        id: user.id,
-        email: user.email,
-        displayName: user.displayName,
-      },
+      user: { id: user.id, email: user.email },
       planId,
-      billingType: parsed.data.billingType,
       discountCode: parsed.data.discountCode,
-      idempotencyKey: parsed.data.idempotencyKey,
       immediateAccessConsentAt: consent.consentAt,
+      ipAddress: getClientIp(req),
+      deviceIdHash: hashDeviceId(ensureDeviceId(req, res)),
       endpointLabel: 'POST /api/payments/create',
     });
-
-    if (!result.ok) {
-      return res.status(result.status).json({
-        error: result.error,
-        ...(result.code ? { code: result.code } : {}),
-      });
+    if (!sub.ok) {
+      return res.status(sub.status).json({ error: sub.error, ...(sub.code ? { code: sub.code } : {}) });
     }
-
-    if (result.activatedDirectly) {
-      return res.json({
-        activatedDirectly: true,
-        message: result.message,
-        paymentId: result.paymentId,
-      });
-    }
-
     return res.status(201).json({
-      paymentId: result.paymentId,
-      specialReference: result.specialReference,
-      checkoutUrl: result.checkoutUrl,
-      billingType: result.billingType,
-      planId: result.planId,
-      amountCents: result.amountCents,
-      currency: result.currency,
+      provider: 'paddle',
+      paymentId: sub.paymentId,
+      specialReference: sub.specialReference,
+      paddleTransactionId: sub.transactionId,
+      billingType: 'recurring',
+      planId: sub.planId,
+      amountCents: sub.amountCents,
+      currency: sub.currency,
+      trialDays: sub.trialDays,
     });
   } catch (error) {
     console.error('Error in POST /api/payments/create:', error);
@@ -237,13 +171,15 @@ router.get('/:id/status', requireAuth, statusLimiter, async (req: AuthRequest, r
       return res.status(404).json({ error: 'Payment not found.' });
     }
 
-    // If pending for more than 15 seconds, attempt silent background reconciliation with the
-    // provider that took the payment (Paymob, or Paddle for USD checkouts).
-    if (payment.status === 'pending' && Date.now() - new Date(payment.createdAt).getTime() > 15_000) {
+    // If pending for more than 15 seconds, ask Paddle in the background. Old Paymob payments are
+    // no longer checked online; they keep the status they have.
+    if (
+      payment.status === 'pending' &&
+      isPaddlePayment(payment) &&
+      Date.now() - new Date(payment.createdAt).getTime() > 15_000
+    ) {
       try {
-        const recon = isPaddlePayment(payment)
-          ? await reconcilePaymentWithPaddle(paymentId, req)
-          : await reconcilePaymentWithPaymob(paymentId, req);
+        const recon = await reconcilePaymentWithPaddle(paymentId, req);
         if (recon.status !== 'pending') {
           payment = {
             ...payment,
@@ -282,7 +218,7 @@ router.post('/:id/reconcile', requireAuth, statusLimiter, async (req: AuthReques
     }
 
     const userId = req.dbUser!.id;
-    let [payment] = await db
+    const [payment] = await db
       .select()
       .from(payments)
       .where(eq(payments.id, paymentId))
@@ -303,8 +239,7 @@ router.post('/:id/reconcile', requireAuth, statusLimiter, async (req: AuthReques
       return res.status(410).json({ error: 'This payment belongs to a deleted account.' });
     }
 
-    // Reconciliation must only ever happen through the verified provider flow (Paymob, or Paddle's
-    // authenticated API for USD checkouts).
+    // Reconciliation must only ever happen through Paddle's authenticated API.
     // (No sandbox/simulate shortcut: that path previously let any user self-activate Premium.)
     if (isPaddlePayment(payment)) {
       const paddleRecon = await reconcilePaymentWithPaddle(paymentId, req);
@@ -324,17 +259,17 @@ router.post('/:id/reconcile', requireAuth, statusLimiter, async (req: AuthReques
         inGracePeriod: paddleEnt.inGracePeriod,
       });
     }
-    const recon = await reconcilePaymentWithPaymob(paymentId, req);
-    payment = recon.payment;
-
+    // Older Paymob payments can't be checked online any more: report the stored status.
     const subscription = await getEffectiveSubscription(payment.userId!);
     const { isPremium, inGracePeriod } = computeSubscriptionEntitlement(subscription);
-
     return res.json({
-      ok: recon.ok,
-      status: recon.status,
-      source: recon.source,
-      message: recon.message,
+      ok: payment.status === 'succeeded',
+      status: payment.status,
+      source: 'local',
+      message:
+        payment.status === 'succeeded'
+          ? 'Payment confirmed.'
+          : 'This payment can no longer be checked online. For payment issues, contact satlysupport@gmail.com.',
       payment,
       subscription,
       isPremium,

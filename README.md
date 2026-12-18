@@ -24,7 +24,7 @@ Quality SAT prep is often expensive and locked behind paywalls. SatlyPrep gives 
 | Server | Node.js and Express (`server.ts`, run with `tsx`), hosted on Google Cloud Run |
 | Database | PostgreSQL on Neon, through `pg` and Drizzle ORM |
 | Sign-in | Firebase Authentication (client SDK, plus `firebase-admin` on the server) |
-| Payments | Paymob (EGP) and Paddle (USD), see [docs/PADDLE.md](docs/PADDLE.md) |
+| Payments | Paddle (auto-renewing Pro plans, prices in the visitor's currency), see [docs/PADDLE.md](docs/PADDLE.md) |
 | Tests | Node's built-in test runner, PostgreSQL in CI, Playwright for browser checks |
 
 ## Getting started
@@ -77,7 +77,7 @@ src/
     routes/            API routes, one file per area (admin, auth, exams, payments, ...)
     helpers/           Server logic used by the routes
     middleware/        Rate limits, CSP/CSRF, security headers, hidden-tab guard
-    services/          Paymob, Paddle, email, media storage
+    services/          Paddle, email, media storage
     testing/           Fakes used by tests
 migrations/            SQL migration files, in date order
 scripts/               One-off admin and maintenance scripts, plus CI helpers

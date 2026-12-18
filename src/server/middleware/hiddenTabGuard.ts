@@ -44,9 +44,8 @@ const TAB_RULES: readonly TabRule[] = [
   { tab: 'referral', methods: ['POST'], pattern: /^\/account\/referrals\/generate\/?$/ },
   { tab: 'referral', methods: ['GET'], pattern: /^\/account\/referrals\/validate\/[^/]+\/?$/ },
   // Upgrade: starting a purchase. Payment status, reconcile, history, cancellation and the
-  // Paymob callbacks stay open so existing payments and subscriptions keep working.
+  // Paddle webhook stay open so existing payments and subscriptions keep working.
   { tab: 'subscribe', methods: ['POST'], pattern: /^\/payments\/create\/?$/ },
-  { tab: 'subscribe', methods: ['POST'], pattern: /^\/account\/billing\/(?:checkout|validate-discount)\/?$/ },
 ];
 
 /** Which hideable tab an API request belongs to, or null when it is not tied to one tab. */

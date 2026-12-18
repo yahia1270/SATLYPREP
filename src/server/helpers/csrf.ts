@@ -30,8 +30,6 @@ export function isMutationMethod(method: string): boolean {
 export function isCsrfExemptApiPath(pathUnderApi: string): boolean {
   return (
     pathUnderApi.startsWith('/webhooks/') ||
-    // Legacy Paymob server-to-server callback: verified by Paymob's HMAC.
-    pathUnderApi === '/account/billing/paymob/callback' ||
     // Browsers send CSP violation reports without our headers; the handler only logs them.
     pathUnderApi === '/csp-report'
   );

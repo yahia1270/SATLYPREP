@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
-import { useCurrency } from '../hooks/useCurrency.ts';
+import { useLocalizedPrices } from '../lib/useLocalizedPrices.ts';
 import { landingPricing } from '../lib/landingPage.ts';
 import { navLinkClick } from '../lib/navLink.ts';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
@@ -186,21 +186,14 @@ function PracticePreview() {
 }
 
 export function LandingPage({ onNavigate }: LandingPageProps) {
-  const { openAuthModal, monthlyPriceEgp, paddle } = useAuth();
+  const { openAuthModal, paddle } = useAuth();
   const { theme, toggleTheme } = useTheme();
-  const { price, isConverted, currency } = useCurrency();
 
-  // Same price source as the Subscribe screen: the admin-set monthly price, and Paddle's USD
-  // price when it is set up.
-  const pricing = landingPricing({
-    monthlyPriceEgp,
-    monthlyPriceUsd: paddle.enabled ? paddle.monthlyPriceUsd : null,
-    usdSubscriptionPlans: paddle.enabled && paddle.mode === 'subscription' ? paddle.subscriptionPlans : null,
-    visitorCurrency: currency,
-    formatEgp: price,
-    egpIsConverted: isConverted,
-  });
-  const startingPrice = pricing.plans[0]?.price;
+  // Same plans and prices as the Subscribe screen: Paddle prices each plan in the visitor's own
+  // currency (Paddle.PricePreview), and the page shows Paddle's formatted totals as they are.
+  const { pricesByPriceId } = useLocalizedPrices(paddle);
+  const pricing = landingPricing({ plans: paddle.enabled ? paddle.plans : null, pricesByPriceId });
+  const startingPrice = pricing.monthlyPrice;
 
   const startFree = () => openAuthModal('signup');
   const signIn = () => openAuthModal('signin');
@@ -230,9 +223,7 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
     },
     {
       q: 'Does Pro renew on its own?',
-      a: pricing.recurring
-        ? 'Yes. Pro plans renew automatically at the end of each period until you cancel. You can cancel anytime in Account settings, and Pro stays on until the end of the period you paid for.'
-        : 'No. Every Pro pass is a one-time payment. When it ends you go back to the free plan unless you buy another.',
+      a: 'Yes. Pro plans renew automatically at the end of each period until you cancel. You can cancel anytime in Account settings, and Pro stays on until the end of the period you paid for.',
     },
     {
       q: 'Can I get a refund?',
@@ -252,7 +243,7 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
     },
     {
       q: 'How do I pay?',
-      a: 'By card, through our secure payment partners. You see the exact amount and currency before you pay.',
+      a: 'By card or PayPal, through Paddle, our payment partner. Prices show in your own currency, and checkout shows the exact amount, with any tax, before you pay.',
     },
   ];
 
@@ -431,12 +422,8 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
             <SectionHeading
               id="pricing"
               eyebrow="Pricing"
-              title={pricing.recurring ? 'Start free, upgrade when you want more' : 'Start free, pay once if you want more'}
-              intro={
-                pricing.recurring
-                  ? 'Pro plans renew automatically until you cancel. Cancel anytime.'
-                  : 'Pro passes are one-time payments. Nothing renews on its own.'
-              }
+              title="Start free, upgrade when you want more"
+              intro="Pro plans renew automatically until you cancel. Cancel anytime."
             />
             <div className="mt-10 grid gap-4 lg:grid-cols-3">
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col">
@@ -501,7 +488,7 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
                 {startingPrice && (
                   <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
                     From <span className="font-semibold text-slate-900 dark:text-white">{startingPrice}</span>{' '}
-                    {pricing.recurring ? 'a month' : 'for one month'}
+                    a month
                   </p>
                 )}
                 <ul className="mt-5 space-y-2.5 text-sm text-slate-700 dark:text-slate-200">
@@ -517,27 +504,28 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
                     </li>
                   ))}
                 </ul>
+                {pricing.plans.length > 0 && (
                 <dl className="mt-5 divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 text-sm">
                   {pricing.plans.map((plan) => (
                     <div key={plan.key} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
                       <dt className="text-slate-700 dark:text-slate-200">
                         {plan.title}
-                        {plan.savingsPct > 0 && (
+                        {plan.badge && (
                           <span className="ml-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                            Save {plan.savingsPct}%
+                            {plan.badge}
                           </span>
                         )}
                       </dt>
-                      <dd className="font-semibold tabular-nums text-slate-900 dark:text-white">{plan.price}</dd>
+                      <dd className="font-semibold tabular-nums text-slate-900 dark:text-white">
+                        {plan.price ?? <span className="inline-block h-4 w-14 animate-pulse rounded bg-slate-200 dark:bg-slate-700" aria-label="Loading price" />}
+                      </dd>
                     </div>
                   ))}
                 </dl>
+                )}
                 <p className="mt-3 text-xs text-slate-500 dark:text-slate-400 leading-relaxed flex-1">
-                  {pricing.recurring
-                    ? 'Each plan renews automatically for the same length until you cancel. Sales tax or VAT may be added at checkout.'
-                    : 'When an SAT date is open for registration, you can also buy a pass that lasts until that date.'}
-                  {pricing.isEstimate &&
-                    ' Prices in your currency are estimates; checkout shows the exact amount and currency you pay.'}
+                  Each plan renews automatically for the same length until you cancel. Checkout shows the
+                  final amount, with any tax, before you pay.
                 </p>
                 <a
                   href="#subscribe"

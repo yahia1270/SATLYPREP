@@ -3,7 +3,7 @@
  * screen) and the server (to answer unknown addresses with a real 404 status).
  *
  * The app is a single page: every screen lives in the hash (/#dashboard, /#vocabulary/learn).
- * The only real paths are "/" and the Paymob return page /payment-result[/<id>].
+ * The only real paths are "/" and the checkout return page /payment-result[/<id>].
  */
 
 /** Every screen the app can show, as written after the "#". */

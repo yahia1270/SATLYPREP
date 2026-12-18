@@ -101,8 +101,7 @@ test('Bearer requests from this site do not need the cookie token; reads are nev
 
 test('payment webhooks and CSP reports are exempt (they verify themselves or only log)', async () => {
   const { base } = await startApp();
-  assert.equal((await post(base, '/api/webhooks/paymob', {})).status, 200);
-  assert.equal((await post(base, '/api/account/billing/paymob/callback', {})).status, 200);
+  assert.equal((await post(base, '/api/webhooks/paddle', {})).status, 200);
   assert.equal((await post(base, '/api/csp-report', { Origin: 'https://evil.example' })).status, 200);
 });
 

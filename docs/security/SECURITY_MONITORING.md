@@ -26,9 +26,9 @@ Request bodies of admin actions are never logged.
 | `SUSPICIOUS_LOGIN_ACTIVITY` · `many_networks_one_account` | alert | one account failing from ≥5 networks in 15 min (distributed guessing) | same |
 | `SUSPICIOUS_LOGIN_ACTIVITY` · `direct_firebase_signins` | alert | ≥5 sign-ins from one network that skipped the server checks (no ticket) in 15 min | `/api/auth/session` |
 | `AUTH_TICKET_MISSING_OR_INVALID` | warning | a single such refused sign-in/registration | `/api/auth/session` |
-| `REPEATED_PAYMENT_FAILURES` | warning | ≥3 failed payments for one student in 24 h | Paymob webhook |
-| `PAYMENT_WEBHOOK_ORDER_BINDING_REJECTED`, `PAYMENT_WEBHOOK_INVALID_SIGNATURE`, `PAYMENT_AMOUNT_MISMATCH` | alert | tampered / unmatched / forged payment notifications | Paymob webhook |
-| `PAYMENT_SUBSCRIPTION_WEBHOOK_IGNORED` | warning | a correctly signed Paymob Subscription Module webhook arrived while recurring billing is disabled (it changes nothing; unexpected volume means someone is replaying or recurring was set up in Paymob by mistake). See `RECURRING_BILLING_WEBHOOKS.md` | Paymob webhook |
+| `REPEATED_PAYMENT_FAILURES` | warning | ≥3 failed payments for one student in 24 h | payment webhook (Paymob, now removed) |
+| `PAYMENT_WEBHOOK_ORDER_BINDING_REJECTED`, `PAYMENT_WEBHOOK_INVALID_SIGNATURE`, `PAYMENT_AMOUNT_MISMATCH` | alert | tampered / unmatched / forged payment notifications | payment webhook (Paymob, now removed) |
+| `PAYMENT_SUBSCRIPTION_WEBHOOK_IGNORED` | warning | a correctly signed Paymob Subscription Module webhook arrived while recurring billing is disabled (it changes nothing; unexpected volume means someone is replaying or recurring was set up in Paymob by mistake). See `RECURRING_BILLING_WEBHOOKS.md` | payment webhook (Paymob, now removed) |
 | `ABNORMAL_TRIAL_VOLUME` | alert | trials started in the last hour ≥ `TRIAL_ALERT_PER_HOUR` (default 50) | `/api/account/trial/start` |
 | `TRIAL_HOUSEHOLD_LIMIT_HIT` | warning | a trial refused by the household rule (at most once per student per 30 min); counted on the admin overview | same |
 | `SIGNUP_DISPOSABLE_EMAIL_BLOCKED` | warning | a sign-up refused for a throwaway email domain (details: domain, sign-in method); counted on the admin overview | `/api/auth/register-attempt`, `/api/auth/session` |

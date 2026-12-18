@@ -7,7 +7,7 @@ import { resolveSiteUrl } from '../lib/siteUrl.ts';
  * The app is a single page: every screen (Terms, Privacy, Refund Policy, Contact, the dashboard…)
  * lives after a "#" in the address. Search engines drop everything after "#", so to them the whole
  * site is the home page. The sitemap therefore lists only real addresses that anyone may open:
- * the home page. Signed-in screens, Admin and the Paymob return page are never listed.
+ * the home page. Signed-in screens, Admin and the checkout return page are never listed.
  */
 export const SITEMAP_PATHS = ['/'] as const;
 

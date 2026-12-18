@@ -391,7 +391,11 @@ const PRIVACY: Section[] = [
         <ul>
           <li>Google, United States and other countries: sign-in (Firebase Authentication) and hosting (Google Cloud);</li>
           <li>Neon, United States: our database, which holds your account and study data;</li>
-          <li>Paymob: payment processing (they receive your name, email and the amount);</li>
+          <li>
+            Paddle, United Kingdom: our reseller and payment provider for Pro plans (they receive your email,
+            country and what you buy, and handle your payment details themselves);
+          </li>
+          <li>Paymob: payments made with our earlier checkout (they received your name, email and the amount);</li>
           <li>Resend, United States: sending account and service emails;</li>
           <li>Cloudflare, United States: the “are you human” check on sign-up and sign-in (Turnstile);</li>
           <li>Desmos, United States: the graphing calculator, which loads from their site;</li>

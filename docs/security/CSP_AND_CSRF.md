@@ -23,7 +23,7 @@ and again inside `requireAuth` for cookie sessions:
    `satly_csrf` cookie was missing. Every sign-in sets that cookie, so real users always have it; if
    it is ever gone, the app calls `GET /api/auth/csrf` for a fresh one and retries once.
 
-Exempt: `/api/webhooks/*` and the legacy Paymob callback (they verify Paymob's HMAC) and
+Exempt: `/api/webhooks/*` (they verify the provider's signature) and
 `/api/csp-report` (it only logs). Blocked requests return `403 {code: "CSRF_FAILED"}` and are
 logged as `CSRF_BLOCKED` (once per network and reason every 10 minutes).
 
@@ -36,8 +36,8 @@ Two headers on every response:
   allowed for scripts. The only inline script the app had, the dark-mode switch in `index.html`,
   moved to `public/theme-init.js`. `'unsafe-eval'` stays allowed for now (Desmos and Google
   sign-in run on the page). Scripts may come only from this site, Google/Firebase sign-in,
-  Cloudflare Turnstile and Desmos; frames and form posts from Paymob, Google, Turnstile, Desmos and
-  the video players. `object-src 'none'`, `base-uri 'self'` and `frame-ancestors` (clickjacking)
+  Cloudflare Turnstile and Desmos; frames from Paddle checkout (when it is on), Google, Turnstile, Desmos and
+  the video players; form posts only to this site. `object-src 'none'`, `base-uri 'self'` and `frame-ancestors` (clickjacking)
   are unchanged.
 - **`Content-Security-Policy-Report-Only` (the next step, nothing is blocked).** The same policy
   without `'unsafe-eval'`, with connections limited to this site, Google APIs, Firebase,
@@ -51,7 +51,7 @@ and page paths are kept, never full URLs or query strings.
 
 ### After deploying
 
-1. Sign in with Google and with email, start a checkout until the Paymob page opens, open the
+1. Sign in with Google and with email, start a checkout until Paddle's checkout opens, open the
    Desmos calculator, and play a lesson video. Each should work as before.
 2. Watch the security log for `CSP_VIOLATION` with severity `warning`. One means the enforced
    policy blocked something real: set `CSP_ALLOW_INLINE_SCRIPTS=true` on Cloud Run to restore the

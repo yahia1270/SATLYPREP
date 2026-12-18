@@ -128,7 +128,7 @@ export function PaymentResultPage({ paymentId, onNavigate }: PaymentResultPagePr
     void fetchStatus();
   }, [authLoading, fetchStatus, paymentId, profile]);
 
-  // Poll briefly while awaiting Paymob server-to-server webhook delivery
+  // Poll briefly while the payment provider's webhook confirms the payment
   useEffect(() => {
     if (!profile || !paymentId) return;
     if (data?.payment.status !== 'pending') return;

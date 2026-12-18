@@ -111,12 +111,8 @@ import {
   getShortExamModules,
   requiredQuestionCountForModule,
 } from '../helpers/examBuilder.ts';
-import {
-  cancelPaymobRemoteSubscription,
-  recordSubscriptionHistoryEntry,
-  refundPaymobTransaction,
-  wasActivationRejected,
-} from '../services/paymob.ts';
+import { recordSubscriptionHistoryEntry, wasActivationRejected } from '../services/paymentActivation.ts';
+import { isPaddlePayment } from '../services/paddle.ts';
 import adminSurveysRouter from './adminSurveys.ts';
 import adminNewsRouter from './adminNews.ts';
 import { adminStudentGradesRouter, parseAndValidateImageDataUrl } from './studentGrades.ts';
@@ -189,7 +185,7 @@ router.get('/overview', async (_req: AuthRequest, res) => {
     const [{ value: examAttemptCount }] = await db.select({ value: count() }).from(examAttempts);
     const [{ value: rushSessionCount }] = await db.select({ value: count() }).from(rushSessions);
 
-    // Paymob payments are in EGP and Paddle payments in USD, so revenue is summed per currency.
+    // Older Paymob payments are in EGP and Paddle payments in USD or local currency, so revenue is summed per currency.
     const isUsd = sql`upper(coalesce(${payments.currency}, 'EGP')) = 'USD'`;
     const [revRow] = await db
       .select({
@@ -3783,17 +3779,6 @@ router.patch('/users/:id/subscription', async (req: AuthRequest, res) => {
       .where(eq(subscriptions.userId, id))
       .limit(1);
 
-    if (
-      (resolvedMode === 'free' ||
-        resolvedMode === 'canceled' ||
-        resolvedMode === 'refunded' ||
-        resolvedMode === 'expired') &&
-      existingSub?.paymobSubscriptionId &&
-      existingSub.autoRenew
-    ) {
-      await cancelPaymobRemoteSubscription(existingSub.paymobSubscriptionId).catch(() => {});
-    }
-
     const nextPlanId =
       resolvedMode === 'free'
         ? 'free'
@@ -4880,27 +4865,13 @@ router.post('/payments/:id/refund', requireAdmin2faForSensitive('issue refunds')
       return res.status(400).json({ error: 'This payment has already been refunded.' });
     }
 
-    let paymobWarning: string | null = null;
-    if (payment.paymobTransactionId) {
-      try {
-        const paymobRefund = await refundPaymobTransaction({
-          transactionId: payment.paymobTransactionId,
-          amountCents: payment.amountCents,
-        });
-        if (!paymobRefund.ok) {
-          paymobWarning = paymobRefund.detail || 'Paymob API refund notice.';
-          console.warn(`[REFUND] Paymob refund API warning for payment #${paymentId}:`, paymobWarning);
-        }
-      } catch (err) {
-        paymobWarning = err instanceof Error ? err.message : 'Paymob connection error.';
-        console.warn(`[REFUND] Paymob refund exception for payment #${paymentId}:`, paymobWarning);
-      }
-    } else {
-      console.warn(`[REFUND] Payment #${paymentId} has no paymobTransactionId; proceeding with database refund and Pro revocation.`);
-    }
+    // This records the refund and removes Pro here. The money itself goes back from the payment
+    // provider's dashboard: Paddle for current payments, Paymob for payments made before Paddle.
+    const providerNote = isPaddlePayment(payment)
+      ? 'Recorded here. Send the money back from the Paddle dashboard (Transactions, Refund).'
+      : 'Recorded here. This is an older Paymob payment: send the money back from the Paymob dashboard.';
 
     const now = new Date();
-    let remoteSubToCancel: string | null = null;
     const paymentUserId = payment.userId;
     const updatedPayment = await db.transaction(async (txDb) => {
       if (paymentUserId === null) {
@@ -4921,16 +4892,6 @@ router.post('/payments/:id/refund', requireAdmin2faForSensitive('issue refunds')
         .where(eq(payments.id, paymentId))
         .returning();
       if (!neverActivated) {
-        const [existingSub] = await txDb
-          .select()
-          .from(subscriptions)
-          .where(eq(subscriptions.userId, paymentUserId))
-          .limit(1);
-
-        if (existingSub?.paymobSubscriptionId && existingSub.autoRenew) {
-          remoteSubToCancel = existingSub.paymobSubscriptionId;
-        }
-
         const [updatedSub] = await txDb
           .update(subscriptions)
           .set({
@@ -5011,10 +4972,6 @@ router.post('/payments/:id/refund', requireAdmin2faForSensitive('issue refunds')
       return refundedRow;
     });
 
-    if (remoteSubToCancel) {
-      await cancelPaymobRemoteSubscription(remoteSubToCancel).catch(() => {});
-    }
-
     void logSecurityEvent({
       eventType: 'ADMIN_PAYMENT_REFUNDED',
       severity: 'warning',
@@ -5029,7 +4986,7 @@ router.post('/payments/:id/refund', requireAdmin2faForSensitive('issue refunds')
       },
     });
 
-    res.json({ payment: updatedPayment, subscriptionRevoked: true, paymobWarning });
+    res.json({ payment: updatedPayment, subscriptionRevoked: true, providerNote });
   } catch (error) {
     console.error('Error refunding payment:', error);
     res.status(500).json({ error: 'Failed to refund payment.' });

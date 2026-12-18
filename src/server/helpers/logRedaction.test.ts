@@ -4,12 +4,9 @@ import http from 'node:http';
 import test, { after, before } from 'node:test';
 import { REDACTED, redactSecretParamsInText, redactUrlForLog } from './logRedaction.ts';
 
-// Paymob sends its payment signature in the query string. Nothing the server writes to its logs
-// (console lines or security_audit_logs) may contain it, and Paymob verification must keep working.
-const HMAC_SECRET = 'test-only-hmac-secret';
-process.env.PAYMOB_HMAC_SECRET = HMAC_SECRET;
-process.env.PAYMOB_INTEGRATION_ID = '4242';
-process.env.PAYMOB_CURRENCY = 'EGP';
+// Payment providers can send signatures in the query string (Paymob did, and old log rows still
+// hold such URLs). Nothing the server writes to its logs (console lines or security_audit_logs)
+// may contain them.
 
 const SIG = 'ab12'.repeat(32); // 128 hex chars, the shape of a Paymob SHA-512 HMAC
 
@@ -152,52 +149,6 @@ test('server error log line and audit row do not keep query-string secrets', { s
   const rows = (await auditRowsSinceStart()).filter((r) => r.eventType === 'SERVER_ERROR' && r.endpoint.startsWith('/api/test-boom'));
   assert.ok(rows.length >= 1);
   for (const r of rows) assert.ok(!r.endpoint.includes(SIG));
-});
-
-test('Paymob webhook still verifies the signature from ?hmac=, and never logs it', { skip }, async () => {
-  const { getPaymobTransactionHmacString } = await import('../services/paymob.ts');
-  // Signed correctly, but for an integration that is not ours: proves the signature check passed
-  // (a bad signature is refused earlier with a different error) without touching any order.
-  const obj = {
-    amount_cents: 49900, created_at: '2026-12-14T10:00:00', currency: 'EGP', error_occured: false, has_parent_transaction: false,
-    id: Number(`6${Date.now() % 1e8}`), integration_id: 999_999, is_3d_secure: true, is_auth: false, is_capture: false, is_refunded: false,
-    is_standalone_payment: true, is_voided: false, order: { id: `ord-${run}` }, owner: 1, pending: false,
-    source_data: { pan: '2346', sub_type: 'MasterCard', type: 'card' }, success: true,
-  };
-  const goodHmac = crypto.createHmac('sha512', HMAC_SECRET).update(getPaymobTransactionHmacString(obj)).digest('hex');
-  const badHmac = 'cd34'.repeat(32);
-
-  const post = async (path: string, hmac: string) => {
-    const res = await fetch(`${base}${path}?hmac=${hmac}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ obj }),
-    });
-    return { status: res.status, json: (await res.json().catch(() => ({}))) as Record<string, unknown> };
-  };
-
-  const printed = await captureConsole(async () => {
-    for (const path of ['/api/webhooks/paymob', '/api/account/billing/paymob/callback']) {
-      const good = await post(path, goodHmac);
-      assert.equal(good.status, 403, path);
-      assert.equal(good.json.error, 'Unrecognized Paymob integration ID.', `${path}: signature accepted`);
-      const bad = await post(path, badHmac);
-      assert.equal(bad.status, 403, path);
-      assert.equal(bad.json.error, 'Invalid Paymob HMAC signature.', `${path}: forged signature refused`);
-    }
-    // The browser redirect carries the signature too; it must still just redirect.
-    const res = await fetch(`${base}/api/account/billing/paymob/response?success=true&hmac=${goodHmac}`, { redirect: 'manual' });
-    assert.equal(res.status, 302);
-    assert.equal(res.headers.get('location'), '/?billing=pending_verification');
-    await settle();
-  });
-  for (const sig of [goodHmac, badHmac]) {
-    assert.ok(!printed.includes(sig), 'no signature printed');
-    for (const r of await auditRowsSinceStart()) {
-      assert.ok(!r.endpoint.includes(sig), 'no signature in audit endpoint');
-      assert.ok(!JSON.stringify(r.detailsJson).includes(sig), 'no signature in audit details');
-    }
-  }
 });
 
 test('cleanup script redacts secrets from audit rows written before this fix', { skip }, async () => {

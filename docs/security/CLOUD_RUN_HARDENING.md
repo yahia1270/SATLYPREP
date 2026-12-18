@@ -18,12 +18,12 @@ export REGION=...    # from the list
 bash scripts/cloud-run/move-secrets.sh
 ```
 
-For every secret-like variable that is set as plain text on the service (database URLs, Paymob
+For every secret-like variable that is set as plain text on the service (database URLs, Paddle
 keys, the 2FA encryption key, mail and SMS tokens, and so on: see `SECRET_NAMES` in the script),
 the script creates a Secret Manager secret with the same name and value, lets the service's runtime
 account read it, and then swaps the plain variable for a reference to the secret in one update.
 Values are copied, never printed, and never changed, so the app behaves the same. Other plain
-variables (URLs, flags, `PAYMOB_CURRENCY`, ...) stay as they are.
+variables (URLs, flags, `PADDLE_ENV`, ...) stay as they are.
 
 Afterwards, check that the site still signs in and loads questions. If anything is wrong, roll back
 in the console (Cloud Run > service > Revisions > previous revision > Manage traffic > 100%).
@@ -82,7 +82,7 @@ Cloudflare needs a domain you own (for example `satlyprep.com`, if you hold it).
    Security > WAF > Rate limiting rules: for example 100 requests per 10 s per IP on `/api/`.
    Keep "I'm Under Attack" mode for an active attack only.
 5. Update the app for the new domain: `APP_URL` and `CORS_ALLOWED_ORIGIN` on Cloud Run, Firebase
-   Authentication > Settings > Authorized domains, and the Paymob callback and redirect URLs.
+   Authentication > Settings > Authorized domains, and Paddle's default payment link and approved domain.
 6. Client IPs: with Cloudflare in front, the app must also trust Cloudflare's addresses, or every
    visitor looks like the same Cloudflare IP to the rate limiter. Set `TRUST_PROXY` to
    `loopback,linklocal,` followed by every range listed at

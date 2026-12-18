@@ -2,19 +2,15 @@ import React from 'react';
 import { EscapeToClose } from '../hooks/useEscapeToClose.ts';
 import { ArrowRight, Check, Crown, Mail, Sparkles, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
-import { useCurrency } from '../hooks/useCurrency.ts';
 import type { NavRoute } from './SidebarLayout.tsx';
-import { getStartingPriceEgp } from '../lib/subscriptionPlans.ts';
 
 interface UpgradePromptModalProps {
   onNavigate: (route: NavRoute) => void;
 }
 
 export function UpgradePromptModal({ onNavigate }: UpgradePromptModalProps) {
-  const { price } = useCurrency();
   const {
     profile,
-    monthlyPriceEgp,
     upgradePrompt,
     dismissUpgradePrompt,
     openTrialModal,
@@ -68,7 +64,7 @@ export function UpgradePromptModal({ onNavigate }: UpgradePromptModalProps) {
                 Unlock SatlyPrep Pro
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Starting at {price(getStartingPriceEgp(new Date(), monthlyPriceEgp))} · Practice without daily limits
+                Monthly, 3, 6 or 12 month plans · Practice without daily limits
               </p>
             </div>
           </div>

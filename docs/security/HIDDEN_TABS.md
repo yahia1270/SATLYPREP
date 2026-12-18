@@ -14,7 +14,7 @@ Admin → Site settings can hide tabs for everyone. The browser sends people awa
 | Saved Questions | `GET /api/question-bank/bookmarks`, `GET /api/question-bank/mistakes`, practice in `saved` / `mistakes` mode | bookmark toggles inside any practice session |
 | Study Planner | `/api/account/study-plan` | |
 | Referral | `GET /api/account/referrals`, `POST .../generate`, `GET .../validate/:code` | `POST .../claim` (part of sign-up) |
-| Upgrade | `POST /api/payments/create`, `POST /api/account/billing/checkout`, `POST /api/account/billing/validate-discount` | payment status, reconcile, history, cancellation, Paymob callbacks and webhooks |
+| Upgrade | `POST /api/payments/create` | payment status, reconcile, history, cancellation, payment webhooks |
 | Question Bank | practice in `dynamic` / `all_topics` mode and `custom` practice with any question the student has never attempted | `overview`, `subject/:slug`, `difficulty-counts`, daily questions (shared with the dashboard and FLASH); retries of already-attempted questions; the admin Review Bank |
 | Student Results | (already checked inside `studentGrades.ts`; admins can still preview) | |
 

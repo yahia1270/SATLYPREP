@@ -10,10 +10,6 @@ const hasDb = Boolean(process.env.DATABASE_URL);
 const skip = hasDb ? false : 'DATABASE_URL not set (needs a disposable test database)';
 const run = crypto.randomBytes(3).toString('hex');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36';
-const HMAC_SECRET = 'test-only-hmac-secret';
-process.env.PAYMOB_HMAC_SECRET = HMAC_SECRET;
-process.env.PAYMOB_INTEGRATION_ID = '4242';
-process.env.PAYMOB_CURRENCY = 'EGP';
 process.env.TWO_FACTOR_ENCRYPTION_KEY ||= 'test-only-two-factor-key-of-32-chars!!';
 
 let base = '';
@@ -161,27 +157,17 @@ test('normal sign-in activity does not raise alerts', { skip }, async () => {
 
 test('repeated payment failures for one student raise a single alert', { skip }, async () => {
   const u = await user('payfail');
-  const { db, payments, checkoutOrders } = await mods();
-  const { getPaymobTransactionHmacString, processPaymobWebhook } = await import('../services/paymob.ts');
+  const { db, payments } = await mods();
+  const { checkRepeatedPaymentFailures } = await import('./securityMonitor.ts');
+  const { monitorEmitter } = await import('./securityAudit.ts');
   for (let i = 0; i < 4; i++) {
-    const ref = `satlyd-${u.id}-30-${Date.now()}${run}${i}`;
-    const orderId = `ord-${run}-${u.id}-${i}`;
-    await db.insert(payments).values({ userId: u.id, planId: '1m', billingType: 'one_time', amountCents: 49900, currency: 'EGP', status: 'pending', paymentMethod: 'paymob', description: 't', specialReference: ref, paymobOrderId: orderId });
-    await db.insert(checkoutOrders).values({ merchantOrderId: ref, paymobOrderId: orderId, userId: u.id, planKey: '1m', planKind: 'duration', planLabel: '30 days', durationDays: 30, expectedAmountCents: 49900, currency: 'EGP', status: 'pending' });
-    const obj = {
-      amount_cents: 49900, created_at: '2026-11-30T10:00:00', currency: 'EGP', error_occured: false, has_parent_transaction: false,
-      id: Number(`8${Date.now() % 1e8}${i}`), integration_id: 4242, is_3d_secure: true, is_auth: false, is_capture: false, is_refunded: false,
-      is_standalone_payment: true, is_voided: false, order: { id: orderId }, owner: 1, pending: false,
-      source_data: { pan: '2346', sub_type: 'MasterCard', type: 'card' }, success: false,
-    };
-    const hmac = crypto.createHmac('sha512', HMAC_SECRET).update(getPaymobTransactionHmacString(obj)).digest('hex');
-    await processPaymobWebhook({ body: { obj }, queryHmac: hmac, endpoint: 'test' });
+    await db.insert(payments).values({ userId: u.id, planId: '1m', billingType: 'recurring', amountCents: 1000, currency: 'USD', status: 'failed', paymentMethod: 'paddle', description: 't', specialReference: `satlyp-${u.id}-${run}-${i}` });
+    await checkRepeatedPaymentFailures(u.id, monitorEmitter({ userId: u.id }));
   }
   await settle();
   const alerts = (await events('REPEATED_PAYMENT_FAILURES')).filter((e) => e.userId === u.id);
   assert.equal(alerts.length, 1, 'alerted once (deduplicated)');
   assert.ok(Number((alerts[0].detailsJson as any).failuresIn24h) >= 3);
-  assert.ok(!JSON.stringify(alerts[0].detailsJson).includes('2346'), 'no card data');
 });
 
 test('abnormal trial volume is recorded', { skip }, async () => {
