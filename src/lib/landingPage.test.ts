@@ -113,3 +113,28 @@ test('the landing page links the legal pages and makes no unchecked claims', () 
   // Prices come from landingPricing, not typed into the page.
   assert.doesNotMatch(src, /\d+\s*EGP/);
 });
+
+test('with auto-renewing Paddle plans, USD visitors see the catalog prices and savings', () => {
+  const pricing = landingPricing({
+    monthlyPriceEgp: 250,
+    monthlyPriceUsd: 10,
+    usdSubscriptionPlans: [
+      { key: '1m', months: 1, amountCents: 1000 },
+      { key: '3m', months: 3, amountCents: 2700 },
+      { key: '12m', months: 12, amountCents: 7800 },
+    ],
+    visitorCurrency: 'USD',
+    formatEgp: (n) => `${n} EGP`,
+    egpIsConverted: true,
+  });
+  assert.equal(pricing.currency, 'USD');
+  assert.equal(pricing.recurring, true);
+  assert.deepEqual(
+    pricing.plans.map((p) => [p.key, p.price, p.savingsPct]),
+    [
+      ['1m', '$10', 0],
+      ['3m', '$27', 10],
+      ['12m', '$78', 35],
+    ]
+  );
+});

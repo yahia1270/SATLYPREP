@@ -595,6 +595,36 @@ export async function cancelSubscriptionForUser(params: {
     };
   }
 
+  // Auto-renewing Paddle plan: cancel at Paddle (renewals stop; access lasts to the end of the period).
+  if (sub.provider === 'paddle' && sub.billingType === 'recurring' && 'externalSubscriptionId' in sub && sub.externalSubscriptionId) {
+    const { cancelPaddleSubscriptionForUser } = await import('../services/paddleSubscriptions.ts');
+    const paddleRes = await cancelPaddleSubscriptionForUser(params.userId);
+    if (!paddleRes.ok) {
+      return {
+        ok: false as const,
+        status: paddleRes.status === 400 ? 400 : 502,
+        error:
+          paddleRes.status === 400
+            ? paddleRes.error
+            : 'Unable to cancel recurring billing. For payment issues, contact satlysupport@gmail.com.',
+      };
+    }
+    void logSecurityEvent({
+      eventType: 'SUBSCRIPTION_CANCEL_SCHEDULED',
+      severity: 'info',
+      req: params.req,
+      userId: params.userId,
+      endpoint: params.endpointLabel,
+      details: { provider: 'paddle', billingType: 'recurring', remoteCanceled: true },
+    });
+    return {
+      ok: true as const,
+      subscription: await getEffectiveSubscription(params.userId),
+      alreadyScheduled: paddleRes.value.alreadyScheduled,
+      remoteCanceled: !paddleRes.value.alreadyScheduled,
+    };
+  }
+
   let remoteCanceled = false;
   if (sub.billingType === 'recurring' && sub.paymobSubscriptionId) {
     const remoteRes = await cancelPaymobRemoteSubscription(sub.paymobSubscriptionId);

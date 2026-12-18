@@ -48,6 +48,8 @@ export interface LandingPricing {
   currency: 'EGP' | 'USD';
   /** True when EGP prices are shown converted to the visitor's currency, as an estimate. */
   isEstimate: boolean;
+  /** True when these are auto-renewing plans (Paddle subscriptions) rather than one-time passes. */
+  recurring: boolean;
 }
 
 /**
@@ -58,15 +60,36 @@ export interface LandingPricing {
 export function landingPricing(options: {
   monthlyPriceEgp: number;
   monthlyPriceUsd: number | null;
+  /** Auto-renewing USD plans from Paddle's catalog, when the server sells them. */
+  usdSubscriptionPlans?: Array<{ key: string; months: number; amountCents: number }> | null;
   visitorCurrency: string;
   formatEgp: (amountEgp: number) => string;
   egpIsConverted: boolean;
 }): LandingPricing {
   const useUsd = Boolean(options.monthlyPriceUsd) && options.visitorCurrency !== BASE_CURRENCY;
+  const subPlans = options.usdSubscriptionPlans;
+  if (useUsd && subPlans && subPlans.length > 0) {
+    const monthly = subPlans.find((p) => p.months === 1);
+    return {
+      currency: 'USD',
+      isEstimate: false,
+      recurring: true,
+      plans: getDurationPlans(options.monthlyPriceUsd || 1)
+        .map((plan) => {
+          const sub = subPlans.find((p) => p.key === plan.key);
+          if (!sub) return null;
+          const savingsPct =
+            monthly && sub.months > 1 ? Math.max(0, Math.round((1 - sub.amountCents / (monthly.amountCents * sub.months)) * 100)) : 0;
+          return { key: plan.key, title: plan.title, price: formatUsd(sub.amountCents / 100), savingsPct };
+        })
+        .filter((p): p is LandingPlanPrice => p !== null),
+    };
+  }
   if (useUsd && options.monthlyPriceUsd) {
     return {
       currency: 'USD',
       isEstimate: false,
+      recurring: false,
       plans: getDurationPlans(options.monthlyPriceUsd).map((plan) => ({
         key: plan.key,
         title: plan.title,
@@ -78,6 +101,7 @@ export function landingPricing(options: {
   return {
     currency: 'EGP',
     isEstimate: options.egpIsConverted,
+    recurring: false,
     plans: getDurationPlans(options.monthlyPriceEgp).map((plan) => ({
       key: plan.key,
       title: plan.title,
