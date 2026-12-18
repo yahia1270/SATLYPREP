@@ -14,7 +14,7 @@ import {
 import { auth, googleAuthProvider } from '../lib/firebase.ts';
 import { validateStrongPassword } from '../lib/passwordPolicy.ts';
 import { getDeviceFingerprintHash } from '../lib/deviceFingerprint.ts';
-import { parsePaddlePublicConfig, type PaddlePublicConfig } from '../lib/paddlePublicConfig.ts';
+import { parsePaddlePublicConfig, parsePublicSale, type PaddlePublicConfig, type PublicSale } from '../lib/paddlePublicConfig.ts';
 import {
   PENDING_REFERRAL_STORAGE_KEY,
   isValidReferralCodeFormat,
@@ -224,6 +224,8 @@ interface AuthContextValue {
   refreshActivePromo: () => Promise<void>;
   refreshAccount: () => Promise<void>;
   refreshPricing: () => Promise<void>;
+  /** The automatic sale (percent off the first payment), or null. */
+  sale: PublicSale | null;
   apiFetch: <T = unknown>(url: string, options?: RequestInit) => Promise<T>;
 }
 
@@ -309,6 +311,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [usage, setUsage] = useState<DailyUsage | null>(null);
   const [legalStatus, setLegalStatus] = useState<LegalStatus | null>(null);
   const [paddle, setPaddle] = useState<PaddlePublicConfig>({ enabled: false });
+  const [sale, setSale] = useState<PublicSale | null>(null);
   const [pendingReferralCode, setPendingReferralCode] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     try {
@@ -460,8 +463,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await fetch('/api/account/pricing', { credentials: 'include' });
       if (!res.ok) return;
-      const data = (await res.json()) as { paddle?: unknown };
+      const data = (await res.json()) as { paddle?: unknown; sale?: unknown };
       setPaddle(parsePaddlePublicConfig(data.paddle));
+      setSale(parsePublicSale(data.sale));
     } catch {
       // Non-blocking: checkout shows as unavailable until pricing loads
     }
@@ -1550,6 +1554,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshActivePromo,
         refreshAccount,
         refreshPricing,
+        sale,
         apiFetch,
       }}
     >

@@ -19,6 +19,7 @@ import {
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
 import { useLocalizedPrices } from '../lib/useLocalizedPrices.ts';
+import { SaleBadge, SalePrice } from '../components/SaleUi.tsx';
 import { landingPricing } from '../lib/landingPage.ts';
 import { navLinkClick } from '../lib/navLink.ts';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
@@ -186,13 +187,13 @@ function PracticePreview() {
 }
 
 export function LandingPage({ onNavigate }: LandingPageProps) {
-  const { openAuthModal, paddle } = useAuth();
+  const { openAuthModal, paddle, sale } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
   // Same plans and prices as the Subscribe screen: Paddle prices each plan in the visitor's own
   // currency (Paddle.PricePreview), and the page shows Paddle's formatted totals as they are.
-  const { pricesByPriceId } = useLocalizedPrices(paddle);
-  const pricing = landingPricing({ plans: paddle.enabled ? paddle.plans : null, pricesByPriceId });
+  const { pricesByPriceId, salePricesByPriceId } = useLocalizedPrices(paddle, sale);
+  const pricing = landingPricing({ plans: paddle.enabled ? paddle.plans : null, pricesByPriceId, salePricesByPriceId });
   const startingPrice = pricing.monthlyPrice;
 
   const startFree = () => openAuthModal('signup');
@@ -485,9 +486,19 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
                   <h3 className="text-lg font-display font-bold">SatlyPrep Pro</h3>
                   <Crown className="h-5 w-5 text-amber-500" aria-hidden="true" />
                 </div>
+                {sale && pricing.monthlySalePrice && (
+                  <SaleBadge percent={sale.percent} endsAt={sale.endsAt} className="mt-2 self-start" />
+                )}
                 {startingPrice && (
                   <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-                    From <span className="font-semibold text-slate-900 dark:text-white">{startingPrice}</span>{' '}
+                    From{' '}
+                    <span className="font-semibold text-slate-900 dark:text-white">
+                      {pricing.monthlySalePrice ? (
+                        <SalePrice original={startingPrice} sale={pricing.monthlySalePrice} />
+                      ) : (
+                        startingPrice
+                      )}
+                    </span>{' '}
                     a month
                   </p>
                 )}
@@ -517,13 +528,20 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
                         )}
                       </dt>
                       <dd className="font-semibold tabular-nums text-slate-900 dark:text-white">
-                        {plan.price ?? <span className="inline-block h-4 w-14 animate-pulse rounded bg-slate-200 dark:bg-slate-700" aria-label="Loading price" />}
+                        {plan.price && plan.salePrice ? (
+                          <SalePrice original={plan.price} sale={plan.salePrice} />
+                        ) : (
+                          plan.price ?? <span className="inline-block h-4 w-14 animate-pulse rounded bg-slate-200 dark:bg-slate-700" aria-label="Loading price" />
+                        )}
                       </dd>
                     </div>
                   ))}
                 </dl>
                 )}
                 <p className="mt-3 text-xs text-slate-500 dark:text-slate-400 leading-relaxed flex-1">
+                  {sale && pricing.monthlySalePrice
+                    ? 'The sale price is for your first payment only; after that each plan renews at the normal price. '
+                    : ''}
                   Each plan renews automatically for the same length until you cancel. Checkout shows the
                   final amount, with any tax, before you pay.
                 </p>

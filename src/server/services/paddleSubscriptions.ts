@@ -17,6 +17,7 @@ import {
 } from './paddleConfig.ts';
 import { lockUserSubscription, recordSubscriptionHistoryEntry } from './paymentActivation.ts';
 import { linkPaddleCustomerToUser } from './paddleCustomers.ts';
+import { discountedCents, getSaleDiscountId } from './paddleDiscounts.ts';
 
 /**
  * Auto-renewing SatlyPrep Pro plans sold through Paddle Billing (1, 3, 6 and 12 months).
@@ -25,8 +26,9 @@ import { linkPaddleCustomerToUser } from './paddleCustomers.ts';
  *   hard-coded: sandbox and live ids differ). The server reads each price from Paddle's API and
  *   checks it belongs to PADDLE_PRODUCT_ID and bills on the expected cycle.
  * - One free trial per person: the catalog prices carry Paddle's 3-day trial, and the server only
- *   sends the catalog price to someone who could still take the site's own 72-hour trial. Everyone
- *   else gets a copy of the same price without a trial, so they pay at checkout. A Paddle trial
+ *   sends the catalog price to someone who pressed the free-trial button and could still take the
+ *   site's own 72-hour trial. Everyone else gets a copy of the same price without a trial, so they
+ *   pay at checkout. A Paddle trial
  *   marks the site trial as used, so the two never add up.
  * - A Paddle subscription is linked to a student only through a transaction this server created
  *   for them. Every later webhook re-reads the subscription from Paddle's API and applies its
@@ -220,12 +222,16 @@ export function buildPaddleSubscriptionTransactionBody(params: {
   paymentId: number;
   userId: number;
   specialReference: string;
+  /** Paddle discount id of the automatic sale (first payment only), when one applies. */
+  discountId?: string | null;
 }) {
   const custom_data = {
     satlyprep_payment_id: String(params.paymentId),
     satlyprep_user_id: String(params.userId),
     satlyprep_reference: params.specialReference,
     satlyprep_plan: params.price.key,
+    // The webhook accepts a discount on the transaction only when it is exactly this one.
+    ...(params.discountId ? { satlyprep_discount_id: params.discountId } : {}),
   };
   const item =
     params.withTrial && params.price.trialDays > 0
@@ -246,7 +252,12 @@ export function buildPaddleSubscriptionTransactionBody(params: {
           },
         };
   // No currency_code: Paddle picks the buyer's local price from the overrides (GB, IE, AU), else USD.
-  return { collection_mode: 'automatic', custom_data, items: [item] };
+  return {
+    collection_mode: 'automatic',
+    custom_data,
+    items: [item],
+    ...(params.discountId ? { discount_id: params.discountId } : {}),
+  };
 }
 
 export type PaddleSubscriptionCheckoutResult =
@@ -300,6 +311,13 @@ export async function createPaddleSubscriptionCheckoutForUser(params: {
   user: { id: number; email: string };
   planId: string;
   discountCode?: string;
+  /**
+   * True only when the student pressed the free-trial button. Picking a plan alone starts that plan
+   * (charged at checkout); the trial is never added unasked.
+   */
+  startTrial?: boolean;
+  /** The automatic sale for this student (percent off the first payment), from getActiveSaleForUser. */
+  sale?: { percent: number; endsAt: Date | null } | null;
   immediateAccessConsentAt?: Date | null;
   ipAddress?: string | null;
   deviceIdHash?: string | null;
@@ -364,10 +382,22 @@ export async function createPaddleSubscriptionCheckoutForUser(params: {
   }
 
   const now = new Date();
-  const withTrial =
-    price.trialDays > 0 &&
-    (await isEligibleForPaddleTrial({ userId: user.id, ipAddress: params.ipAddress, deviceIdHash: params.deviceIdHash, now }));
-  const amountCents = withTrial ? 0 : price.amountCents;
+  let withTrial = false;
+  if (params.startTrial === true) {
+    withTrial =
+      price.trialDays > 0 &&
+      (await isEligibleForPaddleTrial({ userId: user.id, ipAddress: params.ipAddress, deviceIdHash: params.deviceIdHash, now }));
+    if (!withTrial) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'The free trial isn’t available for this account. Choose a plan to subscribe instead.',
+        code: 'TRIAL_NOT_AVAILABLE',
+      };
+    }
+  }
+  const sale = params.sale ?? null;
+  const amountCents = withTrial ? 0 : sale ? discountedCents(price.amountCents, sale.percent) : price.amountCents;
 
   // Reuse a recent unpaid checkout for the same plan and terms instead of opening another one.
   const recentCutoff = new Date(now.getTime() - 15 * 60_000);
@@ -403,6 +433,8 @@ export async function createPaddleSubscriptionCheckoutForUser(params: {
   const specialReference = `satlyps-${user.id}-${key}-${Date.now()}${crypto.randomBytes(5).toString('hex')}`;
   const description = withTrial
     ? `${PADDLE_SUBSCRIPTION_PLANS[key].label} (${price.trialDays}-day free trial, then renews automatically)`
+    : sale
+    ? `${PADDLE_SUBSCRIPTION_PLANS[key].label} (${sale.percent}% off the first payment, then renews automatically)`
     : `${PADDLE_SUBSCRIPTION_PLANS[key].label} (renews automatically)`;
   const [pending] = await db
     .insert(payments)
@@ -420,6 +452,7 @@ export async function createPaddleSubscriptionCheckoutForUser(params: {
     .returning();
 
   try {
+    const discountId = sale ? await getSaleDiscountId(cfg, { percent: sale.percent, endsAt: sale.endsAt }, fetchImpl) : null;
     const body = buildPaddleSubscriptionTransactionBody({
       price,
       productId: cfg.productId,
@@ -427,6 +460,7 @@ export async function createPaddleSubscriptionCheckoutForUser(params: {
       paymentId: pending.id,
       userId: user.id,
       specialReference,
+      discountId,
     });
     const data = await paddleRequest(cfg, '/transactions', { method: 'POST', body }, fetchImpl);
     const transactionId = String(asRecord(data.data).id || '');
@@ -457,7 +491,7 @@ export async function createPaddleSubscriptionCheckoutForUser(params: {
       req: params.req,
       userId: user.id,
       endpoint: params.endpointLabel,
-      details: { provider: 'paddle', recurring: true, paymentId: pending.id, specialReference, planId: key, withTrial },
+      details: { provider: 'paddle', recurring: true, paymentId: pending.id, specialReference, planId: key, withTrial, salePercent: sale?.percent ?? null },
     });
 
     return {
@@ -835,8 +869,13 @@ export function checkSubscriptionCheckoutTransaction(
   ) {
     return { ok: false, reason: 'reference_mismatch' };
   }
+  // Paddle's own discounts are never accepted, except the one this server attached when it
+  // opened the checkout (named in custom_data, which only the server can set).
   if (tx.discount_id !== null && tx.discount_id !== undefined && tx.discount_id !== '') {
-    return { ok: false, reason: 'discount_applied' };
+    const attached = String(custom.satlyprep_discount_id ?? '');
+    if (!attached || String(tx.discount_id) !== attached) {
+      return { ok: false, reason: 'discount_applied' };
+    }
   }
   const items = Array.isArray(tx.items) ? tx.items : [];
   if (items.length !== 1) return { ok: false, reason: 'item_mismatch' };

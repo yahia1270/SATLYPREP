@@ -205,6 +205,9 @@ export function VocabularyPage({ subTab, onNavigate }: VocabularyPageProps) {
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             Learn SAT words in short daily sessions, then review them before they fade.
           </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Vocabulary list credit: <span className="font-semibold text-slate-700 dark:text-slate-200">D7sat</span>
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

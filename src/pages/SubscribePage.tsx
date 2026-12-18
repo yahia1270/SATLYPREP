@@ -6,6 +6,7 @@ import {
   Clock,
   Copy,
   CreditCard,
+  Loader2,
   Crown,
   Mail,
   ShieldCheck,
@@ -17,6 +18,7 @@ import { loadPaddle, openPaddleCheckout, paymentLinkTransactionId } from '../lib
 import { IMMEDIATE_ACCESS_CONSENT_TEXT } from '../lib/legal.ts';
 import { PRO_FEATURES, PRO_PLANS, renewalPeriodLabel, type PlanPeriod } from '../lib/proPlans.ts';
 import { useLocalizedPrices } from '../lib/useLocalizedPrices.ts';
+import { SaleBadge, SalePrice } from '../components/SaleUi.tsx';
 
 interface SubscribePageProps {
   onNavigate: (route: NavRoute) => void;
@@ -37,7 +39,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
     paddle,
     apiFetch,
     refreshPricing,
-    openTrialModal,
+    sale,
     signInWithGoogle,
   } = useAuth();
 
@@ -53,10 +55,10 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
       return sold ? [{ ...plan, priceId: sold.priceId, trialDays: sold.trialDays }] : [];
     });
   }, [paddle]);
-  const { pricesByPriceId, loading: pricesLoading, error: pricesError } = useLocalizedPrices(paddle);
+  const { pricesByPriceId, salePricesByPriceId, loading: pricesLoading, error: pricesError } = useLocalizedPrices(paddle, sale);
 
   const [selectedKey, setSelectedKey] = useState<PlanPeriod>('1m');
-  const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const [checkoutLoading, setCheckoutLoading] = useState<null | 'plan' | 'trial'>(null);
   // Checkout cancellation step: an unticked box the buyer must tick (see IMMEDIATE_ACCESS_CONSENT_TEXT).
   const [immediateAccessConsent, setImmediateAccessConsent] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
@@ -79,23 +81,29 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
   }, [plans, selectedKey]);
   const selected = plans.find((p) => p.period === selectedKey) ?? null;
   const selectedPrice = selected ? pricesByPriceId[selected.priceId] ?? null : null;
+  // The automatic sale: shown only when Paddle gave us the discounted price too (first payment only).
+  const selectedSalePrice = selected && sale ? salePricesByPriceId[selected.priceId] ?? null : null;
 
   // The server makes the final call (one free trial per person); this is what the student can expect.
   const trialEligible = Boolean(profile && !profile.trialUsed && profile.trialEligible !== false);
-  const showsTrial = Boolean(selected?.trialDays) && trialEligible;
+  // The trial is its own button. Picking a plan and pressing Subscribe starts that plan right away.
+  const trialPlan =
+    (selected && (selected.trialDays ?? 0) > 0 ? selected : plans.find((p) => (p.trialDays ?? 0) > 0)) ?? null;
+  const canOfferTrial = Boolean(profile && trialEligible && !isPremium && trialPlan);
   const checkoutEmail = profile?.email || firebaseUser?.email || null;
 
-  const handleSubscribe = async () => {
+  const openCheckout = async (mode: 'plan' | 'trial') => {
     if (!profile) {
       await signInWithGoogle();
       return;
     }
-    if (!paddle.enabled || !selected) return;
+    const target = mode === 'trial' ? trialPlan : selected;
+    if (!paddle.enabled || !target) return;
     if (!immediateAccessConsent) {
-      setError('Please tick the box above the button to confirm your access can start right away.');
+      setError('Please tick the box above the buttons to confirm your access can start right away.');
       return;
     }
-    setCheckoutLoading(true);
+    setCheckoutLoading(mode);
     setError(null);
     setNotice(null);
     try {
@@ -106,15 +114,13 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
       }>('/api/payments/create', {
         method: 'POST',
         body: JSON.stringify({
-          planId: selected.period,
+          planId: target.period,
           billingType: 'recurring',
           provider: 'paddle',
           immediateAccessConsent: true,
+          startTrial: mode === 'trial',
         }),
       });
-      if (showsTrial && !res.trialDays) {
-        setNotice('Your free trial was already used, so this plan starts today and is charged at checkout.');
-      }
       await openPaddleCheckout({
         environment: paddle.environment,
         clientToken: paddle.clientToken,
@@ -129,20 +135,8 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
         err instanceof Error ? err.message : `Could not start checkout. For payment issues, contact ${SUPPORT_EMAIL}.`
       );
     } finally {
-      setCheckoutLoading(false);
+      setCheckoutLoading(null);
     }
-  };
-
-  const handleStartTrial = async () => {
-    if (!profile) {
-      await signInWithGoogle();
-      return;
-    }
-    setError(null);
-    setNotice(null);
-    openTrialModal(() => {
-      setNotice('Your 3-day free trial is now active. Enjoy unlimited SatlyPrep Pro access.');
-    });
   };
 
   const supportSubject = encodeURIComponent(`SatlyPrep payment issue (${selected?.label ?? 'Pro'})`);
@@ -192,12 +186,27 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
               Plans renew automatically until you cancel. Cancel anytime in Account settings.
             </p>
+            {sale && Object.keys(salePricesByPriceId).length > 0 && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <SaleBadge percent={sale.percent} endsAt={sale.endsAt} />
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  Applied automatically at checkout, no code needed. First payment only.
+                </span>
+              </div>
+            )}
           </div>
 
           {isPremium && (
             <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/30 px-4 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
               <CheckCircle2 className="h-4 w-4" />
               <span>You already have SatlyPrep Pro</span>
+              <button
+                type="button"
+                onClick={() => onNavigate('settings')}
+                className="ml-2 underline underline-offset-2 text-rose-600 dark:text-rose-400 hover:text-rose-700"
+              >
+                Cancel subscription
+              </button>
             </div>
           )}
         </div>
@@ -272,7 +281,9 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                       <div>
                         {/* Four cards share one row on laptops, so the price steps down a size there to stay on one line. */}
                         <div className="text-2xl xl:text-xl 2xl:text-2xl font-display font-bold tabular-nums whitespace-nowrap text-slate-900 dark:text-white min-h-[2rem]">
-                          {planPrice ?? (
+                          {planPrice && sale && salePricesByPriceId[plan.priceId] ? (
+                            <SalePrice original={planPrice} sale={salePricesByPriceId[plan.priceId]} />
+                          ) : planPrice ?? (
                             <span
                               className="inline-block h-6 w-20 animate-pulse rounded bg-slate-200 dark:bg-slate-700 align-middle"
                               aria-label="Loading price"
@@ -317,18 +328,14 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                   Renews every {renewalPeriodLabel(selected.months)}
                 </span>
               </div>
-              {showsTrial && (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500 dark:text-slate-400">Free trial</span>
-                  <span className="font-medium text-emerald-700 dark:text-emerald-300 text-right">
-                    {selected.trialDays} days, then charged
-                  </span>
-                </div>
-              )}
               <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800 flex items-baseline justify-between gap-2">
                 <span className="font-semibold text-slate-700 dark:text-slate-200">Price</span>
                 <span className="text-2xl font-display font-bold tabular-nums text-blue-600 dark:text-blue-400">
-                  {selectedPrice ?? (pricesLoading ? '…' : '')}
+                  {selectedPrice && selectedSalePrice ? (
+                    <SalePrice original={selectedPrice} sale={selectedSalePrice} />
+                  ) : (
+                    selectedPrice ?? (pricesLoading ? '…' : '')
+                  )}
                 </span>
               </div>
             </div>
@@ -388,41 +395,43 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
             ) : (
               <button
                 type="button"
-                onClick={handleSubscribe}
-                disabled={checkoutLoading || !selected || !immediateAccessConsent}
+                onClick={() => openCheckout('plan')}
+                disabled={checkoutLoading !== null || !selected || !immediateAccessConsent}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors"
               >
-                <CreditCard className="h-4 w-4" />
-                <span>
-                  {checkoutLoading
-                    ? 'Opening checkout...'
-                    : showsTrial
-                    ? `Start ${selected?.trialDays}-day free trial`
-                    : 'Subscribe'}
-                </span>
+                {checkoutLoading === 'plan' ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
+                <span>{checkoutLoading === 'plan' ? 'Opening checkout...' : `Subscribe${selectedSalePrice ?? selectedPrice ? ` · ${selectedSalePrice ?? selectedPrice}` : ''}`}</span>
               </button>
             )}
 
             {profile && selected && !checkoutOff && (
               <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                {showsTrial
-                  ? `Free for ${selected.trialDays} days, then ${selectedPrice ?? 'the plan price'} every ${renewalPeriodLabel(selected.months)}. `
-                  : `${selectedPrice ?? 'The plan price'} every ${renewalPeriodLabel(selected.months)}. `}
+                {selectedSalePrice && selectedPrice
+                  ? `${selectedSalePrice} today (${sale?.percent}% off), then ${selectedPrice} every ${renewalPeriodLabel(selected.months)}. `
+                  : `${selectedPrice ?? 'The plan price'} every ${renewalPeriodLabel(selected.months)}, charged today. `}
                 Your plan renews automatically until you cancel. Cancel anytime in Account settings; Pro stays on until
-                the end of the period you paid for{showsTrial ? ', and cancelling during the trial means you are not charged' : ''}.
+                the end of the period you paid for.
               </p>
             )}
 
-            {profile && trialEligible && !isPremium && (
-              <button
-                type="button"
-                onClick={handleStartTrial}
-                disabled={checkoutLoading}
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
-              >
-                <Sparkles className="h-4 w-4" />
-                <span>Or try it free for 3 days, no card needed</span>
-              </button>
+            {canOfferTrial && !checkoutOff && trialPlan && (
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => openCheckout('trial')}
+                  disabled={checkoutLoading !== null || !immediateAccessConsent}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-sm font-semibold transition-colors"
+                >
+                  {checkoutLoading === 'trial' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                  <span>
+                    {checkoutLoading === 'trial' ? 'Opening checkout...' : `Start ${trialPlan.trialDays}-day free trial`}
+                  </span>
+                </button>
+                <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  Card required. Paddle asks for it now, you pay nothing for {trialPlan.trialDays} days, then the{' '}
+                  {trialPlan.label.toLowerCase()} plan renews. Cancel before the trial ends and you are not charged.
+                </p>
+              </div>
             )}
           </div>
 

@@ -36,6 +36,8 @@ export interface LandingPlanPrice {
   title: string;
   /** Paddle's formatted total in the visitor's currency (e.g. "£8.00"), or null while loading. */
   price: string | null;
+  /** First-payment price with the automatic sale applied (Paddle-formatted); absent when there is no sale. */
+  salePrice?: string;
   /** Shown beside the plan, from src/lib/proPlans.ts (e.g. "Best value"). */
   badge?: string;
 }
@@ -44,6 +46,8 @@ export interface LandingPricing {
   plans: LandingPlanPrice[];
   /** The monthly plan's price, for "From … a month"; null when it isn't known yet. */
   monthlyPrice: string | null;
+  /** The monthly plan's sale price, when a sale applies. */
+  monthlySalePrice?: string;
 }
 
 /**
@@ -56,6 +60,8 @@ export function landingPricing(options: {
   plans: Array<{ key: string; priceId: string }> | null;
   /** Paddle's formatted totals, keyed by price id. */
   pricesByPriceId: Record<string, string>;
+  /** Paddle's formatted first-payment totals with the sale applied, keyed by price id. */
+  salePricesByPriceId?: Record<string, string>;
 }): LandingPricing {
   const sold = options.plans ?? [];
   const plans: LandingPlanPrice[] = [];
@@ -66,9 +72,14 @@ export function landingPricing(options: {
       key: plan.period,
       title: plan.label,
       price: options.pricesByPriceId[match.priceId] ?? null,
+      ...(options.salePricesByPriceId?.[match.priceId] ? { salePrice: options.salePricesByPriceId[match.priceId] } : {}),
       ...(plan.badge ? { badge: plan.badge } : {}),
     });
   }
   const monthly = plans.find((p) => p.key === '1m');
-  return { plans, monthlyPrice: monthly?.price ?? null };
+  return {
+    plans,
+    monthlyPrice: monthly?.price ?? null,
+    ...(monthly?.salePrice ? { monthlySalePrice: monthly.salePrice } : {}),
+  };
 }

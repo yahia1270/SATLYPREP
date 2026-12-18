@@ -20,6 +20,9 @@ import { adminAuth } from '../../lib/firebase-admin.ts';
 import type { NewsAnnouncementDTO } from '../../lib/newsTypes.ts';
 import { getUsernameCooldownStatus, validateDisplayName } from '../../lib/usernameValidation.ts';
 import { getActivePromoForUser } from '../helpers/promos.ts';
+import { getActiveSaleForUser } from '../helpers/sale.ts';
+import { getSaleDiscountId } from '../services/paddleDiscounts.ts';
+import { getPaddleConfig } from '../services/paddleConfig.ts';
 import {
   AuthRequest,
   optionalAuth,
@@ -86,16 +89,45 @@ const billingActionLimiter = createAuditedRateLimiter({
   maxAttempts: 30,
 });
 
-router.get('/pricing', async (_req, res) => {
+router.get('/pricing', optionalAuth, async (req: AuthRequest, res) => {
   try {
     // Paddle is the only checkout. The browser asks Paddle.js for each plan's price in the
     // visitor's own currency, so no amounts are sent from here ({ enabled: false } when unset).
-    res.json({ paddle: await getPaddlePublicPricing() });
+    const paddle = await getPaddlePublicPricing();
+    res.json({ paddle, sale: paddle.enabled ? await getPublicSale(req) : null });
   } catch (error) {
     console.error('Error in GET /api/account/pricing:', error);
     res.status(500).json({ error: 'Failed to load subscription pricing.' });
   }
 });
+
+/**
+ * The automatic sale to show: percent off the first payment until it ends (no code). Only sent
+ * when Paddle has the matching discount, so the page never advertises a price checkout won't give.
+ */
+async function getPublicSale(req: AuthRequest) {
+  try {
+    const cfg = getPaddleConfig();
+    if (!cfg.enabled) return null;
+    const user = req.dbUser ?? null;
+    let isPremium = false;
+    if (user) {
+      const sub = await getEffectiveSubscription(user.id);
+      isPremium = user.role === 'admin' || computeSubscriptionEntitlement(sub).isPremium;
+    }
+    const sale = await getActiveSaleForUser({
+      user,
+      isPremium,
+      isNewUser: Boolean(user) && !isPremium && Date.now() - new Date(user!.createdAt).getTime() <= NEW_USER_WINDOW_MS,
+    });
+    if (!sale) return null;
+    const discountId = await getSaleDiscountId(cfg, { percent: sale.percent, endsAt: sale.endsAt });
+    return { percent: sale.percent, discountId, endsAt: sale.endsAt ? sale.endsAt.toISOString() : null, title: sale.title };
+  } catch (error) {
+    console.error('Could not prepare the sale for /api/account/pricing:', (error as Error)?.message);
+    return null;
+  }
+}
 
 // Display-only conversion rates so visitors can see prices in their own currency.
 router.get('/exchange-rates', async (_req, res) => {

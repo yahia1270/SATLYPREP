@@ -18,6 +18,7 @@ import {
 } from '../services/paddleSubscriptions.ts';
 import { getClientIp } from '../middleware/rateLimit.ts';
 import { ensureDeviceId, hashDeviceId } from '../helpers/deviceId.ts';
+import { getActiveSaleForUser } from '../helpers/sale.ts';
 
 const router = Router();
 
@@ -41,6 +42,8 @@ const createPaymentSchema = z
     planKey: z.string().trim().min(1).max(40).optional(),
     billingType: z.enum(['one_time', 'recurring']).optional(),
     discountCode: z.string().trim().max(40).optional(),
+    // Only the free-trial button sets this; choosing a plan never adds a trial.
+    startTrial: z.boolean().optional(),
     idempotencyKey: z.string().trim().max(100).optional(),
     // Paddle is the only checkout (kept as a field so older clients that send it still work).
     provider: z.enum(['paddle']).optional(),
@@ -72,12 +75,21 @@ router.post('/create', requireAuth, requireVerifiedEmail, checkoutLimiter, async
       });
     }
 
+    // The automatic sale (no code): the same promo the student sees on the site, first payment only.
+    const sale = await getActiveSaleForUser({
+      user: { id: user.id, email: user.email, role: user.role, createdAt: user.createdAt },
+      isPremium: false,
+      isNewUser: Date.now() - new Date(user.createdAt).getTime() <= 7 * 24 * 60 * 60 * 1000,
+    }).catch(() => null);
+
     // Paddle sells the auto-renewing plans (1, 3, 6 or 12 months).
     const sub = await createPaddleSubscriptionCheckoutForUser({
       req,
       user: { id: user.id, email: user.email },
       planId,
       discountCode: parsed.data.discountCode,
+      startTrial: parsed.data.startTrial === true,
+      sale,
       immediateAccessConsentAt: consent.consentAt,
       ipAddress: getClientIp(req),
       deviceIdHash: hashDeviceId(ensureDeviceId(req, res)),

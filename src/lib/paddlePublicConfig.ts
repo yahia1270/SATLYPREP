@@ -54,3 +54,34 @@ export function parsePaddlePublicConfig(raw: unknown): PaddlePublicConfig {
   plans.sort((a, b) => PRO_PLAN_PERIODS.indexOf(a.key) - PRO_PLAN_PERIODS.indexOf(b.key));
   return { enabled: true, environment: r.environment, clientToken: r.clientToken, plans };
 }
+
+/** The automatic sale: percent off the first payment until it ends. No code to enter. */
+export interface PublicSale {
+  percent: number;
+  /** Paddle discount id, used for the discounted price preview. */
+  discountId: string;
+  /** When the sale ends (ISO), or null when it has no end date. */
+  endsAt: string | null;
+  title: string;
+}
+
+/** Reads the sale strictly; anything unexpected means no sale is shown. */
+export function parsePublicSale(raw: unknown): PublicSale | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.percent !== 'number' || !Number.isInteger(r.percent) || r.percent < 1 || r.percent > 90) return null;
+  if (typeof r.discountId !== 'string' || !/^dsc_[a-z0-9]+$/i.test(r.discountId)) return null;
+  let endsAt: string | null = null;
+  if (r.endsAt !== null && r.endsAt !== undefined) {
+    const t = typeof r.endsAt === 'string' ? new Date(r.endsAt).getTime() : NaN;
+    if (!Number.isFinite(t)) return null;
+    if (t <= Date.now()) return null;
+    endsAt = new Date(t).toISOString();
+  }
+  return {
+    percent: r.percent,
+    discountId: r.discountId,
+    endsAt,
+    title: typeof r.title === 'string' ? r.title.slice(0, 120) : '',
+  };
+}
