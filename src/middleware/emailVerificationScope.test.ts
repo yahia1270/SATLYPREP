@@ -95,14 +95,15 @@ test('unverified student can use normal authenticated endpoints', { skip }, asyn
   assert.equal(r.json.ok, true);
 });
 
-test('unverified student cannot create a Premium checkout (both endpoints)', { skip }, async () => {
+test('unverified student cannot create a Premium checkout', { skip }, async () => {
   const u = await makeUser('unver-pay', false);
   const t = token(u.uid, u.email, false);
-  for (const path of ['/api/payments/create', '/api/account/billing/checkout']) {
-    const r = await call(path, t, 'POST', { planId: '1m' });
-    assert.equal(r.status, 403, `${path}: ${JSON.stringify(r.json)}`);
-    assert.equal(r.json.code, 'EMAIL_NOT_VERIFIED');
-  }
+  const r = await call('/api/payments/create', t, 'POST', { planId: '1m' });
+  assert.equal(r.status, 403, JSON.stringify(r.json));
+  assert.equal(r.json.code, 'EMAIL_NOT_VERIFIED');
+  // The old Paymob checkout route is gone.
+  const old = await call('/api/account/billing/checkout', t, 'POST', { planId: '1m' });
+  assert.equal(old.status, 404, JSON.stringify(old.json));
 });
 
 test('unverified student cannot start the free trial', { skip }, async () => {
