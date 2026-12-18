@@ -30,7 +30,10 @@ test('a secret encrypted with TWO_FACTOR_ENCRYPTION_KEY stays readable after a "
 test('a tampered or foreign ciphertext is rejected instead of throwing', () => {
   const stored = encryptTotpSecret(generateTotpSecret());
   const [iv, tag, data] = stored.split('.');
-  const tampered = `${iv}.${tag}.${data.slice(0, -2)}00`;
+  // Flip the last byte (XOR, so it always changes: replacing it with a fixed "00" did nothing
+  // when the ciphertext already ended in 00, about 1 run in 256).
+  const last = (parseInt(data.slice(-2), 16) ^ 0xff).toString(16).padStart(2, '0');
+  const tampered = `${iv}.${tag}.${data.slice(0, -2)}${last}`;
   assert.equal(decryptTotpSecret(tampered), null);
 });
 
