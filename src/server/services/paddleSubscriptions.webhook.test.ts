@@ -320,7 +320,13 @@ test('webhook: a bad signature or a subscription we did not start changes nothin
   assert.equal(unknown.body.ignored, true);
   const renewal = await deliver(api, 'transaction.completed', { id: nextId('txn'), status: 'completed', subscription_id: subId });
   assert.equal(renewal.body.ignored, true);
-  assert.equal(await subRow(u.id), undefined);
+  // A new account already has its free plan row; it must stay free and unlinked.
+  const row = await subRow(u.id);
+  assert.ok(!row || (row.provider !== 'paddle' && row.externalSubscriptionId == null && row.plan === 'free'));
+  const { db, subscriptions, eq } = await mods();
+  const linked = await db.select().from(subscriptions).where(eq(subscriptions.externalSubscriptionId, subId));
+  assert.equal(linked.length, 0);
+  assert.equal((await paymentRows(u.id)).length, 0);
 });
 
 test('webhook: subscription.created naming our transaction links it too', { skip }, async () => {
