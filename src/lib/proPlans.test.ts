@@ -75,3 +75,18 @@ test('public checkout config: unknown plans, bad price ids and repeats are dropp
   assert.ok(parsed.enabled);
   if (parsed.enabled) assert.deepEqual(parsed.plans.map((p) => p.priceId), ['pri_01month']);
 });
+
+test('public checkout config: customerId for Paddle Retain is kept only when it is a ctm_ id', () => {
+  const base = {
+    enabled: true,
+    environment: 'production',
+    clientToken: 'live_token',
+    plans: [{ key: '1m', priceId: 'pri_01month', months: 1, trialDays: 3 }],
+  };
+  const withId = parsePaddlePublicConfig({ ...base, customerId: 'ctm_01abc' });
+  assert.equal(withId.enabled && withId.customerId, 'ctm_01abc');
+  for (const customerId of ['student@example.com', '42', '', null]) {
+    const cfg = parsePaddlePublicConfig({ ...base, customerId });
+    assert.equal(cfg.enabled && 'customerId' in cfg, false);
+  }
+});

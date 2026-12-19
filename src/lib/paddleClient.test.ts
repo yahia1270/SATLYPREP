@@ -68,3 +68,11 @@ test('Paddle.js is never loaded with a missing or unknown environment', async ()
     await assert.rejects(() => loadPaddle(env as never, 'test_token'), /not set up correctly/);
   }
 });
+
+test('retainCustomer: only a Paddle customer id becomes pwCustomer', async () => {
+  const { retainCustomer } = await import('./paddleClient.ts');
+  assert.deepEqual(retainCustomer('ctm_01abc'), { id: 'ctm_01abc' });
+  assert.equal(retainCustomer('student@example.com'), undefined);
+  assert.equal(retainCustomer('42'), undefined);
+  assert.equal(retainCustomer(null), undefined);
+});

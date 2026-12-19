@@ -21,6 +21,8 @@ export type PaddlePublicConfig =
       environment: 'sandbox' | 'production';
       clientToken: string;
       plans: PaddlePublicPlan[];
+      /** Signed-in student's Paddle customer id (ctm_...) for Paddle Retain, when they have one. */
+      customerId?: string;
     };
 
 const PRICE_ID = /^pri_[a-z0-9]+$/i;
@@ -52,7 +54,8 @@ export function parsePaddlePublicConfig(raw: unknown): PaddlePublicConfig {
   if (plans.length === 0) return { enabled: false };
   // Show plans in the order of src/lib/proPlans.ts.
   plans.sort((a, b) => PRO_PLAN_PERIODS.indexOf(a.key) - PRO_PLAN_PERIODS.indexOf(b.key));
-  return { enabled: true, environment: r.environment, clientToken: r.clientToken, plans };
+  const customerId = typeof r.customerId === 'string' && /^ctm_[a-z0-9]+$/i.test(r.customerId) ? r.customerId : undefined;
+  return { enabled: true, environment: r.environment, clientToken: r.clientToken, plans, ...(customerId ? { customerId } : {}) };
 }
 
 /** The automatic sale: percent off the first payment until it ends. No code to enter. */

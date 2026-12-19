@@ -69,7 +69,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
   useEffect(() => {
     if (!paddle.enabled) return;
     if (!paymentLinkTransactionId(window.location.search)) return;
-    loadPaddle(paddle.environment, paddle.clientToken).catch(() => {
+    loadPaddle(paddle.environment, paddle.clientToken, paddle.customerId).catch(() => {
       setError(`Checkout could not open. For payment issues, contact ${SUPPORT_EMAIL}.`);
     });
   }, [paddle]);
@@ -124,6 +124,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
       await openPaddleCheckout({
         environment: paddle.environment,
         clientToken: paddle.clientToken,
+        customerId: paddle.customerId,
         transactionId: res.paddleTransactionId,
         // The payment result page checks the payment with the server, then sends the student on.
         successUrl: `${window.location.origin}/payment-result/${res.paymentId}`,

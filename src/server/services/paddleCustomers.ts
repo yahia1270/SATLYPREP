@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { paddleCustomers, subscriptions } from '../../db/schema.ts';
 
@@ -101,4 +101,25 @@ export async function handlePaddleCustomerEvent(params: { data: Record<string, u
     .limit(1);
   if (linked) await linkPaddleCustomerToUser(db, customer.customerId, linked.userId);
   return { httpStatus: 200, body: { received: true, customer: true, linked: Boolean(linked) } };
+}
+
+/**
+ * The signed-in student's Paddle customer id (ctm_...), for Paddle Retain (`pwCustomer` in
+ * Paddle.Initialize). Only ids this server already linked to the student are used: the one on
+ * their Paddle subscription first, then the newest linked customer row. Null when there is none.
+ */
+export async function findPaddleCustomerIdForUser(userId: number): Promise<string | null> {
+  const [sub] = await db
+    .select({ customerId: subscriptions.externalCustomerId })
+    .from(subscriptions)
+    .where(and(eq(subscriptions.userId, userId), eq(subscriptions.provider, 'paddle')))
+    .limit(1);
+  if (sub?.customerId && CTM_ID.test(sub.customerId)) return sub.customerId;
+  const [row] = await db
+    .select({ customerId: paddleCustomers.customerId })
+    .from(paddleCustomers)
+    .where(eq(paddleCustomers.userId, userId))
+    .orderBy(desc(paddleCustomers.updatedAt))
+    .limit(1);
+  return row?.customerId && CTM_ID.test(row.customerId) ? row.customerId : null;
 }

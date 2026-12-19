@@ -23,6 +23,7 @@ import { getActivePromoForUser } from '../helpers/promos.ts';
 import { getActiveSaleForUser } from '../helpers/sale.ts';
 import { getSaleDiscountId } from '../services/paddleDiscounts.ts';
 import { getPaddleConfig } from '../services/paddleConfig.ts';
+import { findPaddleCustomerIdForUser } from '../services/paddleCustomers.ts';
 import {
   AuthRequest,
   optionalAuth,
@@ -95,7 +96,12 @@ router.get('/pricing', optionalAuth, async (req: AuthRequest, res) => {
     // Paddle is the only checkout. The browser asks Paddle.js for each plan's price in the
     // visitor's own currency, so no amounts are sent from here ({ enabled: false } when unset).
     const paddle = await getPaddlePublicPricing();
-    res.json({ paddle, sale: paddle.enabled ? await getPublicSale(req) : null });
+    // Paddle Retain: the signed-in student's Paddle customer id (ctm_...), never our own id or email.
+    const customerId = paddle.enabled && req.dbUser ? await findPaddleCustomerIdForUser(req.dbUser.id).catch(() => null) : null;
+    res.json({
+      paddle: paddle.enabled && customerId ? { ...paddle, customerId } : paddle,
+      sale: paddle.enabled ? await getPublicSale(req) : null,
+    });
   } catch (error) {
     console.error('Error in GET /api/account/pricing:', error);
     res.status(500).json({ error: 'Failed to load subscription pricing.' });

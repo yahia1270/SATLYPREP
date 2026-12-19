@@ -45,9 +45,11 @@ interface PaddleGlobal {
   Environment: { set: (env: PaddleEnvironmentName) => void };
   Initialize: (opts: {
     token: string;
+    pwCustomer?: { id: string };
     eventCallback?: (event: PaddleEvent) => void;
     checkout?: { settings: PaddleCheckoutSettings };
   }) => void;
+  Update?: (opts: { pwCustomer?: { id: string } }) => void;
   Checkout: { open: (opts: PaddleCheckoutOpenOptions) => void };
   PricePreview: (request: {
     items: Array<{ priceId: string; quantity: number }>;
@@ -63,6 +65,7 @@ declare global {
 
 let scriptRequest: Promise<PaddleGlobal> | null = null;
 let initializedToken: string | null = null;
+let initializedCustomerId: string | null = null;
 let eventListener: ((event: PaddleEvent) => void) | null = null;
 
 function loadScript(): Promise<PaddleGlobal> {
@@ -105,19 +108,36 @@ export function buildCheckoutSettings(params: { successUrl?: string; theme?: 'li
  * The default checkout settings are passed here too, so a payment link that Paddle.js opens by
  * itself (?_ptxn=txn_...) also uses the overlay and the one-page variant.
  */
-export async function loadPaddle(environment: PaddleEnvironmentName, clientToken: string): Promise<PaddleGlobal> {
+/** Paddle Retain's `pwCustomer`: only a real Paddle customer id (ctm_...), never our id or an email. */
+export function retainCustomer(customerId?: string | null): { id: string } | undefined {
+  return typeof customerId === 'string' && /^ctm_[a-z0-9]+$/i.test(customerId) ? { id: customerId } : undefined;
+}
+
+export async function loadPaddle(
+  environment: PaddleEnvironmentName,
+  clientToken: string,
+  customerId?: string | null
+): Promise<PaddleGlobal> {
   if (environment !== 'sandbox' && environment !== 'production') {
     throw new Error('Checkout is not set up correctly. Please try again later.');
   }
   const paddle = await loadScript();
+  const pwCustomer = retainCustomer(customerId);
   if (initializedToken === null) {
+    // Live (production) is Paddle.js's default; only sandbox is set explicitly.
     if (environment === 'sandbox') paddle.Environment.set('sandbox');
     paddle.Initialize({
       token: clientToken,
+      ...(pwCustomer ? { pwCustomer } : {}),
       checkout: { settings: buildCheckoutSettings() },
       eventCallback: (event) => eventListener?.(event),
     });
     initializedToken = clientToken;
+    initializedCustomerId = pwCustomer?.id ?? null;
+  } else if (pwCustomer && pwCustomer.id !== initializedCustomerId && typeof paddle.Update === 'function') {
+    // The student signed in after Paddle.js started: tell Retain who they are.
+    paddle.Update({ pwCustomer });
+    initializedCustomerId = pwCustomer.id;
   }
   return paddle;
 }
@@ -160,12 +180,13 @@ export function formattedTotalsByPriceId(result: PaddlePricePreviewResult): Reco
 export async function previewLocalizedPrices(params: {
   environment: PaddleEnvironmentName;
   clientToken: string;
+  customerId?: string | null;
   priceIds: string[];
   /** Preview the first payment with the automatic sale applied. */
   discountId?: string | null;
 }): Promise<Record<string, string>> {
   if (params.priceIds.length === 0) return {};
-  const paddle = await loadPaddle(params.environment, params.clientToken);
+  const paddle = await loadPaddle(params.environment, params.clientToken, params.customerId);
   const result = await paddle.PricePreview(buildPricePreviewRequest(params.priceIds, params.discountId));
   return formattedTotalsByPriceId(result);
 }
@@ -173,13 +194,14 @@ export async function previewLocalizedPrices(params: {
 export async function openPaddleCheckout(params: {
   environment: PaddleEnvironmentName;
   clientToken: string;
+  customerId?: string | null;
   transactionId: string;
   successUrl: string;
   email?: string | null;
   theme?: 'light' | 'dark';
   onEvent?: (event: PaddleEvent) => void;
 }): Promise<void> {
-  const paddle = await loadPaddle(params.environment, params.clientToken);
+  const paddle = await loadPaddle(params.environment, params.clientToken, params.customerId);
   setPaddleEventListener(params.onEvent ?? null);
   paddle.Checkout.open({
     transactionId: params.transactionId,

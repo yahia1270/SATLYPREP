@@ -19,6 +19,8 @@ export interface LocalizedPrices {
 export function useLocalizedPrices(paddle: PaddlePublicConfig, sale: PublicSale | null = null): LocalizedPrices {
   const environment = paddle.enabled ? paddle.environment : null;
   const clientToken = paddle.enabled ? paddle.clientToken : null;
+  // Paddle Retain: Paddle.js often starts here, so pass the signed-in student's Paddle customer id.
+  const customerId = paddle.enabled ? paddle.customerId ?? null : null;
   const priceKey = paddle.enabled ? paddle.plans.map((p) => p.priceId).join(',') : '';
   const saleDiscountId = sale?.discountId ?? null;
   const [state, setState] = useState<LocalizedPrices>({
@@ -36,12 +38,12 @@ export function useLocalizedPrices(paddle: PaddlePublicConfig, sale: PublicSale 
     let cancelled = false;
     setState((s) => ({ ...s, loading: true, error: null }));
     const priceIds = priceKey.split(',');
-    previewLocalizedPrices({ environment, clientToken, priceIds })
+    previewLocalizedPrices({ environment, clientToken, customerId, priceIds })
       .then(async (pricesByPriceId) => {
         // The sale price is optional: if Paddle can't preview it, the page shows the normal price
         // with no sale rather than a discount it can't back up.
         const salePricesByPriceId = saleDiscountId
-          ? await previewLocalizedPrices({ environment, clientToken, priceIds, discountId: saleDiscountId }).catch(() => ({}))
+          ? await previewLocalizedPrices({ environment, clientToken, customerId, priceIds, discountId: saleDiscountId }).catch(() => ({}))
           : {};
         if (!cancelled) setState({ pricesByPriceId, salePricesByPriceId, loading: false, error: null });
       })
@@ -58,7 +60,7 @@ export function useLocalizedPrices(paddle: PaddlePublicConfig, sale: PublicSale 
     return () => {
       cancelled = true;
     };
-  }, [environment, clientToken, priceKey, saleDiscountId]);
+  }, [environment, clientToken, customerId, priceKey, saleDiscountId]);
 
   return state;
 }
