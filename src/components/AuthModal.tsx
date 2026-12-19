@@ -25,6 +25,7 @@ export function AuthModal() {
     closeAuthModal,
     securityConfig,
     signInWithGoogle,
+    signInWithApple,
     emailSignIn,
     emailSignUp,
     requestPasswordReset,
@@ -93,7 +94,7 @@ export function AuthModal() {
     }
   };
 
-  const handleGoogle = async () => {
+  const handleOAuth = async (signIn: () => Promise<void>, label: string) => {
     if (mode === 'signup') {
       if (!legalAgreed) {
         setError('Please agree to the Terms & Conditions and Privacy Policy to create an account.');
@@ -104,13 +105,15 @@ export function AuthModal() {
     setBusy(true);
     setError(null);
     try {
-      await signInWithGoogle();
+      await signIn();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google sign-in failed.');
+      setError(err instanceof Error ? err.message : `${label} sign-in failed.`);
     } finally {
       setBusy(false);
     }
   };
+  const handleGoogle = () => handleOAuth(signInWithGoogle, 'Google');
+  const handleApple = () => handleOAuth(signInWithApple, 'Apple');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -325,6 +328,18 @@ export function AuthModal() {
                 />
               </svg>
               <span>Continue with Google</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={busy || (mode === 'signup' && !legalAgreed)}
+              onClick={handleApple}
+              className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl border border-slate-900 dark:border-white bg-slate-900 dark:bg-white hover:bg-slate-800 dark:hover:bg-slate-100 text-sm font-semibold text-white dark:text-slate-900 transition-colors disabled:opacity-50"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M16.37 12.78c-.03-2.6 2.12-3.85 2.22-3.91-1.21-1.77-3.09-2.01-3.76-2.04-1.6-.16-3.12.94-3.93.94-.81 0-2.06-.92-3.39-.89-1.74.03-3.35 1.01-4.25 2.57-1.81 3.14-.46 7.79 1.3 10.34.86 1.25 1.89 2.65 3.24 2.6 1.3-.05 1.79-.84 3.36-.84 1.57 0 2.01.84 3.38.81 1.4-.02 2.29-1.27 3.14-2.53.99-1.45 1.4-2.86 1.42-2.93-.03-.01-2.72-1.04-2.73-4.12ZM13.79 5.14c.71-.87 1.2-2.07 1.06-3.27-1.03.04-2.28.69-3.02 1.55-.66.77-1.24 2-1.09 3.18 1.15.09 2.33-.58 3.05-1.46Z" />
+              </svg>
+              <span>Continue with Apple</span>
             </button>
 
 

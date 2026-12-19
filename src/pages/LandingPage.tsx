@@ -77,7 +77,7 @@ const FEATURES: Array<{
 const STEPS = [
   {
     title: 'Create a free account',
-    body: 'Sign in with Google or your email. No card needed.',
+    body: 'Sign in with Google, Apple or your email. No card needed.',
   },
   {
     title: 'Practice and take tests',
