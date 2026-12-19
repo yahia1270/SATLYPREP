@@ -18,10 +18,8 @@ import {
   TimerOff,
   Pause,
   Maximize,
-  Bookmark,
   ChevronDown,
   ChevronUp,
-  MapPin,
   XCircle,
 } from 'lucide-react';
 import { isUpgradeRequiredError, peekStaleGet, useAuth } from '../context/AuthContext.tsx';
@@ -739,10 +737,11 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
     const eliminated = q ? eliminatedByQ[q.id] ?? [] : [];
     const calcDocked = isMath && desmosOpen;
     const studentName = profile?.displayName?.trim() || 'Student';
-    const pillButton =
-      'px-5 py-2 rounded-full bg-[#2f4fbf] hover:bg-[#2643a8] text-white text-sm font-semibold';
-    const dashedRule =
-      'shrink-0 h-[3px] bg-[repeating-linear-gradient(90deg,#2f4fbf_0_12px,transparent_12px_16px,#f5b700_16px_28px,transparent_28px_32px,#0f9d8a_32px_44px,transparent_44px_48px)]';
+    // SatlyPrep exam chrome: brand blue, squared-off buttons and a solid accent line,
+    // so the exam works like the real test without copying its look.
+    const navButton =
+      'inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-brand-blue hover:bg-blue-700 text-white text-sm font-semibold shadow-sm';
+    const accentRule = 'shrink-0 h-[3px] bg-gradient-to-r from-brand-blue via-brand-sky to-brand-violet';
 
     const toggleEliminated = (questionId: number, label: string) =>
       setEliminatedByQ((prev) => {
@@ -772,18 +771,15 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
               aria-label={`Question ${item.order}${isAns ? ', answered' : ', unanswered'}${
                 item.isMarkedForReview ? ', marked for review' : ''
               }${isCurr ? ', current' : ''}`}
-              className={`relative h-9 w-9 flex items-center justify-center text-sm font-bold tabular-nums transition-colors ${
+              className={`relative h-9 w-9 rounded-md flex items-center justify-center text-sm font-bold tabular-nums transition-colors ${
                 isAns
-                  ? 'bg-[#2f4fbf] text-white border border-[#2f4fbf]'
-                  : 'border border-dashed border-slate-500 text-[#2f4fbf] dark:text-blue-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
+                  ? 'bg-brand-blue text-white border border-brand-blue'
+                  : 'border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-brand-blue'
+              } ${isCurr ? 'ring-2 ring-offset-2 ring-brand-violet dark:ring-offset-slate-900' : ''}`}
             >
-              {isCurr && (
-                <MapPin className="absolute -top-4 left-1/2 -translate-x-1/2 h-3.5 w-3.5 fill-slate-900 text-slate-900 dark:fill-white dark:text-white" />
-              )}
               {item.order}
               {item.isMarkedForReview && (
-                <Bookmark className="absolute -top-1.5 -right-1.5 h-3.5 w-3.5 fill-rose-600 text-rose-600" />
+                <Flag className="absolute -top-1.5 -right-1.5 h-3.5 w-3.5 fill-amber-500 text-amber-500" />
               )}
             </button>
           );
@@ -794,13 +790,16 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
     const gridLegend = (
       <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-slate-600 dark:text-slate-300">
         <span className="inline-flex items-center gap-1.5">
-          <MapPin className="h-3.5 w-3.5 fill-slate-900 text-slate-900 dark:fill-white dark:text-white" /> Current
+          <span className="h-3.5 w-3.5 rounded-sm ring-2 ring-brand-violet" /> Current
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-3.5 w-3.5 border border-dashed border-slate-500" /> Unanswered
+          <span className="h-3.5 w-3.5 rounded-sm bg-brand-blue" /> Answered
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <Bookmark className="h-3.5 w-3.5 fill-rose-600 text-rose-600" /> For Review
+          <span className="h-3.5 w-3.5 rounded-sm border border-slate-300 dark:border-slate-600" /> Unanswered
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <Flag className="h-3.5 w-3.5 fill-amber-500 text-amber-500" /> Flagged
         </span>
       </div>
     );
@@ -820,20 +819,24 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
 
     const questionPane = q && (
       <div className="space-y-5">
-        <div className="flex items-center gap-3 bg-slate-100 dark:bg-slate-800/80 pr-2">
-          <span className="h-9 w-9 shrink-0 flex items-center justify-center bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold tabular-nums">
-            {q.order}
+        <div className="flex items-center gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+          <span className="h-8 px-2.5 shrink-0 rounded-lg flex items-center justify-center bg-brand-mist text-brand-blue dark:bg-slate-800 dark:text-blue-300 text-sm font-bold tabular-nums">
+            Q{q.order}
           </span>
           <button
             type="button"
             onClick={toggleReviewFlag}
             aria-pressed={q.isMarkedForReview}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:underline"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-sm font-medium transition-colors ${
+              q.isMarkedForReview
+                ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
           >
-            <Bookmark
-              className={`h-4 w-4 ${q.isMarkedForReview ? 'fill-rose-600 text-rose-600' : 'text-slate-700 dark:text-slate-300'}`}
+            <Flag
+              className={`h-4 w-4 ${q.isMarkedForReview ? 'fill-amber-500 text-amber-500' : 'text-slate-500 dark:text-slate-400'}`}
             />
-            Mark for Review
+            {q.isMarkedForReview ? 'Flagged' : 'Flag for review'}
           </button>
           <div className="ml-auto flex items-center gap-2">
             {profile?.role === 'admin' && (
@@ -853,7 +856,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                 title="Cross out answer choices"
                 className={`px-1.5 py-0.5 rounded border text-[11px] font-bold line-through decoration-2 ${
                   eliminatorOn
-                    ? 'border-[#2f4fbf] bg-[#2f4fbf] text-white'
+                    ? 'border-brand-blue bg-brand-blue text-white'
                     : 'border-slate-500 text-slate-700 dark:text-slate-200'
                 }`}
               >
@@ -862,7 +865,6 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
             )}
           </div>
         </div>
-        <div className="border-t border-dashed border-slate-300 dark:border-slate-700" />
 
         {layout === 'inline' && q.passageText && (
           <div className="text-[16px] leading-relaxed">
@@ -912,18 +914,18 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                     handleSelectAnswer(c.label);
                   }}
                   aria-pressed={selected}
-                  className={`relative flex-1 text-left rounded-lg transition-colors ${
+                  className={`relative flex-1 text-left rounded-xl border-2 p-3 transition-colors ${
                     selected
-                      ? 'border-[3px] border-[#2f4fbf] p-[10px]'
-                      : 'border border-slate-400 dark:border-slate-600 p-3 hover:border-slate-700 dark:hover:border-slate-400'
+                      ? 'border-brand-blue bg-blue-50/70 dark:bg-blue-950/30'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-brand-sky hover:bg-slate-50 dark:hover:bg-slate-900'
                   } ${crossed ? 'opacity-50' : ''}`}
                 >
                   <div className="flex items-center gap-3">
                     <span
-                      className={`h-7 w-7 rounded-full text-sm font-bold flex items-center justify-center shrink-0 border-2 ${
+                      className={`h-7 w-7 rounded-md text-sm font-bold flex items-center justify-center shrink-0 ${
                         selected
-                          ? 'bg-[#2f4fbf] border-[#2f4fbf] text-white'
-                          : 'border-slate-700 dark:border-slate-300 text-slate-800 dark:text-slate-100'
+                          ? 'bg-brand-blue text-white'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
                       }`}
                     >
                       {c.label}
@@ -956,7 +958,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                       aria-label={`Cross out choice ${c.label}`}
                       className="relative w-10 flex justify-center"
                     >
-                      <span className="h-6 w-6 rounded-full border border-slate-700 dark:border-slate-300 text-[11px] font-bold flex items-center justify-center">
+                      <span className="h-6 w-6 rounded-md border border-slate-500 dark:border-slate-400 text-[11px] font-bold flex items-center justify-center">
                         {c.label}
                       </span>
                       <span className="absolute top-1/2 left-1.5 right-1.5 h-px bg-slate-800 dark:bg-slate-200" />
@@ -994,7 +996,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
     return (
       <div className="fixed inset-0 z-[55] flex flex-col bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
         {/* Top bar */}
-        <header className="relative shrink-0 h-16 px-4 sm:px-8 flex items-center justify-between gap-4 bg-[#e6ecf8] dark:bg-slate-900">
+        <header className="relative shrink-0 h-16 px-4 sm:px-8 flex items-center justify-between gap-4 bg-white dark:bg-slate-900 shadow-sm">
           <div className="min-w-0">
             <div className="text-[15px] font-semibold truncate">
               {activeTest.modulePosition && activeTest.totalModulesInRun
@@ -1021,10 +1023,13 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
             ) : showTimer ? (
               <div
                 role="timer"
-                className={`text-xl font-bold tabular-nums leading-tight ${
-                  finalMinutes ? 'text-rose-600 dark:text-rose-400' : ''
+                className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-lg text-lg font-bold tabular-nums leading-tight ${
+                  finalMinutes
+                    ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400'
+                    : 'bg-brand-mist text-brand-navy dark:bg-slate-800 dark:text-slate-100'
                 }`}
               >
+                <Clock className="h-4 w-4" aria-hidden="true" />
                 {formatTimer(secondsLeft ?? 0)}
               </div>
             ) : (
@@ -1034,7 +1039,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
               <button
                 type="button"
                 onClick={() => setTimerHidden((h) => !h)}
-                className="mt-0.5 px-2.5 rounded-full border border-slate-500 text-[11px] font-semibold hover:bg-white/60 dark:hover:bg-slate-800"
+                className="mt-0.5 px-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-brand-blue hover:underline"
               >
                 {timerHidden ? 'Show' : 'Hide'}
               </button>
@@ -1048,8 +1053,8 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                   type="button"
                   onClick={() => setDesmosOpen((o) => !o)}
                   aria-pressed={desmosOpen}
-                  className={`flex flex-col items-center px-2 py-1 rounded text-[11px] font-medium hover:bg-white/60 dark:hover:bg-slate-800 ${
-                    desmosOpen ? 'text-[#2f4fbf] dark:text-blue-300' : ''
+                  className={`flex flex-col items-center px-2 py-1 rounded-lg text-[11px] font-medium hover:bg-slate-100 dark:hover:bg-slate-800 ${
+                    desmosOpen ? 'text-brand-blue bg-brand-mist dark:text-blue-300 dark:bg-slate-800' : ''
                   }`}
                 >
                   <Calculator className="h-5 w-5" />
@@ -1104,7 +1109,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                   <button
                     type="button"
                     onClick={() => setDirectionsOpen(false)}
-                    className="px-4 py-1.5 rounded-full bg-[#fedb00] text-slate-900 text-sm font-semibold"
+                    className="px-4 py-1.5 rounded-lg bg-brand-blue hover:bg-blue-700 text-white text-sm font-semibold"
                   >
                     Close
                   </button>
@@ -1113,7 +1118,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
             </>
           )}
         </header>
-        <div aria-hidden="true" className={dashedRule} />
+        <div aria-hidden="true" className={accentRule} />
 
         {transitionBanner && (
           <div className="shrink-0 bg-blue-50 dark:bg-blue-950/40 px-4 py-2 text-center text-xs font-medium text-blue-800 dark:text-blue-200">
@@ -1169,8 +1174,8 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
         </main>
 
         {/* Bottom bar */}
-        <div aria-hidden="true" className={dashedRule} />
-        <footer className="relative shrink-0 h-16 px-4 sm:px-8 flex items-center justify-between gap-3 bg-[#e6ecf8] dark:bg-slate-900">
+        <div aria-hidden="true" className={accentRule} />
+        <footer className="relative shrink-0 h-16 px-4 sm:px-8 flex items-center justify-between gap-3 bg-brand-cloud dark:bg-slate-900">
           <div className="text-sm font-semibold truncate max-w-[30%]">{studentName}</div>
 
           {!reviewPageOpen && q && (
@@ -1178,7 +1183,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
               type="button"
               onClick={() => setNavigatorOpen((o) => !o)}
               aria-expanded={navigatorOpen}
-              className="absolute left-1/2 -translate-x-1/2 inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-sm font-semibold tabular-nums whitespace-nowrap"
+              className="absolute left-1/2 -translate-x-1/2 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:border-brand-blue text-sm font-semibold tabular-nums whitespace-nowrap shadow-sm"
             >
               Question {q.order} of {activeTest.questions.length}
               <ChevronUp className={`h-4 w-4 transition-transform ${navigatorOpen ? '' : 'rotate-180'}`} />
@@ -1188,10 +1193,10 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
           <div className="flex items-center gap-2">
             {reviewPageOpen ? (
               <>
-                <button type="button" onClick={() => setReviewPageOpen(false)} className={pillButton}>
+                <button type="button" onClick={() => setReviewPageOpen(false)} className={navButton}>
                   Back
                 </button>
-                <button type="button" onClick={() => setConfirmOpen(true)} className={pillButton}>
+                <button type="button" onClick={() => setConfirmOpen(true)} className={navButton}>
                   Next
                 </button>
               </>
@@ -1201,7 +1206,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                   <button
                     type="button"
                     onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
-                    className={pillButton}
+                    className={navButton}
                   >
                     Back
                   </button>
@@ -1209,7 +1214,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                 <button
                   type="button"
                   onClick={() => (isLastQuestion ? setReviewPageOpen(true) : setCurrentIdx((i) => i + 1))}
-                  className={pillButton}
+                  className={navButton}
                 >
                   Next
                 </button>
@@ -1250,7 +1255,7 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
                       setNavigatorOpen(false);
                       setReviewPageOpen(true);
                     }}
-                    className="px-4 py-1.5 rounded-full border-2 border-[#2f4fbf] text-[#2f4fbf] dark:text-blue-300 dark:border-blue-400 text-sm font-semibold hover:bg-blue-50 dark:hover:bg-blue-950/40"
+                    className="px-4 py-1.5 rounded-lg border-2 border-brand-blue text-brand-blue dark:text-blue-300 dark:border-blue-400 text-sm font-semibold hover:bg-blue-50 dark:hover:bg-blue-950/40"
                   >
                     Go to Review Page
                   </button>
