@@ -288,11 +288,11 @@ export function AuthModal() {
             />
             <span id="signup-legal-note">
               I agree to the{' '}
-              <a href="/#terms" target="_blank" rel="noopener" className="font-semibold text-blue-600 dark:text-blue-400 underline">
+              <a href="/terms" target="_blank" rel="noopener" className="font-semibold text-blue-600 dark:text-blue-400 underline">
                 Terms &amp; Conditions
               </a>{' '}
               and{' '}
-              <a href="/#privacy" target="_blank" rel="noopener" className="font-semibold text-blue-600 dark:text-blue-400 underline">
+              <a href="/privacy" target="_blank" rel="noopener" className="font-semibold text-blue-600 dark:text-blue-400 underline">
                 Privacy Policy
               </a>
               . I am 18 or older, or my parent or guardian has agreed to them for me.

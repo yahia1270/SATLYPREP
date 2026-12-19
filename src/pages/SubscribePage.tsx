@@ -363,7 +363,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
                   {IMMEDIATE_ACCESS_CONSENT_TEXT.replace(' Refunds then follow the Refund Policy.', '')} Refunds then
                   follow the{' '}
                   <a
-                    href="/#refund-policy"
+                    href="/refund-policy"
                     target="_blank"
                     rel="noopener"
                     className="font-semibold text-blue-600 dark:text-blue-400 underline"

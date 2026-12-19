@@ -4,12 +4,12 @@ import { resolveSiteUrl } from '../lib/siteUrl.ts';
 /**
  * robots.txt and sitemap.xml, built from SITE_URL (see src/lib/siteUrl.ts and docs/SEO.md).
  *
- * The app is a single page: every screen (Terms, Privacy, Refund Policy, Contact, the dashboard…)
- * lives after a "#" in the address. Search engines drop everything after "#", so to them the whole
- * site is the home page. The sitemap therefore lists only real addresses that anyone may open:
- * the home page. Signed-in screens, Admin and the checkout return page are never listed.
+ * The app is a single page: most screens live after a "#" in the address, which search engines
+ * drop. The sitemap therefore lists only real addresses that anyone may open: the home page and
+ * the legal pages, which the server answers with their full text (src/server/legalPages.tsx).
+ * Signed-in screens, Admin and the checkout return page are never listed.
  */
-export const SITEMAP_PATHS = ['/'] as const;
+export const SITEMAP_PATHS = ['/', '/terms', '/privacy', '/refund-policy', '/contact'] as const;
 
 /** Real paths that only make sense for a signed-in buyer and should not be crawled. */
 export const ROBOTS_DISALLOWED_PATHS = ['/payment-result'] as const;

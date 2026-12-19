@@ -27,13 +27,16 @@
     <script src="/theme-init.js"></script>
   </head>
   <body>
-    <div id="root"></div>
-    <noscript>
+    <!-- Plain-HTML fallback: replaced by the app as soon as it starts. It keeps the legal links
+         readable by payment-provider reviews and crawlers that do not run JavaScript. -->
+    <div id="root"><main style="max-width:48rem;margin:0 auto;padding:2rem 1rem;font-family:system-ui,sans-serif">
       <h1>SatlyPrep: Digital SAT practice in one place</h1>
       <p>Practice questions by skill with explanations, timed FLASH sets, adaptive full-length practice tests, vocabulary and progress tracking. Free to start; Pro passes are one-time payments that never renew on their own.</p>
-      <p>Please turn on JavaScript to use SatlyPrep.</p>
-      <p><a href="/terms">Terms of Use</a> · <a href="/privacy">Privacy Policy</a> · <a href="/refund-policy">Refund Policy</a> · <a href="/contact">Contact us</a></p>
+      <nav aria-label="Legal and contact"><p><a href="/terms">Terms of Service</a> · <a href="/privacy">Privacy Policy</a> · <a href="/refund-policy">Refund Policy</a> · <a href="/contact">Contact us</a></p></nav>
       <p>SatlyPrep is an independent website and is not affiliated with or endorsed by the College Board. SAT® is a registered trademark of the College Board.</p>
+    </main></div>
+    <noscript>
+      <p style="text-align:center">Please turn on JavaScript to use SatlyPrep.</p>
     </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>

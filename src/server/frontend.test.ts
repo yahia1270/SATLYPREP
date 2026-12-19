@@ -178,6 +178,24 @@ test('production frontend: unknown pages get a real 404 with the app, known page
       assert.equal(r.headers.get('cache-control'), 'no-cache');
     }
 
+    // The legal pages are real addresses whose HTML already holds the document's text.
+    for (const [p, heading] of [
+      ['/terms', 'Terms &amp; Conditions'],
+      ['/privacy', 'Privacy Policy'],
+      ['/refund-policy', 'Refund Policy'],
+      ['/contact', 'Contact Us'],
+      ['/Terms/', 'Terms &amp; Conditions'],
+    ] as const) {
+      const r = await fetch(srv.base + p, { redirect: 'manual' });
+      assert.equal(r.status, 200, `${p} should be 200 (got ${r.status})`);
+      const body = await r.text();
+      assert.match(body, /<div id="root"><div/, `${p} should carry pre-rendered text`);
+      assert.ok(body.includes(`<h1`) && body.includes(heading), `${p} should show ${heading}`);
+      for (const link of ['/terms', '/privacy', '/refund-policy']) {
+        assert.ok(body.includes(`href="${link}"`), `${p} should link ${link}`);
+      }
+    }
+
     // A screen name typed as a path redirects to the screen.
     const typed = await fetch(srv.base + '/vocabulary/learn', { redirect: 'manual' });
     assert.equal(typed.status, 302);

@@ -33,7 +33,7 @@ const mail = (
 );
 
 const DocLink = ({ to, label }: { to: LegalDoc; label: string }) => (
-  <a href={`#${to}`} className="text-blue-600 dark:text-blue-400 underline">
+  <a href={`/${to}`} className="text-blue-600 dark:text-blue-400 underline">
     {label}
   </a>
 );
@@ -704,7 +704,7 @@ const CONTACT: Section[] = [
   },
 ];
 
-type LegalDoc = 'terms' | 'privacy' | 'refund-policy' | 'contact';
+export type LegalDoc = 'terms' | 'privacy' | 'refund-policy' | 'contact';
 
 const DOCS: Record<LegalDoc, { title: string; label: string; icon: React.ReactNode; sections: Section[] }> = {
   terms: { title: 'Terms & Conditions', label: 'Legal', icon: <FileText className="h-4 w-4" />, sections: TERMS },
@@ -713,7 +713,15 @@ const DOCS: Record<LegalDoc, { title: string; label: string; icon: React.ReactNo
   contact: { title: 'Contact Us', label: 'Support', icon: <Mail className="h-4 w-4" />, sections: CONTACT },
 };
 
-const DOC_ORDER: LegalDoc[] = ['terms', 'privacy', 'refund-policy', 'contact'];
+export const DOC_ORDER: LegalDoc[] = ['terms', 'privacy', 'refund-policy', 'contact'];
+
+/** Page titles, also used by the server when it pre-renders /terms, /privacy, /refund-policy and /contact. */
+export const LEGAL_DOC_TITLES: Record<LegalDoc, string> = {
+  terms: DOCS.terms.title,
+  privacy: DOCS.privacy.title,
+  'refund-policy': DOCS['refund-policy'].title,
+  contact: DOCS.contact.title,
+};
 
 export function LegalDocumentPage({
   doc,
@@ -743,7 +751,7 @@ export function LegalDocumentPage({
             <React.Fragment key={d}>
               {i > 0 && ' · '}
               <a
-                href={`#${d}`}
+                href={`/${d}`}
                 onClick={(e) => navLinkClick(e, () => onNavigate(d))}
                 className="text-blue-600 dark:text-blue-400 underline"
               >
@@ -758,7 +766,7 @@ export function LegalDocumentPage({
         <ol className="grid sm:grid-cols-2 gap-1">
           {sections.map((s) => (
             <li key={s.id}>
-              <a href={`#${doc}`} onClick={(e) => {
+              <a href={`#${doc}-${s.id}`} onClick={(e) => {
                 e.preventDefault();
                 document.getElementById(`${doc}-${s.id}`)?.scrollIntoView({ behavior: 'smooth' });
               }} className="text-slate-600 dark:text-slate-300 hover:text-blue-600">

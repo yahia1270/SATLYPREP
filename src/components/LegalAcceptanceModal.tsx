@@ -57,8 +57,8 @@ export function LegalAcceptanceModal() {
         <div className="grid sm:grid-cols-2 gap-2">
           {(
             [
-              ['#terms', 'Terms & Conditions'],
-              ['#privacy', 'Privacy Policy'],
+              ['terms', 'Terms & Conditions'],
+              ['privacy', 'Privacy Policy'],
             ] as const
           ).map(([href, label]) => (
             <a
