@@ -3,7 +3,6 @@ import { count, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import { newsAnnouncements, newsDismissals, users } from '../../db/schema.ts';
-import { normalizeDiscountCode } from '../../lib/discountCodes.ts';
 import type { NewsAnnouncementDTO } from '../../lib/newsTypes.ts';
 import type { TargetUserSummaryDTO } from '../../lib/surveyTypes.ts';
 import { normalizeTargetUserIds } from '../../lib/targeting.ts';
@@ -17,7 +16,6 @@ const newsPayloadSchema = z.object({
   body: z.string().trim().max(2000).default(''),
   badgeLabel: z.string().trim().min(1).max(40).default('News'),
   category: z.enum(['promo', 'news', 'update', 'alert']).default('promo'),
-  promoCode: z.string().trim().max(40).nullable().optional(),
   ctaLabel: z.string().trim().max(60).nullable().optional(),
   ctaRoute: z
     .enum(['none', 'subscribe', 'settings', 'question-bank', 'rush', 'tests', 'referral', 'planner'])
@@ -94,7 +92,6 @@ function serializeNewsRow(
     body: row.body,
     badgeLabel: row.badgeLabel,
     category: row.category as NewsAnnouncementDTO['category'],
-    promoCode: row.promoCode ?? null,
     ctaLabel: row.ctaLabel ?? null,
     ctaRoute: (row.ctaRoute || 'none') as NewsAnnouncementDTO['ctaRoute'],
     targetAudience: (row.targetAudience || 'all') as NewsAnnouncementDTO['targetAudience'],
@@ -192,7 +189,6 @@ router.post('/', async (req: AuthRequest, res) => {
       }
     }
 
-    const cleanPromo = d.promoCode ? normalizeDiscountCode(d.promoCode) : null;
     const now = new Date();
     const [created] = await db
       .insert(newsAnnouncements)
@@ -201,7 +197,8 @@ router.post('/', async (req: AuthRequest, res) => {
         body: d.body,
         badgeLabel: d.badgeLabel,
         category: d.category,
-        promoCode: cleanPromo || null,
+        // Discount codes are gone: the sale applies automatically at checkout.
+        promoCode: null,
         ctaLabel: d.ctaLabel?.trim() || null,
         ctaRoute: d.ctaRoute,
         targetAudience: d.targetAudience,
@@ -281,9 +278,8 @@ router.patch('/:id', async (req: AuthRequest, res) => {
     if (d.body !== undefined) updateSet.body = d.body;
     if (d.badgeLabel !== undefined) updateSet.badgeLabel = d.badgeLabel;
     if (d.category !== undefined) updateSet.category = d.category;
-    if (d.promoCode !== undefined) {
-      updateSet.promoCode = d.promoCode ? normalizeDiscountCode(d.promoCode) : null;
-    }
+    // Clears any code left on an item from before discount codes were removed.
+    updateSet.promoCode = null;
     if (d.ctaLabel !== undefined) updateSet.ctaLabel = d.ctaLabel?.trim() || null;
     if (d.ctaRoute !== undefined) updateSet.ctaRoute = d.ctaRoute;
     if (d.targetAudience !== undefined) updateSet.targetAudience = d.targetAudience;

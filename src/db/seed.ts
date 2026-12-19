@@ -1,7 +1,6 @@
 import { count, eq } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
-  discountCodes,
   domains,
   newsAnnouncements,
   rushSettings,
@@ -31,49 +30,27 @@ async function ensureAdminGateSeeded(): Promise<void> {
   await ensureAdminGateConfigured();
 }
 
-async function ensureDiscountsAndNewsSeeded(): Promise<void> {
-  const [{ value: existingDiscountCount }] = await db
-    .select({ value: count() })
-    .from(discountCodes);
-
-  // Never in production: deleting every code there must not bring back a live 50% code.
-  if (Number(existingDiscountCount) === 0 && process.env.NODE_ENV !== 'production') {
-    await db.insert(discountCodes).values({
-      code: 'WELCOME50',
-      description: 'Welcome Sale 50% Off',
-      discountType: 'percent',
-      discountValue: 50,
-      firstPurchaseOnly: true,
-      maxUsesPerUser: 1,
-      isActive: true,
-      startsAt: new Date(Date.now() - 60_000),
-      expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
-    });
-  }
-
+async function ensureSampleNewsSeeded(): Promise<void> {
   const [{ value: existingNewsCount }] = await db
     .select({ value: count() })
     .from(newsAnnouncements);
 
-  // Never in production either: this sample advertises the WELCOME50 code above, which production
-  // never seeds, so it would promise a discount that doesn't exist. It also came back on every
-  // restart after an administrator deleted all news.
+  // Never in production: it came back on every restart after an administrator deleted all news.
+  // Sales come from Admin -> Pricing -> Sale, so this sample promises no discount.
   if (Number(existingNewsCount) === 0 && process.env.NODE_ENV !== 'production') {
     await db.insert(newsAnnouncements).values({
-      title: 'Welcome Sale 50% off',
-      body: 'Unlock unlimited questions, FLASH timed drills, and full-length adaptive tests at 50% off with Pro.',
-      badgeLabel: '50% OFF',
-      category: 'promo',
-      promoCode: 'WELCOME50',
-      ctaLabel: 'Get 50% off',
-      ctaRoute: 'subscribe',
+      title: 'Welcome to SatlyPrep',
+      body: 'Practice by topic, take timed FLASH drills, and try a full-length adaptive test.',
+      badgeLabel: 'NEW',
+      category: 'news',
+      ctaLabel: 'Start practicing',
+      ctaRoute: 'question-bank',
       targetAudience: 'new_users',
       showToGuests: true,
       showAsPopup: false,
       showOnce: false,
       isActive: true,
       startsAt: new Date(Date.now() - 60_000),
-      // Ends with the WELCOME50 code it advertises.
       expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
     });
   }
@@ -82,7 +59,7 @@ async function ensureDiscountsAndNewsSeeded(): Promise<void> {
 async function runSeed(): Promise<void> {
   await ensureSchemaColumns();
   await ensureAdminGateSeeded();
-  await ensureDiscountsAndNewsSeeded();
+  await ensureSampleNewsSeeded();
   await ensureVocabSeeded();
 
   const [{ value: existingSubjectCount }] = await db

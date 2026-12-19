@@ -25,7 +25,6 @@ export interface NewsAnnouncementDTO {
   body: string;
   badgeLabel: string;
   category: NewsCategory;
-  promoCode: string | null;
   ctaLabel: string | null;
   ctaRoute: NewsCtaRoute;
   targetAudience: NewsTargetAudience;

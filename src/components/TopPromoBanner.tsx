@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Tag } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useCurrency } from '../hooks/useCurrency.ts';
-import { PENDING_PROMO_STORAGE_KEY } from './NewsPopupModal.tsx';
 import type { NavRoute } from './SidebarLayout.tsx';
 import { calculateTimeRemaining, type TimeRemaining } from '../lib/promoCountdown.ts';
 
@@ -48,14 +47,7 @@ export function TopPromoBanner({ onNavigate }: TopPromoBannerProps) {
     return null;
   }
 
-  const handleClaim = () => {
-    try {
-      window.localStorage.setItem(PENDING_PROMO_STORAGE_KEY, activePromo.code);
-    } catch {
-      // Ignore storage errors
-    }
-    onNavigate('subscribe');
-  };
+  const handleClaim = () => onNavigate('subscribe');
 
   const pad = (n: number) => n.toString().padStart(2, '0');
 
