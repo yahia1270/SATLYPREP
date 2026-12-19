@@ -168,9 +168,10 @@ const TERMS: Section[] = [
           This doesn’t limit any rights you have under consumer protection law.
         </li>
         <li>
-          Discount codes and referral rewards (free premium days) have no cash value, can’t be
-          exchanged or transferred, and may be cancelled if obtained by abuse (for example, fake
-          accounts).
+          A sale takes its stated percentage off your first payment only; renewals are charged at
+          the normal price. Sale discounts and referral rewards (free premium days) have no cash
+          value, can’t be exchanged or transferred, and may be cancelled if obtained by abuse (for
+          example, fake accounts).
         </li>
       </ul>
     ),
@@ -639,7 +640,7 @@ const REFUND: Section[] = [
       <ul>
         <li>The Premium access that came with the refunded purchase ends, and your account goes back to the free plan.</li>
         <li>
-          Discount codes and referral rewards (free premium days) have no cash value. We refund the
+          Sale discounts and referral rewards (free premium days) have no cash value. We refund the
           amount you actually paid.
         </li>
       </ul>

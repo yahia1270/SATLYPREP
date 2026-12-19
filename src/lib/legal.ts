@@ -3,8 +3,8 @@
  * document changes materially: every signed-in user is then asked to accept again (or delete
  * their account) before continuing.
  */
-export const LEGAL_DOCUMENTS_VERSION = '2026-12-16';
-export const LEGAL_EFFECTIVE_DATE_LABEL = 'December 16, 2026';
+export const LEGAL_DOCUMENTS_VERSION = '2026-12-19';
+export const LEGAL_EFFECTIVE_DATE_LABEL = 'December 19, 2026';
 export const LEGAL_CONTACT_EMAIL = 'satlysupport@gmail.com';
 
 /**
