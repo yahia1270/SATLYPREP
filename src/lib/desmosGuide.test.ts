@@ -42,3 +42,22 @@ test('resolves uploaded, direct, and embedded video/image media kinds accurately
     'https://player.vimeo.com/video/123456789'
   );
 });
+
+test('names the embed host for the click-to-play notice', async () => {
+  const { getVideoEmbedProvider } = await import('./desmosGuide.ts');
+  assert.equal(getVideoEmbedProvider(getVideoEmbedUrl('https://youtu.be/dQw4w9WgXcQ')), 'YouTube');
+  assert.equal(getVideoEmbedProvider(getVideoEmbedUrl('https://vimeo.com/123456789')), 'Vimeo');
+  assert.equal(
+    getVideoEmbedProvider(getVideoEmbedUrl('https://www.loom.com/share/0123456789abcdef0123456789abcdef')),
+    'Loom'
+  );
+  assert.equal(getVideoEmbedProvider('https://evil.example.com/embed/x'), null);
+  assert.equal(getVideoEmbedProvider(null), null);
+});
+
+test('adds autoplay only after the click, keeping the embed host', async () => {
+  const { withEmbedAutoplay } = await import('./desmosGuide.ts');
+  const url = withEmbedAutoplay('https://player.vimeo.com/video/123456789');
+  assert.equal(new URL(url).hostname, 'player.vimeo.com');
+  assert.equal(new URL(url).searchParams.get('autoplay'), '1');
+});
