@@ -98,8 +98,13 @@ import { consumeAuthTicket, issueAuthTicket } from '../helpers/authTickets.ts';
 import { ensureDeviceId, hashDeviceId } from '../helpers/deviceId.ts';
 import { isAppleSignInEnabled, checkNewNonPasswordAccount } from '../helpers/signInProviders.ts';
 import { isEmailConfigured, sendTransactionalEmail } from '../services/email.ts';
+import { countAdminPasskeys, deleteAllAdminPasskeys } from '../helpers/passkeys.ts';
+import passkeyRoutes from './passkeys.ts';
 
 const router = Router();
+
+// Administrator passkeys (WebAuthn): /api/auth/passkeys/*
+router.use('/passkeys', passkeyRoutes);
 
 export function sanitizeAccountUser<T extends Record<string, unknown>>(
   user: T
@@ -1014,6 +1019,8 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
       dbUser.role === 'admin' ? isAdminGateFresh(session) : true;
     const requiresAdminGate = dbUser.role === 'admin' && !adminGateVerified;
     const requiresTwoFactorEnrollment = dbUser.role === 'admin' && !dbUser.twoFactorEnabled;
+    const passkeysRegistered =
+      dbUser.role === 'admin' && dbUser.twoFactorEnabled ? await countAdminPasskeys(dbUser.id) : 0;
 
     res.json({
       user: sanitizeAccountUser(dbUser),
@@ -1030,6 +1037,7 @@ router.post('/session', sessionMintLimiter, async (req, res) => {
         adminGateVerified,
         requiresAdminGate,
         requiresTwoFactorEnrollment,
+        passkeysRegistered,
       },
     });
   } catch (error) {
@@ -1567,6 +1575,7 @@ router.post(
             updatedAt: new Date(),
           })
           .where(eq(users.id, user.id));
+        await deleteAllAdminPasskeys(user.id);
         return res.status(400).json({
           error: 'Two-factor authentication was automatically reset due to a server key update. Please sign in again and re-enable 2FA in Account Settings.',
           code: '2FA_KEY_RESET',
@@ -1692,6 +1701,8 @@ router.post(
           updatedAt: new Date(),
         })
         .where(eq(users.id, user.id));
+      // Passkeys only stand in for the authenticator code, so they go with it.
+      await deleteAllAdminPasskeys(user.id);
 
       void logSecurityEvent({
         eventType: 'ADMIN_2FA_DISABLED',

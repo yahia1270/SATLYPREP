@@ -19,6 +19,7 @@ import {
 import { auth } from '../lib/firebase.ts';
 import { validateStrongPassword } from '../lib/passwordPolicy.ts';
 import { useAuth } from '../context/AuthContext.tsx';
+import { AdminPasskeysPanel } from './AdminPasskeysPanel.tsx';
 
 interface ActiveSessionItem {
   id: number;
@@ -283,7 +284,7 @@ export function AccountSecuritySection() {
       setShowDisableForm(false);
       setBackupCodesOnce(null);
       await refreshAccount();
-      setSecFeedback('Two-factor authentication has been disabled on your admin account.');
+      setSecFeedback('Two-factor authentication has been disabled on your admin account. Any passkeys were removed.');
     } catch (err) {
       setSecError(err instanceof Error ? err.message : 'Unable to disable 2FA.');
     } finally {
@@ -752,6 +753,8 @@ export function AccountSecuritySection() {
               </button>
             </form>
           )}
+
+          {securityStatus.twoFactorEnabled && <AdminPasskeysPanel />}
         </div>
       )}
     </section>

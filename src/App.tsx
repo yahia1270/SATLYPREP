@@ -2,6 +2,7 @@ import React, { Suspense, useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  Fingerprint,
   KeyRound,
   Lock,
   LogOut,
@@ -128,6 +129,7 @@ function SatlyShell() {
     verifyEmailLoginCode,
     resendEmailLoginCode,
     verifyAdminTwoFactor,
+    verifyAdminPasskey,
     verifyAdminGate,
     sessionTimeoutWarningSeconds,
     sessionTimedOutNotice,
@@ -506,6 +508,26 @@ function SatlyShell() {
     }
   };
 
+  const handleVerifyWithPasskey = async () => {
+    setTwoFactorBusy(true);
+    setTwoFactorError(null);
+    try {
+      await verifyAdminPasskey();
+      setTwoFactorCode('');
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      setTwoFactorError(
+        name === 'NotAllowedError' || name === 'AbortError'
+          ? 'Passkey prompt was cancelled or timed out. Try again or use your authenticator code.'
+          : err instanceof Error
+            ? err.message
+            : 'Passkey verification failed.'
+      );
+    } finally {
+      setTwoFactorBusy(false);
+    }
+  };
+
   const handleVerifyAdminGateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adminGateCode.trim()) return;
@@ -835,6 +857,25 @@ function SatlyShell() {
               <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
                 {twoFactorError}
               </div>
+            )}
+
+            {(securityStatus.passkeysRegistered ?? 0) > 0 && (
+              <>
+                <button
+                  type="button"
+                  disabled={twoFactorBusy}
+                  onClick={handleVerifyWithPasskey}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-violet-300 dark:border-violet-800 bg-violet-50 dark:bg-violet-950/40 hover:bg-violet-100 dark:hover:bg-violet-900/40 disabled:opacity-50 text-violet-700 dark:text-violet-300 text-xs font-semibold transition-colors"
+                >
+                  <Fingerprint className="h-4 w-4" />
+                  <span>{twoFactorBusy ? 'Waiting for passkey...' : 'Use passkey (Windows Hello, Touch ID)'}</span>
+                </button>
+                <div className="flex items-center gap-3 text-[11px] text-slate-400">
+                  <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+                  <span>or enter a code</span>
+                  <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+                </div>
+              </>
             )}
 
             <div>

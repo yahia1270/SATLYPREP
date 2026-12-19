@@ -26,6 +26,8 @@
     "@neon/env": "^2.1.11",
     "@neon/realtime": "^0.2.2",
     "@neon/realtime-drizzle": "^0.2.0",
+    "@simplewebauthn/browser": "^14.2.0",
+    "@simplewebauthn/server": "^14.2.1",
     "@tailwindcss/vite": "^4.3.3",
     "@types/compression": "^1.8.1",
     "@types/nodemailer": "^8.0.2",

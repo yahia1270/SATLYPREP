@@ -704,6 +704,42 @@ export const DATABASE_RBAC_POLICY: TablePermissionRule[] = [
       'Shared rate-limit counters for every server instance; keys are SHA-256 hashes, so no IPs or emails are stored. No client endpoints.',
   },
   {
+    table: 'admin_passkeys',
+    category: 'Accounts & Auth',
+    student: {
+      read: 'None',
+      insert: 'None',
+      update: 'None',
+      delete: 'None',
+    },
+    admin: {
+      read: 'Own passkeys only (GET /api/auth/passkeys)',
+      insert: 'Own only, from a 2FA-verified session with the admin gate unlocked (POST /api/auth/passkeys/register/verify)',
+      update: 'System-only (sign counter and last use on verification)',
+      delete: 'Own only, from a 2FA-verified session (DELETE /api/auth/passkeys/:id); all removed when 2FA is disabled',
+    },
+    enforcementSummary:
+      'WebAuthn public keys for administrator passkey 2FA. Only public keys are stored. Usable only while authenticator-app 2FA stays enabled.',
+  },
+  {
+    table: 'webauthn_challenges',
+    category: 'Accounts & Auth',
+    student: {
+      read: 'None',
+      insert: 'None',
+      update: 'None',
+      delete: 'None',
+    },
+    admin: {
+      read: 'None (no admin endpoint)',
+      insert: 'System-only (passkey options endpoints, bound to the current session)',
+      update: 'None',
+      delete: 'System-only (consumed once on verification; expired rows removed)',
+    },
+    enforcementSummary:
+      'Single-use, 5-minute WebAuthn challenges bound to the sign-in session that requested them. No client read endpoints.',
+  },
+  {
     table: 'ended_sign_ins',
     category: 'Accounts & Auth',
     student: {

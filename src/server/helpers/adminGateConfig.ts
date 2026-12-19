@@ -169,6 +169,8 @@ export async function resetAdminTwoFactor(email: string): Promise<{ ok: boolean;
       updatedAt: new Date(),
     })
     .where(eq(users.id, user.id));
+  const { deleteAllAdminPasskeys } = await import('./passkeys.ts');
+  await deleteAllAdminPasskeys(user.id);
   await revokeAllUserSessions(user.id);
   await logSecurityEvent({
     eventType: 'ADMIN_2FA_RESET_BY_OPERATOR',
