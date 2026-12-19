@@ -4131,7 +4131,7 @@ router.delete('/users/:id', async (req: AuthRequest, res) => {
       req.query.blockResignup === 'true' || Boolean(req.body?.blockResignup);
     const reason =
       typeof req.body?.reason === 'string' && req.body.reason.trim()
-        ? req.body.reason.trim()
+        ? req.body.reason.trim().slice(0, 300)
         : 'Account deleted and blocked by administrator';
 
     const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
