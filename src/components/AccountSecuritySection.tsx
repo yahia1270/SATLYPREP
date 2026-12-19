@@ -99,6 +99,16 @@ export function AccountSecuritySection() {
   const hasGoogleProvider = Boolean(
     firebaseUser?.providerData?.some((p) => p.providerId === 'google.com')
   );
+  const hasAppleProvider = Boolean(
+    firebaseUser?.providerData?.some((p) => p.providerId === 'apple.com')
+  );
+  const providerLabel = [
+    hasGoogleProvider ? 'Google' : null,
+    hasAppleProvider ? 'Apple' : null,
+    hasPasswordProvider || (!hasGoogleProvider && !hasAppleProvider) ? 'Email & Password' : null,
+  ]
+    .filter(Boolean)
+    .join(' & ');
 
   const passwordCheck = validateStrongPassword(newPassword, {
     email: profile.email,
@@ -298,11 +308,7 @@ export function AccountSecuritySection() {
           <span className="text-slate-500 dark:text-slate-400">
             Provider:{' '}
             <span className="font-semibold text-slate-800 dark:text-slate-200">
-              {hasGoogleProvider && hasPasswordProvider
-                ? 'Google & Email'
-                : hasGoogleProvider
-                ? 'Google OAuth'
-                : 'Email & Password'}
+              {providerLabel}
             </span>
           </span>
           <span className="text-slate-300 dark:text-slate-700">|</span>

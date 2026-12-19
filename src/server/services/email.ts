@@ -2,6 +2,17 @@ import nodemailer from 'nodemailer';
 
 export const DEFAULT_SUPPORT_EMAIL = 'satlysupport@gmail.com';
 
+/** Plain text as a minimal HTML body: escaped, so text can never add markup or links. */
+export function textToHtml(text: string): string {
+  const escaped = text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+  return `<p>${escaped.replace(/\n/g, '<br/>')}</p>`;
+}
+
 export function normalizeSupportEmail(email?: string | null): string {
   const trimmed = String(email || '').trim().toLowerCase();
   if (!trimmed || !trimmed.includes('@')) {
@@ -86,7 +97,7 @@ export async function sendAdminSecurityEmail(params: {
           to: [targetEmail],
           subject: params.subject,
           text: params.text,
-          html: params.html || `<p>${params.text.replace(/\n/g, '<br/>')}</p>`,
+          html: params.html || textToHtml(params.text),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
@@ -125,7 +136,7 @@ export async function sendAdminSecurityEmail(params: {
           subject: params.subject,
           content: [
             { type: 'text/plain', value: params.text },
-            { type: 'text/html', value: params.html || `<p>${params.text.replace(/\n/g, '<br/>')}</p>` },
+            { type: 'text/html', value: params.html || textToHtml(params.text) },
           ],
         }),
       });
@@ -167,7 +178,7 @@ export async function sendAdminSecurityEmail(params: {
         to: targetEmail,
         subject: params.subject,
         text: params.text,
-        html: params.html || `<p>${params.text.replace(/\n/g, '<br/>')}</p>`,
+        html: params.html || textToHtml(params.text),
       });
       return { ok: true, provider: 'SMTP', messageId: info.messageId };
     } catch (err) {

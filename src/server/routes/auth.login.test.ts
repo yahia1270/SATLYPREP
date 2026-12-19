@@ -266,6 +266,16 @@ test('Google sign-up and sign-in are unchanged', { skip }, async () => {
   assert.equal((await call('/api/me-area', { bearer: tok })).status, 200);
 });
 
+test('Sign in with Apple creates an account, including with a private relay email', { skip }, async () => {
+  const uid = `test-${run}-apple`;
+  // "Hide my email" on Apple gives a private relay address; it is a real inbox, not a throwaway.
+  const tok = idToken(uid, `relay${run}@privaterelay.appleid.com`, { provider: 'apple.com' });
+  const s = await call('/api/auth/session', { bearer: tok, body: { forceNew: true } });
+  assert.equal(s.status, 200, JSON.stringify(s.json));
+  assert.ok(await userByUid(uid));
+  assert.equal((await call('/api/me-area', { bearer: tok })).status, 200);
+});
+
 // ---------- Trial abuse: throwaway emails and logged bot-check failures ----------
 
 async function auditRows(eventType: string, email: string) {

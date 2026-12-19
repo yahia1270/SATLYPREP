@@ -25,7 +25,7 @@ interface StudyPlan {
 }
 
 export function StudyPlannerPage() {
-  const { profile, apiFetch, signInWithGoogle } = useAuth();
+  const { profile, apiFetch, openAuthModal } = useAuth();
   const [plan, setPlan] = useState<StudyPlan>({
     title: 'My Digital SAT Study Plan',
     targetDate: null,
@@ -159,11 +159,11 @@ export function StudyPlannerPage() {
           Organize weekly Digital SAT practice targets across Reading &amp; Writing and Math, synced to your account.
         </p>
         <button
-          onClick={signInWithGoogle}
+          onClick={() => openAuthModal('signin')}
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"
         >
           <LogIn className="h-4 w-4" />
-          <span>Sign in with Google</span>
+          <span>Sign in</span>
         </button>
       </div>
     );

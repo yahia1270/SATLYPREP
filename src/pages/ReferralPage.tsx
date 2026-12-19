@@ -93,7 +93,7 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
     pendingReferralCode,
     apiFetch,
     refreshAccount,
-    signInWithGoogle,
+    openAuthModal,
   } = useAuth();
 
   const [data, setData] = useState<ReferralDashboardData | null>(null);
@@ -312,17 +312,17 @@ export function ReferralPage({ onNavigate }: ReferralPageProps) {
               Invite Friends &amp; You Both Get Pro
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
-              Sign in with Google to get your personal invite link. Up to {REFERRAL_MAX_PER_USER} friends can join—and when a friend signs up
+              Sign in to get your personal invite link. Up to {REFERRAL_MAX_PER_USER} friends can join—and when a friend signs up
               {guestReqQuestions > 0 ? ` and solves ${guestReqQuestions} questions` : ''}, you both earn +{guestRewardDays} days of SatlyPrep Pro!
             </p>
           </div>
           <button
             type="button"
-            onClick={signInWithGoogle}
+            onClick={() => openAuthModal('signin')}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors"
           >
             <LogIn className="h-4 w-4" />
-            <span>Sign in with Google</span>
+            <span>Sign in</span>
           </button>
         </div>
       </div>

@@ -49,8 +49,22 @@ Authentication → Settings → Password policy. Mirror the app's policy (`src/l
 
 ### 2.3 Sign-in providers — CONSOLE
 Authentication → Sign-in method:
-- Keep **Email/Password** and **Google** only. Disable Anonymous, Phone, Email link (passwordless)
-  and any other provider the app does not use (each is extra attack surface).
+- Keep **Email/Password**, **Google** and **Apple** only. Disable Anonymous, Phone, Email link
+  (passwordless) and any other provider the app does not use (each is extra attack surface). The
+  server refuses new accounts from any other method (`src/server/helpers/signInProviders.ts`).
+- **Apple** ("Continue with Apple" in the sign-in window) needs, from an Apple Developer account
+  (Certificates, Identifiers & Profiles):
+  1. An App ID with **Sign in with Apple** enabled.
+  2. A **Services ID** (for example `com.satlyprep.web`) with Sign in with Apple enabled. Under its
+     configuration, add the site domain(s) and the return URL that Firebase shows when you enable
+     Apple: `https://<project-id>.firebaseapp.com/__/auth/handler`.
+  3. A **Key** with Sign in with Apple enabled: note its Key ID and download the `.p8` file.
+  Then in Firebase → Authentication → Sign-in method → Apple, enter the Services ID, Apple Team ID,
+  Key ID and the private key. Until this is done the button shows a "not enabled" error.
+- Apple's "Hide my email" gives the account a `@privaterelay.appleid.com` address. Apple forwards
+  mail to it only from senders registered in the Apple Developer account (Services → Sign in with
+  Apple for Email Communication): register the domain and sender address in `EMAIL_FROM`, or
+  verification codes and receipts will not reach those students.
 - Settings → User account linking: keep **"Link accounts that use the same email"** (one account
   per email). The database also enforces one account per normalized email (unique index on
   `lower(email)`) once the P2-5 change is merged.
@@ -136,6 +150,6 @@ node scripts/ci-storage-rules.mjs
 ## 5. Verification checklist (after configuring)
 - [ ] Firebase sign-up with an existing email returns a generic error (enumeration protection).
 - [ ] Creating an account directly with a 6-character password is refused by Firebase.
-- [ ] Only Email/Password and Google appear as enabled providers.
+- [ ] Only Email/Password, Google and Apple appear as enabled providers.
 - [ ] `firebase deploy --only storage,firestore:rules` succeeded; the Rules playground denies a signed-in read of any Storage path and any Firestore document.
 - [ ] App Check dashboard shows verified requests before any enforcement is switched on.

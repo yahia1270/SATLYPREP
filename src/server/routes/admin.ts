@@ -113,6 +113,7 @@ import {
 } from '../helpers/examBuilder.ts';
 import { recordSubscriptionHistoryEntry, wasActivationRejected } from '../services/paymentActivation.ts';
 import { isPaddlePayment } from '../services/paddle.ts';
+import { cancelPaddleSubscriptionImmediately } from '../services/paddleSubscriptions.ts';
 import adminSurveysRouter from './adminSurveys.ts';
 import adminNewsRouter from './adminNews.ts';
 import { adminStudentGradesRouter, parseAndValidateImageDataUrl } from './studentGrades.ts';
@@ -4131,7 +4132,7 @@ router.delete('/users/:id', async (req: AuthRequest, res) => {
       req.query.blockResignup === 'true' || Boolean(req.body?.blockResignup);
     const reason =
       typeof req.body?.reason === 'string' && req.body.reason.trim()
-        ? req.body.reason.trim()
+        ? req.body.reason.trim().slice(0, 300)
         : 'Account deleted and blocked by administrator';
 
     const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
@@ -4867,8 +4868,14 @@ router.post('/payments/:id/refund', requireAdmin2faForSensitive('issue refunds')
 
     // This records the refund and removes Pro here. The money itself goes back from the payment
     // provider's dashboard: Paddle for current payments, Paymob for payments made before Paddle.
+    // A refunded student must not be charged again: stop their auto-renewing Paddle plan now,
+    // otherwise the next renewal would charge them and switch Pro back on.
+    let renewalStopped = false;
+    if (payment.userId !== null && isPaddlePayment(payment)) {
+      renewalStopped = await cancelPaddleSubscriptionImmediately(payment.userId);
+    }
     const providerNote = isPaddlePayment(payment)
-      ? 'Recorded here. Send the money back from the Paddle dashboard (Transactions, Refund).'
+      ? `Recorded here${renewalStopped ? ' and the auto-renewing plan was stopped in Paddle' : ''}. Send the money back from the Paddle dashboard (Transactions, Refund).`
       : 'Recorded here. This is an older Paymob payment: send the money back from the Paymob dashboard.';
 
     const now = new Date();
@@ -4983,10 +4990,11 @@ router.post('/payments/:id/refund', requireAdmin2faForSensitive('issue refunds')
         amountCents: payment.amountCents,
         externalInvoiceId: payment.externalInvoiceId,
         actorAdminId: req.dbUser?.id,
+        renewalStopped,
       },
     });
 
-    res.json({ payment: updatedPayment, subscriptionRevoked: true, providerNote });
+    res.json({ payment: updatedPayment, subscriptionRevoked: true, renewalStopped, providerNote });
   } catch (error) {
     console.error('Error refunding payment:', error);
     res.status(500).json({ error: 'Failed to refund payment.' });

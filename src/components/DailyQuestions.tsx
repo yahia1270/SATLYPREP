@@ -398,7 +398,7 @@ export function DailyChallengePopup() {
 }
 
 export function DailyQuestionsSection() {
-  const { loading: authLoading, profile, apiFetch, signInWithGoogle } = useAuth();
+  const { loading: authLoading, profile, apiFetch, signInWithGoogle, openAuthModal } = useAuth();
   const [daily, setDaily] = useState<DailyQuestionsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [launching, setLaunching] = useState(false);
@@ -517,7 +517,7 @@ export function DailyQuestionsSection() {
           ) : (
             <button
               type="button"
-              onClick={signInWithGoogle}
+              onClick={() => openAuthModal('signin')}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shrink-0"
             >
               <LogIn className="h-3.5 w-3.5" />

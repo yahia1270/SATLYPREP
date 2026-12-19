@@ -443,7 +443,7 @@ export function QuestionBankHomePage({ onNavigate }: QuestionBankHomePageProps) 
           <div className="h-44 flex items-center justify-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 text-center px-6">
             {profile
               ? 'Answer some questions and your chart will show up here.'
-              : 'Sign in with Google to see your daily right and wrong answers.'}
+              : 'Sign in to see your daily right and wrong answers.'}
           </div>
         )}
       </section>

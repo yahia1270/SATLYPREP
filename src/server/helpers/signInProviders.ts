@@ -9,7 +9,7 @@ import { DISPOSABLE_EMAIL_MESSAGE, isDisposableEmailDomain } from '../../lib/ema
  * these. If someone turns on another Firebase method (anonymous, phone, a custom token…) or it is
  * on by accident, a token from it can't quietly create accounts that skip sign-up checks.
  */
-export const ALLOWED_SIGN_IN_PROVIDERS: ReadonlySet<string> = new Set(['password', 'google.com']);
+export const ALLOWED_SIGN_IN_PROVIDERS: ReadonlySet<string> = new Set(['password', 'google.com', 'apple.com']);
 
 export function isAllowedSignInProvider(provider: unknown): boolean {
   return typeof provider === 'string' && ALLOWED_SIGN_IN_PROVIDERS.has(provider);
@@ -20,7 +20,7 @@ export type NewAccountRefusal =
   | { code: 'DISPOSABLE_EMAIL_NOT_ALLOWED'; status: 403; error: string };
 
 export const SIGN_IN_METHOD_MESSAGE =
-  'This sign-in method is not supported. Please sign in with email and password or Google.';
+  'This sign-in method is not supported. Please sign in with email and password, Google or Apple.';
 
 /**
  * Checks for a non-password sign-in (password accounts already need a register ticket).

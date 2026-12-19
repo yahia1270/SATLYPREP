@@ -40,7 +40,7 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
     apiFetch,
     refreshPricing,
     sale,
-    signInWithGoogle,
+    signInWithGoogle, openAuthModal,
   } = useAuth();
 
   useEffect(() => {
@@ -378,11 +378,11 @@ export function SubscribePage({ onNavigate }: SubscribePageProps) {
             {!profile ? (
               <button
                 type="button"
-                onClick={signInWithGoogle}
+                onClick={() => openAuthModal('signin')}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors"
               >
                 <ShieldCheck className="h-4 w-4" />
-                <span>Sign in with Google to subscribe</span>
+                <span>Sign in to subscribe</span>
               </button>
             ) : checkoutOff ? (
               <a

@@ -8,7 +8,7 @@ interface DailyGoalBarProps {
 }
 
 export function DailyGoalBar({ variant = 'card', className = '' }: DailyGoalBarProps) {
-  const { profile, usage, isPremium, apiFetch, refreshAccount, signInWithGoogle } = useAuth();
+  const { profile, usage, isPremium, apiFetch, refreshAccount, openAuthModal } = useAuth();
   const [editing, setEditing] = useState(false);
   const [draftGoal, setDraftGoal] = useState<number>(profile?.dailyQuestionGoal ?? 15);
   const [saving, setSaving] = useState(false);
@@ -44,7 +44,7 @@ export function DailyGoalBar({ variant = 'card', className = '' }: DailyGoalBarP
         </div>
         <button
           type="button"
-          onClick={signInWithGoogle}
+          onClick={() => openAuthModal('signin')}
           className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
         >
           Sign in

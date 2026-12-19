@@ -27,6 +27,7 @@ import {
   hasReachedReferralCap,
 } from '../helpers/referralRewards.ts';
 import { emailLookupKeys } from '../helpers/dataRetention.ts';
+import { createRateLimiter } from '../middleware/rateLimit.ts';
 
 const router = Router();
 
@@ -90,8 +91,16 @@ async function generateUniqueInviteCodeForUser(
   });
 }
 
+// Signed-out callers can reach this, and a hit reveals the referrer's display name: cap guessing.
+const validateCodeLimiter = createRateLimiter({
+  bucket: 'referral-code-validate',
+  windowMs: 15 * 60 * 1000,
+  maxAttempts: 60,
+  message: 'Too many invite code checks. Please wait a few minutes and try again.',
+});
+
 // Public preview endpoint for validating an invite code before sign-in
-router.get('/validate/:code', async (req, res) => {
+router.get('/validate/:code', validateCodeLimiter, async (req, res) => {
   try {
     const cleanCode = normalizeReferralCode(req.params.code);
     if (!isValidReferralCodeFormat(cleanCode)) {
