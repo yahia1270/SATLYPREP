@@ -70,6 +70,44 @@ export async function ensureSchemaColumns(): Promise<void> {
         sql`CREATE INDEX IF NOT EXISTS "ended_sign_ins_ended_at_idx" ON "ended_sign_ins" ("ended_at");`
       );
       await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "admin_passkeys" (
+          "id" serial PRIMARY KEY NOT NULL,
+          "user_id" integer NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
+          "credential_id" text NOT NULL,
+          "public_key" text NOT NULL,
+          "counter" bigint DEFAULT 0 NOT NULL,
+          "transports_json" jsonb DEFAULT '[]'::jsonb NOT NULL,
+          "device_type" text DEFAULT 'singleDevice' NOT NULL,
+          "backed_up" boolean DEFAULT false NOT NULL,
+          "name" text DEFAULT 'Passkey' NOT NULL,
+          "created_at" timestamp DEFAULT now() NOT NULL,
+          "last_used_at" timestamp
+        );
+      `);
+      await db.execute(
+        sql`CREATE UNIQUE INDEX IF NOT EXISTS "admin_passkeys_credential_id_idx" ON "admin_passkeys" ("credential_id");`
+      );
+      await db.execute(
+        sql`CREATE INDEX IF NOT EXISTS "admin_passkeys_user_idx" ON "admin_passkeys" ("user_id");`
+      );
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "webauthn_challenges" (
+          "id" serial PRIMARY KEY NOT NULL,
+          "session_id" integer NOT NULL REFERENCES "user_sessions"("id") ON DELETE CASCADE,
+          "user_id" integer NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
+          "purpose" text NOT NULL,
+          "challenge" text NOT NULL,
+          "created_at" timestamp DEFAULT now() NOT NULL,
+          "expires_at" timestamp NOT NULL
+        );
+      `);
+      await db.execute(
+        sql`CREATE INDEX IF NOT EXISTS "webauthn_challenges_session_idx" ON "webauthn_challenges" ("session_id", "purpose");`
+      );
+      await db.execute(
+        sql`CREATE INDEX IF NOT EXISTS "webauthn_challenges_expires_idx" ON "webauthn_challenges" ("expires_at");`
+      );
+      await db.execute(sql`
         CREATE TABLE IF NOT EXISTS "rate_limit_buckets" (
           "bucket" text NOT NULL,
           "key_hash" text NOT NULL,

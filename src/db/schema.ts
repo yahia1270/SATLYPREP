@@ -142,6 +142,54 @@ export const endedSignIns = pgTable(
   ]
 );
 
+// Administrator passkeys (WebAuthn): a second way to pass admin two-factor verification, for
+// example with Windows Hello on a PC. Only the public key is stored. A passkey works only while
+// the admin's authenticator-app 2FA stays enabled; that 2FA and its backup codes are the recovery.
+export const adminPasskeys = pgTable(
+  'admin_passkeys',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    credentialId: text('credential_id').notNull(), // base64url
+    publicKey: text('public_key').notNull(), // base64url COSE public key
+    counter: bigint('counter', { mode: 'number' }).notNull().default(0),
+    transportsJson: jsonb('transports_json').$type<string[]>().notNull().default([]),
+    deviceType: text('device_type').notNull().default('singleDevice'),
+    backedUp: boolean('backed_up').notNull().default(false),
+    name: text('name').notNull().default('Passkey'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    lastUsedAt: timestamp('last_used_at'),
+  },
+  (table) => [
+    uniqueIndex('admin_passkeys_credential_id_idx').on(table.credentialId),
+    index('admin_passkeys_user_idx').on(table.userId),
+  ]
+);
+
+// Single-use WebAuthn challenges, bound to the sign-in session that asked for them.
+export const webauthnChallenges = pgTable(
+  'webauthn_challenges',
+  {
+    id: serial('id').primaryKey(),
+    sessionId: integer('session_id')
+      .references(() => userSessions.id, { onDelete: 'cascade' })
+      .notNull(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    purpose: text('purpose').notNull(), // 'register' | 'authenticate'
+    challenge: text('challenge').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+  },
+  (table) => [
+    index('webauthn_challenges_session_idx').on(table.sessionId, table.purpose),
+    index('webauthn_challenges_expires_idx').on(table.expiresAt),
+  ]
+);
+
 export const rateLimitBuckets = pgTable(
   'rate_limit_buckets',
   {

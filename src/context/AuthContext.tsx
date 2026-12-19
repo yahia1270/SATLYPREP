@@ -76,6 +76,8 @@ export interface SecurityStatus {
   adminGateVerified: boolean;
   requiresAdminGate: boolean;
   backupCodesRemaining: number;
+  /** Admin passkeys (WebAuthn) that can stand in for the authenticator code. */
+  passkeysRegistered?: number;
 }
 
 export interface AccountSubscription {
@@ -208,6 +210,8 @@ interface AuthContextValue {
     usedBackupCode: boolean;
     remainingBackupCodesCount: number;
   }>;
+  /** Passes the admin 2FA step with a passkey (e.g. Windows Hello) instead of a code. */
+  verifyAdminPasskey: () => Promise<void>;
   verifyAdminGate: (code: string) => Promise<void>;
   lockAdminSession: () => Promise<void>;
   sessionPolicy: SessionPolicyDTO;
@@ -1267,6 +1271,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   };
 
+  const verifyAdminPasskey = async () => {
+    const { startAuthentication } = await import('@simplewebauthn/browser');
+    const { options } = await apiFetch<{
+      options: Parameters<typeof startAuthentication>[0]['optionsJSON'];
+    }>('/api/auth/passkeys/authenticate/options', { method: 'POST' });
+    const response = await startAuthentication({ optionsJSON: options });
+    const result = await apiFetch<{ verified: boolean; csrfToken?: string }>(
+      '/api/auth/passkeys/authenticate/verify',
+      { method: 'POST', body: JSON.stringify({ response }) }
+    );
+    if (result.csrfToken) {
+      csrfTokenRef.current = result.csrfToken;
+    }
+    await refreshAccount();
+  };
+
   const verifyAdminGate = async (code: string) => {
     const data = await apiFetch<{
       verified: boolean;
@@ -1545,6 +1565,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         verifyEmailLoginCode,
         resendEmailLoginCode,
         verifyAdminTwoFactor,
+        verifyAdminPasskey,
         verifyAdminGate,
         lockAdminSession,
         sessionPolicy,

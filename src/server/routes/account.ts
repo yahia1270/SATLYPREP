@@ -78,6 +78,7 @@ import {
   TRIAL_HOUSEHOLD_LIMIT,
 } from '../helpers/trialService.ts';
 import { deleteAccountWithCleanup } from '../helpers/dataRetention.ts';
+import { countAdminPasskeys } from '../helpers/passkeys.ts';
 
 const router = Router();
 router.use('/referrals', referralsRouter);
@@ -163,6 +164,8 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
     const adminGateVerified =
       user.role === 'admin' ? Boolean(req.dbSession && req.adminGateVerified) : true;
     const requiresAdminGate = user.role === 'admin' && !adminGateVerified;
+    const passkeysRegistered =
+      user.role === 'admin' && twoFactorEnabled ? await countAdminPasskeys(user.id) : 0;
 
     const [platformSettings] = await db.select().from(rushSettings).limit(1);
 
@@ -219,6 +222,7 @@ router.get('/me', requireAuthAllowUnverified, async (req: AuthRequest, res) => {
         backupCodesRemaining: Array.isArray(user.twoFactorBackupHashesJson)
           ? user.twoFactorBackupHashesJson.length
           : 0,
+        passkeysRegistered,
       },
       sessionPolicy: {
         studentIdleTimeoutMinutes: Number(platformSettings?.studentIdleTimeoutMinutes ?? 30),
