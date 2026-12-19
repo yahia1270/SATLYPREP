@@ -80,6 +80,35 @@ export function getVideoEmbedUrl(rawUrl: string | null | undefined): string | nu
   return null;
 }
 
+/**
+ * Names the third-party host of an embed URL from getVideoEmbedUrl, for the click-to-play notice.
+ * Players from these hosts may store data in the browser, so they load only after a click.
+ */
+export function getVideoEmbedProvider(embedUrl: string | null | undefined): 'YouTube' | 'Vimeo' | 'Loom' | null {
+  if (!embedUrl) return null;
+  let host: string;
+  try {
+    host = new URL(embedUrl).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (host === 'www.youtube-nocookie.com') return 'YouTube';
+  if (host === 'player.vimeo.com') return 'Vimeo';
+  if (host === 'www.loom.com') return 'Loom';
+  return null;
+}
+
+/** The embed URL with autoplay on, used once the student has clicked to load the player. */
+export function withEmbedAutoplay(embedUrl: string): string {
+  try {
+    const u = new URL(embedUrl);
+    u.searchParams.set('autoplay', '1');
+    return u.toString();
+  } catch {
+    return embedUrl;
+  }
+}
+
 export function resolveDesmosMediaKind(
   url: string | null | undefined,
   explicitType?: string | null

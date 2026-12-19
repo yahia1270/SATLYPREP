@@ -7,6 +7,7 @@ import {
   resolveDesmosMediaKind,
 } from '../lib/desmosGuide.ts';
 import { MathText } from './MathText.tsx';
+import { ClickToPlayEmbed } from './ClickToPlayEmbed.tsx';
 
 export interface DesmosGuidePayload {
   questionId: number;
@@ -190,13 +191,9 @@ export function DesmosGuideModal({
               {safeMediaUrl &&
                 (embedUrl ? (
                   <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-black">
-                    <iframe
-                      src={embedUrl}
+                    <ClickToPlayEmbed
+                      embedUrl={embedUrl}
                       title={`How to solve ${displayCode || 'question'} with Desmos`}
-                      loading="lazy"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                      className="w-full aspect-video"
                     />
                   </div>
                 ) : kind === 'video' ? (
