@@ -96,7 +96,7 @@ import { generateSixDigitOtp, hashOtpCode, verifyOtpCodeHash } from '../helpers/
 import { isLegacyDefaultGateHash, validateAdminAccessCode } from '../helpers/adminGateConfig.ts';
 import { consumeAuthTicket, issueAuthTicket } from '../helpers/authTickets.ts';
 import { ensureDeviceId, hashDeviceId } from '../helpers/deviceId.ts';
-import { checkNewNonPasswordAccount } from '../helpers/signInProviders.ts';
+import { isAppleSignInEnabled, checkNewNonPasswordAccount } from '../helpers/signInProviders.ts';
 import { isEmailConfigured, sendTransactionalEmail } from '../services/email.ts';
 
 const router = Router();
@@ -240,6 +240,7 @@ router.get('/security-config', (_req, res) => {
   res.json({
     turnstileEnabled: isTurnstileConfigured(),
     turnstileSiteKey: getTurnstileSiteKey(),
+    appleSignInEnabled: isAppleSignInEnabled(),
   });
 });
 
