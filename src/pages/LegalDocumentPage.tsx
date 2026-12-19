@@ -151,8 +151,8 @@ const TERMS: Section[] = [
           the plan’s price each time, until you cancel. You can cancel anytime in Account settings;
           you keep access until the end of the period you already paid for and are not charged
           again. If your plan starts with a free trial, it becomes paid when the trial ends unless
-          you cancel before then. There is one free trial per person, whether it is the 3-day trial
-          on the site or a plan’s trial.
+          you cancel before then. The 3-day free trial needs a card at checkout and there is one free
+          trial per person.
         </li>
         <li>
           Premium starts as soon as your payment goes through. At checkout you tick a box to ask
@@ -548,7 +548,8 @@ const REFUND: Section[] = [
           The refund times below apply to each payment, counted from the day of that payment.
         </li>
         <li>
-          The 3-day free trial is free. No payment is taken for it, so there is nothing to refund.
+          No payment is taken during the 3-day free trial. If you don’t cancel before it ends, your
+          plan’s first payment is taken then, and the refund times below count from that day.
         </li>
       </ul>
     ),

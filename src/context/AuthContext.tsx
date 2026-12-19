@@ -185,10 +185,6 @@ interface AuthContextValue {
   authModalMode: AuthModalMode;
   openAuthModal: (mode?: AuthModalMode) => void;
   closeAuthModal: () => void;
-  trialModalOpen: boolean;
-  openTrialModal: (onActivated?: () => void | Promise<void>) => void;
-  closeTrialModal: () => void;
-  notifyTrialActivated: () => Promise<void>;
   openUpgradePrompt: (message?: string) => void;
   dismissUpgradePrompt: () => void;
   clearPendingReferralCode: () => void;
@@ -347,8 +343,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [upgradePrompt, setUpgradePrompt] = useState<UpgradePromptState | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('signin');
-  const [trialModalOpen, setTrialModalOpen] = useState(false);
-  const trialActivatedCallbackRef = useRef<(() => void | Promise<void>) | null>(null);
   const [sessionPolicy, setSessionPolicy] = useState<SessionPolicyDTO>(DEFAULT_SESSION_POLICY);
   const [hiddenTabs, setHiddenTabs] = useState<HideableTabId[]>([]);
   const [activePromo, setActivePromo] = useState<ActivePromoDTO | null>(null);
@@ -397,24 +391,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const closeAuthModal = useCallback(() => {
     setAuthModalOpen(false);
-  }, []);
-
-  const openTrialModal = useCallback((onActivated?: () => void | Promise<void>) => {
-    trialActivatedCallbackRef.current = onActivated || null;
-    setTrialModalOpen(true);
-  }, []);
-
-  const closeTrialModal = useCallback(() => {
-    setTrialModalOpen(false);
-    trialActivatedCallbackRef.current = null;
-  }, []);
-
-  const notifyTrialActivated = useCallback(async () => {
-    const cb = trialActivatedCallbackRef.current;
-    trialActivatedCallbackRef.current = null;
-    if (cb) {
-      await Promise.resolve(cb()).catch(() => {});
-    }
   }, []);
 
   const dismissSessionTimedOutNotice = useCallback(() => {
@@ -1548,10 +1524,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         authModalMode,
         openAuthModal,
         closeAuthModal,
-        trialModalOpen,
-        openTrialModal,
-        closeTrialModal,
-        notifyTrialActivated,
         openUpgradePrompt,
         dismissUpgradePrompt,
         clearPendingReferralCode,

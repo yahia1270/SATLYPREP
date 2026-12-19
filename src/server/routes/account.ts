@@ -77,6 +77,7 @@ import {
   evaluateServerTrialEligibility,
   TRIAL_HOUSEHOLD_LIMIT,
 } from '../helpers/trialService.ts';
+import { isSiteTrialEnabled, SITE_TRIAL_DISABLED_MESSAGE } from '../helpers/siteTrial.ts';
 import { deleteAccountWithCleanup } from '../helpers/dataRetention.ts';
 import { countAdminPasskeys } from '../helpers/passkeys.ts';
 
@@ -674,8 +675,12 @@ router.get('/trial/eligibility', requireAuthAllowUnverified, async (req: AuthReq
   }
 });
 
-// Self-serve server-side 72-Hour Free Trial activation (requires verified email + Cloudflare Turnstile when configured; NO credit cards or SMS OTP)
+// Site's own 72-hour trial with no card (verified email + Cloudflare Turnstile when configured).
+// Off unless SITE_TRIAL_ENABLED=true: the free trial now starts at Paddle checkout with a card.
 router.post('/trial/start', requireAuth, requireVerifiedEmail, trialActivationLimiter, async (req: AuthRequest, res) => {
+  if (!isSiteTrialEnabled()) {
+    return res.status(410).json({ error: SITE_TRIAL_DISABLED_MESSAGE, code: 'SITE_TRIAL_DISABLED' });
+  }
   try {
     const user = req.dbUser!;
     const schema = z.object({

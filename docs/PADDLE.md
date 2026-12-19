@@ -56,6 +56,9 @@ change a label or badge, edit that file; to change a price, change it in Paddle.
    without a trial, so they pay at checkout. When a Paddle trial starts, the site trial is marked
    used, so the two never add up. A student already in the site trial can subscribe; their plan
    starts at once with no second trial.
+   The site's own no-card 72-hour trial (`POST /api/account/trial/start`) is off unless
+   `SITE_TRIAL_ENABLED=true`, so every "Start free trial" button opens the Subscribe page and the
+   trial starts at checkout with a card.
 3. **Who can subscribe:** a student who already has an auto-renewing plan, or a paid pass that is
    still running, is asked to manage that plan or wait for the pass to end (HTTP 409).
 4. **Linking:** a Paddle subscription is linked to a student only through a transaction this

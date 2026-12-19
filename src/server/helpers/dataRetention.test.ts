@@ -53,6 +53,7 @@ async function call(cookie: string, path: string, body?: unknown, ip = '198.51.1
 before(async () => {
   if (!hasDb) return;
   for (const k of ['TURNSTILE_SECRET_KEY', 'VITE_TURNSTILE_SITE_KEY']) delete process.env[k];
+  process.env.SITE_TRIAL_ENABLED = 'true'; // these tests cover the no-card site trial's abuse checks
   const { ensureSeeded } = await import('../../db/seed.ts');
   await ensureSeeded();
   const { ensureSchemaColumns } = await import('../../db/ensureSchema.ts');
@@ -196,5 +197,17 @@ test('checkout without the "start access now" box is refused', { skip }, async (
     assert.equal(r.json.code, 'IMMEDIATE_ACCESS_CONSENT_REQUIRED');
     const ok = await call(a.cookie, p, { planId: '1m', billingType: 'one_time', immediateAccessConsent: true });
     assert.notEqual(ok.json.code, 'IMMEDIATE_ACCESS_CONSENT_REQUIRED', `${p}: ${JSON.stringify(ok.json)}`);
+  }
+});
+
+test('with SITE_TRIAL_ENABLED off, the no-card trial is refused and points to checkout', { skip }, async () => {
+  const a = await account(`cardtrial.${run}@example.com`);
+  process.env.SITE_TRIAL_ENABLED = 'false';
+  try {
+    const r = await call(a.cookie, '/api/account/trial/start', {});
+    assert.equal(r.status, 410);
+    assert.equal(r.json.code, 'SITE_TRIAL_DISABLED');
+  } finally {
+    process.env.SITE_TRIAL_ENABLED = 'true';
   }
 });

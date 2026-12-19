@@ -77,7 +77,7 @@ const FEATURES: Array<{
 const STEPS = [
   {
     title: 'Create a free account',
-    body: 'Sign in with Google or your email. No card needed.',
+    body: 'Sign in with Google or your email. No card needed for the free plan.',
   },
   {
     title: 'Practice and take tests',
@@ -220,7 +220,7 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
     },
     {
       q: 'Do I need a card to start?',
-      a: 'No. The free plan and the 3-day trial need no card or payment details.',
+      a: 'Not for the free plan. The 3-day Pro trial needs a card: you pay nothing for 3 days, then your plan renews unless you cancel before the trial ends.',
     },
     {
       q: 'Does Pro renew on its own?',
@@ -353,7 +353,7 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
                 </a>
               </div>
               <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">
-                Free to start. No card needed.
+                Free plan, no card needed.
               </p>
             </div>
             <PracticePreview />
@@ -457,14 +457,14 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col">
                 <h3 className="text-lg font-display font-bold">3-day free trial</h3>
                 <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-                  Full Pro access for 72 hours, once per email address.
+                  Full Pro access for 3 days, once per person.
                 </p>
                 <ul className="mt-5 space-y-2.5 text-sm text-slate-700 dark:text-slate-200 flex-1">
                   {[
                     'Everything in Pro for 3 days',
                     'Needs a verified email address',
-                    'No card needed',
-                    'Ends by itself, nothing is charged',
+                    'Card required at checkout',
+                    'Cancel before it ends and you pay nothing',
                   ].map((item) => (
                     <li key={item} className="flex items-start gap-2">
                       <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />

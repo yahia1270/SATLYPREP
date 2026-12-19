@@ -109,7 +109,6 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
     usage,
     apiFetch,
     openAuthModal,
-    openTrialModal,
     signInWithGoogle,
     signOut,
     deleteAccount,
@@ -331,15 +330,6 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
     } finally {
       setBillingActionBusy(false);
     }
-  };
-
-  const handleStartFreeTrial = () => {
-    setError(null);
-    setFeedback(null);
-    openTrialModal(async () => {
-      await loadBilling();
-      setFeedback('Your 3-Day Free Trial is now active! Enjoy unlimited SatlyPrep Pro access.');
-    });
   };
 
   const handleDeleteAccount = async () => {
@@ -952,11 +942,11 @@ export function AccountSettingsPage({ onNavigate }: AccountSettingsPageProps = {
               <div className="space-y-2.5">
                 {!profile.trialUsed && profile.trialEligible !== false ? (
                   <button
-                    onClick={handleStartFreeTrial}
+                    onClick={handleGoToSubscribe}
                     className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold transition-colors"
                   >
                     <Sparkles className="h-4 w-4" />
-                    <span>Start 3-Day Free Trial (72 Hours)</span>
+                    <span>Start 3-Day Free Trial (card required)</span>
                   </button>
                 ) : (
                   <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 px-3 py-2 text-xs text-slate-500 dark:text-slate-400">

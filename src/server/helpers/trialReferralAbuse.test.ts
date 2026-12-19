@@ -82,6 +82,7 @@ async function premiumEnd(userId: number) {
 before(async () => {
   if (!hasDb) return;
   for (const k of ['TURNSTILE_SECRET_KEY', 'VITE_TURNSTILE_SITE_KEY']) delete process.env[k];
+  process.env.SITE_TRIAL_ENABLED = 'true'; // these tests cover the no-card site trial's abuse checks
   const { ensureSeeded } = await import('../../db/seed.ts');
   await ensureSeeded();
   const { db, rushSettings } = await mods();

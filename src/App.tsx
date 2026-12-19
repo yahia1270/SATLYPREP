@@ -23,7 +23,6 @@ import { StudentOnboardingModal } from './components/StudentOnboardingModal.tsx'
 import { CustomSurveyPopupModal } from './components/CustomSurveyPopupModal.tsx';
 import { NewsPopupModal } from './components/NewsPopupModal.tsx';
 import { AuthModal } from './components/AuthModal.tsx';
-import { TrialActivationModal } from './components/TrialActivationModal.tsx';
 import { lazyWithRetry } from './lib/lazyWithRetry.ts';
 import { PageErrorBoundary } from './components/PageErrorBoundary.tsx';
 import { NotFoundPage } from './pages/NotFoundPage.tsx';
@@ -606,7 +605,6 @@ function SatlyShell() {
       </SidebarLayout>
       )}
       <AuthModal />
-      <TrialActivationModal />
       {!needsEmailVerification && !needsEmailLoginVerify && (
         <UpgradePromptModal onNavigate={navigate} />
       )}

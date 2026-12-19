@@ -13,7 +13,6 @@ export function UpgradePromptModal({ onNavigate }: UpgradePromptModalProps) {
     profile,
     upgradePrompt,
     dismissUpgradePrompt,
-    openTrialModal,
   } = useAuth();
 
   if (!upgradePrompt) return null;
@@ -28,7 +27,7 @@ export function UpgradePromptModal({ onNavigate }: UpgradePromptModalProps) {
 
   const handleActivateTrial = () => {
     dismissUpgradePrompt();
-    openTrialModal();
+    onNavigate('subscribe');
   };
 
   const handleSubscribeNow = () => {
@@ -122,7 +121,7 @@ export function UpgradePromptModal({ onNavigate }: UpgradePromptModalProps) {
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold transition-colors"
               >
                 <Sparkles className="h-4 w-4" />
-                <span>Activate 3-Day Free Trial</span>
+                <span>Start 3-Day Free Trial (card required)</span>
               </button>
             )}
 
