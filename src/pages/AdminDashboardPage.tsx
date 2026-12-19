@@ -348,6 +348,7 @@ export function AdminDashboardPage({
     hiddenTabs,
     refreshUiSettings,
     lockAdminSession,
+    openAuthModal,
   } = useAuth();
   const [adminHiddenTabs, setAdminHiddenTabs] = useState<HideableTabId[]>(() => hiddenTabs);
   const [peerComparisonEnabled, setPeerComparisonEnabled] = useState(false);
@@ -957,8 +958,19 @@ export function AdminDashboardPage({
           Administrator Access Required
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
-          Your account does not have admin privileges.
+          {profile
+            ? 'Your account does not have admin privileges.'
+            : 'Sign in with an administrator account to open this page.'}
         </p>
+        {!profile && (
+          <button
+            type="button"
+            onClick={() => openAuthModal('signin')}
+            className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"
+          >
+            Sign in
+          </button>
+        )}
       </div>
     );
   }

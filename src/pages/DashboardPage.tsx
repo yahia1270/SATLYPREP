@@ -87,7 +87,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
     loading: authLoading,
     profile,
     apiFetch,
-    signInWithGoogle,
+    openAuthModal,
     usage,
     isPremium,
     subscription,
@@ -240,11 +240,11 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             </div>
           ) : (
             <button
-              onClick={signInWithGoogle}
+              onClick={() => openAuthModal('signin')}
               className="inline-flex w-full sm:w-auto items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold text-center transition-colors sm:whitespace-nowrap shrink-0 cursor-pointer"
             >
               <LogIn className="h-4 w-4 shrink-0" />
-              <span>Sign in with Google to save your progress</span>
+              <span>Sign in to save your progress</span>
             </button>
           )}
         </div>

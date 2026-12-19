@@ -83,7 +83,7 @@ interface PaginationMeta {
 }
 
 export function SavedQuestionsPage() {
-  const { profile, apiFetch, signInWithGoogle, refreshAccount } = useAuth();
+  const { profile, apiFetch, openAuthModal, refreshAccount } = useAuth();
   const [activeTab, setActiveTab] = useState<'saved' | 'mistakes'>('saved');
   const [bookmarks, setBookmarks] = useState<SavedItem[]>([]);
   const [mistakes, setMistakes] = useState<MistakeItem[]>([]);
@@ -351,11 +351,11 @@ export function SavedQuestionsPage() {
           Save hard questions while you practice, and see every question you got wrong in one place.
         </p>
         <button
-          onClick={signInWithGoogle}
+          onClick={() => openAuthModal('signin')}
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"
         >
           <LogIn className="h-4 w-4" />
-          <span>Sign in with Google</span>
+          <span>Sign in</span>
         </button>
       </div>
     );

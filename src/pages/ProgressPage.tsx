@@ -78,7 +78,7 @@ function accuracyColorClass(pct: number | null) {
 }
 
 export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => void }) {
-  const { profile, apiFetch, signInWithGoogle } = useAuth();
+  const { profile, apiFetch, openAuthModal } = useAuth();
   const [tab, setTab] = useState<SubjectTab>('overall');
   const [data, setData] = useState<AnalyticsPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -122,11 +122,11 @@ export function ProgressPage({ onNavigate }: { onNavigate: (route: NavRoute) => 
           SatlyPrep tracks your unique Question Bank completion, attempt accuracy, FLASH speed, and adaptive Full-Length Test performance separately for Math and Reading &amp; Writing.
         </p>
         <button
-          onClick={signInWithGoogle}
+          onClick={() => openAuthModal('signin')}
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"
         >
           <LogIn className="h-4 w-4" />
-          <span>Sign in with Google</span>
+          <span>Sign in</span>
         </button>
       </div>
     );
