@@ -62,13 +62,6 @@ import {
 } from '../components/AdminQuestionEditModal.tsx';
 import { invalidateDesmosGuideCache } from '../components/DesmosGuideModal.tsx';
 import { AdminSaleCard } from '../components/AdminSaleCard.tsx';
-import {
-  DEFAULT_MONTHLY_PRICE_EGP,
-  getApprovedExamDatePlans,
-  getDurationPlans,
-  getStartingPriceEgp,
-  normalizeMonthlyPriceEgp,
-} from '../lib/subscriptionPlans.ts';
 import { HIDEABLE_TABS, type HideableTabId } from '../lib/uiSettings.ts';
 import {
   DEFAULT_VOCAB_SRS_INTERVALS,
@@ -287,7 +280,6 @@ export function AdminDashboardPage({
     securityStatus,
     apiFetch,
     refreshAccount,
-    refreshPricing,
     hiddenTabs,
     refreshUiSettings,
     lockAdminSession,
@@ -421,10 +413,6 @@ export function AdminDashboardPage({
     referralRewardDays?: number;
     referralRequiredQuestions?: number;
   } | null>(null);
-  const [monthlyPriceInput, setMonthlyPriceInput] = useState<string>(
-    String(DEFAULT_MONTHLY_PRICE_EGP)
-  );
-  const [pricingSaving, setPricingSaving] = useState(false);
   const [studentTimeoutInput, setStudentTimeoutInput] = useState<string>('30');
   const [adminTimeoutInput, setAdminTimeoutInput] = useState<string>('15');
   const [warningSecondsInput, setWarningSecondsInput] = useState<string>('60');
@@ -724,6 +712,15 @@ export function AdminDashboardPage({
       if (qSearchRef.current.trim()) qParams.set('search', qSearchRef.current.trim());
       if (qQualityRef.current !== 'all') qParams.set('quality', qQualityRef.current);
 
+      // Core data (overview, curriculum, questions) must load. Every other section loads on its
+      // own, so one failing endpoint empties only its section instead of blanking the dashboard.
+      const failedSections: string[] = [];
+      const soft = <T,>(label: string, request: Promise<T>): Promise<T | null> =>
+        request.catch(() => {
+          failedSections.push(label);
+          return null;
+        });
+
       const [ov, cur, qs, ex, rs, us, rp, sec, pay, ags, uiCfg, srsCfg] = await Promise.all([
         apiFetch<OverviewStats>('/api/admin/overview'),
         apiFetch<CurriculumData>('/api/admin/curriculum'),
@@ -734,10 +731,16 @@ export function AdminDashboardPage({
           limit: number;
           totalPages: number;
         }>(`/api/admin/questions?${qParams.toString()}`),
-        apiFetch<{ exams: AdminExam[]; categories?: string[]; tags?: string[] }>('/api/admin/exams'),
-        apiFetch<{ settings: typeof rushCfg }>('/api/admin/rush-settings'),
-        apiFetch<{ users: AdminUser[]; bannedAccounts?: BannedAccount[] }>('/api/admin/users'),
-        apiFetch<{ reports: AdminReport[] }>('/api/admin/reports'),
+        soft(
+          'exams',
+          apiFetch<{ exams: AdminExam[]; categories?: string[]; tags?: string[] }>('/api/admin/exams')
+        ),
+        soft('settings', apiFetch<{ settings: typeof rushCfg }>('/api/admin/rush-settings')),
+        soft(
+          'users',
+          apiFetch<{ users: AdminUser[]; bannedAccounts?: BannedAccount[] }>('/api/admin/users')
+        ),
+        soft('reports', apiFetch<{ reports: AdminReport[] }>('/api/admin/reports')),
         apiFetch<{
           logs: Array<{
             id: number;
@@ -794,25 +797,28 @@ export function AdminDashboardPage({
         limit: qs.limit,
         totalPages: qs.totalPages,
       });
-      setExams(ex.exams);
-      if (Array.isArray(ex.categories)) {
-        setExamCategories(ex.categories);
+      if (ex) {
+        setExams(ex.exams);
+        if (Array.isArray(ex.categories)) {
+          setExamCategories(ex.categories);
+        }
+        if (Array.isArray(ex.tags)) {
+          setExamTags(ex.tags);
+        }
       }
-      if (Array.isArray(ex.tags)) {
-        setExamTags(ex.tags);
+      if (rs) {
+        setRushCfg(rs.settings);
+        setStudentTimeoutInput(String(rs.settings?.studentIdleTimeoutMinutes ?? 30));
+        setAdminTimeoutInput(String(rs.settings?.adminIdleTimeoutMinutes ?? 15));
+        setWarningSecondsInput(String(rs.settings?.idleWarningSeconds ?? 60));
+        setReferralDaysInput(String(rs.settings?.referralRewardDays ?? 3));
+        setReferralQuestionsInput(String(rs.settings?.referralRequiredQuestions ?? 25));
       }
-      setRushCfg(rs.settings);
-      setMonthlyPriceInput(
-        String(normalizeMonthlyPriceEgp(rs.settings?.monthlyPriceEgp))
-      );
-      setStudentTimeoutInput(String(rs.settings?.studentIdleTimeoutMinutes ?? 30));
-      setAdminTimeoutInput(String(rs.settings?.adminIdleTimeoutMinutes ?? 15));
-      setWarningSecondsInput(String(rs.settings?.idleWarningSeconds ?? 60));
-      setReferralDaysInput(String(rs.settings?.referralRewardDays ?? 3));
-      setReferralQuestionsInput(String(rs.settings?.referralRequiredQuestions ?? 25));
-      setUsersList(us.users);
-      setBannedList(us.bannedAccounts || []);
-      setReports(rp.reports);
+      if (us) {
+        setUsersList(us.users);
+        setBannedList(us.bannedAccounts || []);
+      }
+      if (rp) setReports(rp.reports);
       setSecurityLogs(sec.logs || []);
       setAdminPayments(pay.payments || []);
       if (ags) {
@@ -820,6 +826,9 @@ export function AdminDashboardPage({
       }
       if (cur.domains.length > 0 && newTopicDomainId === 0) {
         setNewTopicDomainId(cur.domains[0].id);
+      }
+      if (failedSections.length > 0) {
+        setError(`Some sections failed to load: ${failedSections.join(', ')}. Reload to retry.`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load admin console.');
@@ -2380,32 +2389,6 @@ export function AdminDashboardPage({
     }
   };
 
-  const saveMonthlyPrice = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const parsedPrice = Number(monthlyPriceInput);
-    if (!Number.isFinite(parsedPrice) || parsedPrice < 1 || parsedPrice > 100000) {
-      setError('Monthly base price must be between 1 and 100,000 EGP.');
-      return;
-    }
-    const cleanPrice = Math.round(parsedPrice);
-    setPricingSaving(true);
-    setError(null);
-    try {
-      const res = await apiFetch<{ settings: typeof rushCfg }>('/api/admin/rush-settings', {
-        method: 'PATCH',
-        body: JSON.stringify({ monthlyPriceEgp: cleanPrice }),
-      });
-      setRushCfg(res.settings);
-      setMonthlyPriceInput(String(normalizeMonthlyPriceEgp(res.settings?.monthlyPriceEgp ?? cleanPrice)));
-      await Promise.all([refreshAccount(), refreshPricing()]);
-      showNotice(`Monthly base price updated to ${cleanPrice} EGP — all packs updated.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update monthly price.');
-    } finally {
-      setPricingSaving(false);
-    }
-  };
-
   const saveUserQuota = async (resetToGlobal = false) => {
     if (!commandUser) return;
     setCmdBusy(true);
@@ -3091,11 +3074,14 @@ export function AdminDashboardPage({
                 className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-blue-400 dark:hover:border-blue-600 transition-colors"
               >
                 <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                  <span>Monthly base price</span>
-                  <span className="font-semibold text-blue-600 dark:text-blue-400">Edit</span>
+                  <span>Pricing &amp; sale</span>
+                  <span className="font-semibold text-blue-600 dark:text-blue-400">Open</span>
                 </div>
-                <div className="text-2xl font-display font-bold tabular-nums mt-1.5 text-slate-900 dark:text-white">
-                  {normalizeMonthlyPriceEgp(rushCfg?.monthlyPriceEgp)} EGP
+                <div className="text-2xl font-display font-bold mt-1.5 text-slate-900 dark:text-white">
+                  Paddle
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  Plan prices and the site-wide sale
                 </div>
               </button>
             </div>
@@ -3785,196 +3771,23 @@ export function AdminDashboardPage({
 
       {/* TAB: PRICING */}
       {tab === 'pricing' && (() => {
-        const previewMonthlyPrice = normalizeMonthlyPriceEgp(monthlyPriceInput);
-        const savedMonthlyPrice = normalizeMonthlyPriceEgp(rushCfg?.monthlyPriceEgp);
-        const previewDurationPlans = getDurationPlans(previewMonthlyPrice);
-        const previewExamPlans = getApprovedExamDatePlans(new Date(), previewMonthlyPrice);
-        const previewStartingPrice = getStartingPriceEgp(new Date(), previewMonthlyPrice);
-        const hasUnsavedChange = previewMonthlyPrice !== savedMonthlyPrice;
-
         return (
           <div className="space-y-6">
-            <form
-              onSubmit={saveMonthlyPrice}
-              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <CreditCard className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                    <span>Monthly Subscription Base Price</span>
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Old EGP price, kept for records only. Students now pay through Paddle, so plan prices are set on the Paddle prices (PADDLE_PRICE_ID_*), not here.
-                  </p>
-                </div>
-                <div className="text-right tabular-nums">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Live Starting Price</div>
-                  <div className="text-lg font-display font-bold text-blue-600 dark:text-blue-400">
-                    Starting at {previewStartingPrice.toLocaleString()} EGP
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
-                <div className="md:col-span-5">
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                    1-Month Base Price (EGP)
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="number"
-                      min={1}
-                      max={100000}
-                      step={1}
-                      value={monthlyPriceInput}
-                      onChange={(e) => setMonthlyPriceInput(e.target.value)}
-                      className="w-full pl-3.5 pr-14 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-white"
-                    />
-                    <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-mono font-semibold text-slate-400">
-                      EGP
-                    </span>
-                  </div>
-                </div>
-
-                <div className="md:col-span-7 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs text-slate-500 dark:text-slate-400 mr-1">Presets:</span>
-                    {[150, 200, 250, 300, 400, 500].map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setMonthlyPriceInput(String(preset))}
-                        className={`px-2.5 py-1.5 rounded-lg border text-xs font-mono font-semibold tabular-nums transition-colors ${
-                          previewMonthlyPrice === preset
-                            ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300'
-                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        {preset}
-                      </button>
-                    ))}
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={pricingSaving}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    <span>
-                      {pricingSaving
-                        ? 'Saving...'
-                        : hasUnsavedChange
-                        ? `Save ${previewMonthlyPrice} EGP Across All Packs`
-                        : 'Save Monthly Price'}
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              {hasUnsavedChange && (
-                <p className="text-xs text-amber-700 dark:text-amber-300">
-                  Previewing {previewMonthlyPrice.toLocaleString()} EGP/month (currently live:{' '}
-                  {savedMonthlyPrice.toLocaleString()} EGP/month). Click Save to publish these pack prices to students.
-                </p>
-              )}
-            </form>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Duration Packs Preview */}
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Clock className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                    <span>Duration Packs Preview</span>
-                  </h3>
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
-                    Scales with monthly price
-                  </span>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                        <th className="py-2 text-left font-medium">Pack</th>
-                        <th className="py-2 text-right font-medium">Days</th>
-                        <th className="py-2 text-right font-medium">Monthly Rate</th>
-                        <th className="py-2 text-right font-medium">Discount</th>
-                        <th className="py-2 text-right font-medium">Total Price</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                      {previewDurationPlans.map((pack) => (
-                        <tr key={pack.key}>
-                          <td className="py-3 font-semibold text-slate-900 dark:text-white">
-                            {pack.title}
-                          </td>
-                          <td className="py-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                            {pack.durationDays}d
-                          </td>
-                          <td className="py-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                            {pack.monthlyEquivalentEgp.toLocaleString()} EGP/mo
-                          </td>
-                          <td className="py-3 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-                            {pack.savingsPct > 0 ? `-${pack.savingsPct}%` : 'Standard'}
-                          </td>
-                          <td className="py-3 text-right font-mono font-bold tabular-nums text-slate-900 dark:text-white">
-                            {pack.priceEgp.toLocaleString()} EGP
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* Approved SAT Exam-Date Passes Preview */}
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Calendar className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                    <span>Approved SAT Exam-Date Passes</span>
-                  </h3>
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
-                    Pro-rated from {previewMonthlyPrice} EGP/mo
-                  </span>
-                </div>
-
-                {previewExamPlans.length === 0 ? (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 py-4">
-                    No upcoming approved SAT exam dates available.
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                          <th className="py-2 text-left font-medium">Approved Exam Date</th>
-                          <th className="py-2 text-right font-medium">Time Left</th>
-                          <th className="py-2 text-right font-medium">Pass Price</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                        {previewExamPlans.map((exam) => (
-                          <tr key={exam.key}>
-                            <td className="py-3 font-semibold text-slate-900 dark:text-white">
-                              {exam.label}
-                            </td>
-                            <td className="py-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                              {exam.daysUntil} {exam.daysUntil === 1 ? 'day' : 'days'}
-                            </td>
-                            <td className="py-3 text-right font-mono font-bold tabular-nums text-blue-600 dark:text-blue-400">
-                              {exam.priceEgp.toLocaleString()} EGP
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
+              <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <CreditCard className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                <span>Plan prices</span>
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Students pay through Paddle in their own currency. Each plan&apos;s price is the Paddle price
+                behind its <span className="font-mono">PADDLE_PRICE_ID_*</span> setting, so change prices in
+                the Paddle dashboard, not here. The old EGP monthly price is no longer used for checkout.
+              </p>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Sales are set below. A live sale takes its percent off the first payment on its own, with no
+                code: students see the normal price struck through and the sale price next to it. Renewals
+                are charged at the normal price.
+              </p>
             </div>
 
             <AdminSaleCard apiFetch={apiFetch} onNotice={showNotice} onError={setError} />
@@ -7052,8 +6865,9 @@ export function AdminDashboardPage({
                 </span>
                 <button
                   type="button"
-                  disabled={cmdBusy || !commandUser.trialUsed}
+                  disabled={cmdBusy}
                   onClick={resetUserTrial}
+                  title="Clear this user's trial record, any trial claim on their email, and end a running self-serve trial"
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 font-semibold disabled:opacity-40"
                 >
                   <RotateCcw className="h-3 w-3" />

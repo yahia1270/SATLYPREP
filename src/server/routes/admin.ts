@@ -67,6 +67,7 @@ import {
 } from '../helpers/referralRewards.ts';
 import { logSecurityEvent } from '../helpers/securityAudit.ts';
 import { loadTrialAbuseSummary } from '../helpers/trialAbuseSummary.ts';
+import { canonicalizeEmail } from '../../lib/emailCanonical.ts';
 import { adminActionAudit } from '../helpers/securityMonitor.ts';
 import {
   getRequire2faForSensitiveActions,
@@ -123,7 +124,7 @@ import { isSafeDesmosMediaUrl, resolveDesmosMediaKind } from '../../lib/desmosGu
 import { sanitizeAccountUser } from './auth.ts';
 import { getQuestionStats } from '../helpers/questionStats.ts';
 import { applySkillTagImport, expectedTimeField, skillTagField } from '../helpers/skillTagImport.ts';
-import { deleteAccountWithCleanup } from '../helpers/dataRetention.ts';
+import { deleteAccountWithCleanup, emailLookupKeys } from '../helpers/dataRetention.ts';
 
 const router = Router();
 
@@ -3925,8 +3926,36 @@ router.patch('/users/:id/profile', async (req: AuthRequest, res) => {
 
     const [updated] = await db.transaction(async (tx) => {
       if (parsed.data.resetTrial) {
-        await tx.delete(trialClaims).where(eq(trialClaims.userId, id));
+        // Trial claims are keyed by canonical email, not by user id: a claim left by an earlier
+        // (deleted) account, an alias of the same inbox, or an erased-email hash still blocks the
+        // trial and is synced back onto the user at the next sign-in. Remove all of them.
+        const canonical = targetUser.canonicalEmail || canonicalizeEmail(targetUser.email);
+        const emailKeys = emailLookupKeys(canonical, targetUser.email);
+        await tx
+          .delete(trialClaims)
+          .where(
+            emailKeys.length
+              ? or(eq(trialClaims.userId, id), inArray(trialClaims.canonicalEmail, emailKeys))
+              : eq(trialClaims.userId, id)
+          );
         await tx.delete(trialPhoneClaims).where(eq(trialPhoneClaims.userId, id));
+        // End a self-serve trial that is still running, otherwise the user reads as Pro and the
+        // reset trial cannot be activated again.
+        await tx
+          .update(subscriptions)
+          .set({
+            plan: 'free',
+            status: 'expired',
+            currentPeriodEnd: new Date(),
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(subscriptions.userId, id),
+              eq(subscriptions.provider, 'trial'),
+              eq(subscriptions.status, 'trialing')
+            )
+          );
       }
       return tx
         .update(users)
