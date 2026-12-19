@@ -10,13 +10,11 @@ import {
   Calendar,
   Check,
   Clock,
-  Copy,
   Crown,
   FileCheck2,
   Flame,
   LogIn,
   Megaphone,
-  Tag,
   Target,
   TrendingUp,
   Zap,
@@ -25,7 +23,6 @@ import { peekStaleGet, useAuth } from '../context/AuthContext.tsx';
 import { useCurrency } from '../hooks/useCurrency.ts';
 import type { NavRoute } from '../components/SidebarLayout.tsx';
 import { DailyQuestionsSection } from '../components/DailyQuestions.tsx';
-import { PENDING_PROMO_STORAGE_KEY } from '../components/NewsPopupModal.tsx';
 import type { NewsAnnouncementDTO } from '../lib/newsTypes.ts';
 import { isUpgradePromoAnnouncement } from '../lib/targeting.ts';
 import { formatExamDateDisplay } from '../lib/satDates.ts';
@@ -103,7 +100,6 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
   const [publicOverview, setPublicOverview] = useState<PublicOverview | null>(null);
   const [loading, setLoading] = useState(dashboardData === null);
   const [newsItems, setNewsItems] = useState<NewsAnnouncementDTO[]>([]);
-  const [copiedNewsId, setCopiedNewsId] = useState<number | null>(null);
   const publishedExamCount = usePublishedExamCount();
 
   useEffect(() => {
@@ -284,28 +280,6 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                       >
                         {item.badgeLabel}
                       </span>
-                      {item.promoCode && (
-                        <>
-                          <span aria-hidden="true" className="text-slate-300 dark:text-slate-400">·</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(item.promoCode || '').catch(() => {});
-                              setCopiedNewsId(item.id);
-                              window.setTimeout(() => setCopiedNewsId(null), 1800);
-                            }}
-                            className="inline-flex items-center gap-1 font-mono font-semibold text-slate-900 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
-                          >
-                            <Tag className="h-3 w-3" />
-                            <span>{item.promoCode}</span>
-                            {copiedNewsId === item.id ? (
-                              <Check className="h-3 w-3 text-emerald-500" />
-                            ) : (
-                              <Copy className="h-3 w-3 opacity-60" />
-                            )}
-                          </button>
-                        </>
-                      )}
                     </div>
                     <h3 className="text-sm font-display font-bold text-slate-900 dark:text-white">
                       {item.title}
@@ -322,19 +296,6 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
                       <button
                         type="button"
                         onClick={() => {
-                          if (
-                            item.promoCode &&
-                            (item.ctaRoute === 'subscribe' || item.ctaRoute === 'settings')
-                          ) {
-                            try {
-                              window.localStorage.setItem(
-                                PENDING_PROMO_STORAGE_KEY,
-                                item.promoCode
-                              );
-                            } catch {
-                              // Ignore storage errors
-                            }
-                          }
                           if (item.ctaRoute !== 'none') {
                             onNavigate(item.ctaRoute);
                           }
@@ -852,14 +813,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (route: NavRoute) =>
             <div className="shrink-0">
               <button
                 type="button"
-                onClick={() => {
-                  try {
-                    window.localStorage.setItem(PENDING_PROMO_STORAGE_KEY, activePromo.code);
-                  } catch {
-                    // ignore
-                  }
-                  onNavigate('subscribe');
-                }}
+                onClick={() => onNavigate('subscribe')}
                 className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-lg text-sm transition-colors cursor-pointer whitespace-nowrap"
               >
                 <span>View plans ({priceText(activePromo.formattedDiscount)})</span>

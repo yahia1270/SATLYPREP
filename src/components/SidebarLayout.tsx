@@ -225,7 +225,7 @@ export function SidebarLayout({
                         : 'text-amber-700 dark:text-amber-500'
                     }`}
                   >
-                    {isPremium ? 'Active' : activePromo ? '50% off' : 'Pro'}
+                    {isPremium ? 'Active' : activePromo ? `${activePromo.discountPercent}% off` : 'Pro'}
                   </span>
                 )}
               </a>

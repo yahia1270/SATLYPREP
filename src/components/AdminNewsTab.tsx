@@ -7,7 +7,6 @@ import {
   PlayCircle,
   Plus,
   Sparkles,
-  Tag,
   Trash2,
   X,
 } from 'lucide-react';
@@ -17,27 +16,16 @@ import type {
   NewsCtaRoute,
   NewsTargetAudience,
 } from '../lib/newsTypes.ts';
-import { normalizeDiscountCode } from '../lib/discountCodes.ts';
 import { AdminUserPicker } from './AdminUserPicker.tsx';
-
-export interface AdminNewsDiscountOption {
-  id: number;
-  code: string;
-  description: string;
-  discountType: 'percent' | 'fixed';
-  discountValue: number;
-  isActive: boolean;
-}
 
 interface AdminNewsTabProps {
   apiFetch: <T = unknown>(url: string, options?: RequestInit) => Promise<T>;
-  discountCodes: AdminNewsDiscountOption[];
   onNotice: (msg: string) => void;
   onError: (msg: string | null) => void;
 }
 
 const CATEGORY_OPTIONS: Array<{ value: NewsCategory; label: string }> = [
-  { value: 'promo', label: 'Promo / Discount' },
+  { value: 'promo', label: 'Promo / Sale' },
   { value: 'news', label: 'News' },
   { value: 'update', label: 'Platform Update' },
   { value: 'alert', label: 'Important Alert' },
@@ -100,7 +88,6 @@ function getNewsStatusInfo(item: NewsAnnouncementDTO): { label: string; classNam
 
 export function AdminNewsTab({
   apiFetch,
-  discountCodes,
   onNotice,
   onError,
 }: AdminNewsTabProps) {
@@ -114,7 +101,6 @@ export function AdminNewsTab({
   const [body, setBody] = useState('');
   const [badgeLabel, setBadgeLabel] = useState('Promo');
   const [category, setCategory] = useState<NewsCategory>('promo');
-  const [promoCode, setPromoCode] = useState('');
   const [ctaLabel, setCtaLabel] = useState('');
   const [ctaRoute, setCtaRoute] = useState<NewsCtaRoute>('none');
   const [targetAudience, setTargetAudience] = useState<NewsTargetAudience>('all');
@@ -148,7 +134,6 @@ export function AdminNewsTab({
     setBody('');
     setBadgeLabel('Promo');
     setCategory('promo');
-    setPromoCode('');
     setCtaLabel('');
     setCtaRoute('none');
     setTargetAudience('all');
@@ -161,23 +146,15 @@ export function AdminNewsTab({
     setExpiresAt('');
   };
 
-  const applyNewUser50Preset = () => {
-    const fiftyPercentCode =
-      discountCodes.find(
-        (dc) => dc.isActive && dc.discountType === 'percent' && dc.discountValue === 50
-      )?.code ||
-      discountCodes.find((dc) => dc.isActive)?.code ||
-      'WELCOME50';
-
+  const applySalePreset = () => {
     setEditingId(null);
-    setTitle('50% Off SatlyPrep Pro for New Students');
-    setBadgeLabel('50% OFF');
+    setTitle('SatlyPrep Pro is on sale for new students');
+    setBadgeLabel('SALE');
     setCategory('promo');
     setBody(
-      'Welcome to SatlyPrep! Use your exclusive new-student code below at checkout to unlock unlimited Digital SAT questions, step-by-step explanations, and adaptive tests at 50% off.'
+      'Welcome to SatlyPrep! Pro is on sale right now: unlimited Digital SAT questions, step-by-step explanations and adaptive tests. The sale price is applied automatically at checkout, no code needed.'
     );
-    setPromoCode(fiftyPercentCode);
-    setCtaLabel('Claim 50% Off');
+    setCtaLabel('See the sale');
     setCtaRoute('subscribe');
     setTargetAudience('new_users');
     setTargetUserIds([]);
@@ -195,7 +172,6 @@ export function AdminNewsTab({
     setBody(
       'We just published fresh SAT-style Reading & Writing and Math problems with full step-by-step explanations.'
     );
-    setPromoCode('');
     setCtaLabel('Open Question Bank');
     setCtaRoute('question-bank');
     setTargetAudience('all');
@@ -212,7 +188,6 @@ export function AdminNewsTab({
     setBody(item.body);
     setBadgeLabel(item.badgeLabel);
     setCategory(item.category);
-    setPromoCode(item.promoCode || '');
     setCtaLabel(item.ctaLabel || '');
     setCtaRoute(item.ctaRoute);
     setTargetAudience(item.targetAudience);
@@ -230,16 +205,14 @@ export function AdminNewsTab({
   };
 
   const handlePreviewDraft = () => {
-    const cleanCode = promoCode.trim() ? normalizeDiscountCode(promoCode) : null;
     previewPopupItem({
       id: editingId ?? -1,
-      title: title.trim() || '50% Off SatlyPrep Pro',
+      title: title.trim() || 'SatlyPrep Pro sale',
       body:
         body.trim() ||
-        'Preview of how your promotional announcement or discount code popup will look to students.',
+        'Preview of how your announcement popup will look to students.',
       badgeLabel: badgeLabel.trim() || 'Promo',
       category,
-      promoCode: cleanCode,
       ctaLabel: ctaLabel.trim() || (ctaRoute !== 'none' ? 'Learn More' : null),
       ctaRoute,
       targetAudience,
@@ -274,7 +247,6 @@ export function AdminNewsTab({
         body: body.trim(),
         badgeLabel: badgeLabel.trim() || 'News',
         category,
-        promoCode: promoCode.trim() ? normalizeDiscountCode(promoCode) : null,
         ctaLabel: ctaLabel.trim() || null,
         ctaRoute,
         targetAudience,
@@ -339,12 +311,6 @@ export function AdminNewsTab({
     }
   };
 
-  const hasMatchingDiscountCode =
-    !promoCode.trim() ||
-    discountCodes.some(
-      (dc) => dc.code.toUpperCase() === normalizeDiscountCode(promoCode) && dc.isActive
-    );
-
   return (
     <div className="space-y-6">
       {/* Create / Edit Card */}
@@ -361,18 +327,18 @@ export function AdminNewsTab({
               </span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Publish dashboard news cards and targeted pop-up offers (such as a 50% welcome promo code for new users).
+              Publish dashboard news cards and targeted pop-ups (for example, to announce the sale set in Pricing). Sale prices apply automatically at checkout.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={applyNewUser50Preset}
+              onClick={applySalePreset}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-xs font-semibold hover:bg-amber-100 dark:hover:bg-amber-950/70 transition-colors"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              <span>50% Off New Users Preset</span>
+              <span>Sale for New Students Preset</span>
             </button>
             <button
               type="button"
@@ -405,7 +371,7 @@ export function AdminNewsTab({
               maxLength={160}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g., 50% Off SatlyPrep Pro for New Students"
+              placeholder="e.g., SatlyPrep Pro is on sale for new students"
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
             />
           </div>
@@ -419,7 +385,7 @@ export function AdminNewsTab({
               maxLength={40}
               value={badgeLabel}
               onChange={(e) => setBadgeLabel(e.target.value)}
-              placeholder="e.g., 50% OFF"
+              placeholder="e.g., SALE"
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
             />
           </div>
@@ -457,42 +423,6 @@ export function AdminNewsTab({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-          <div className="md:col-span-4 space-y-1.5">
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Promo / Discount Code (Optional)
-            </label>
-            <input
-              type="text"
-              maxLength={40}
-              value={promoCode}
-              onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
-              placeholder="e.g., WELCOME50"
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-mono uppercase"
-            />
-            {discountCodes.length > 0 && (
-              <select
-                value=""
-                onChange={(e) => {
-                  if (e.target.value) setPromoCode(e.target.value);
-                }}
-                className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-600 dark:text-slate-300"
-              >
-                <option value="">Quick-fill from existing Discount Codes...</option>
-                {discountCodes.map((dc) => (
-                  <option key={dc.id} value={dc.code}>
-                    {dc.code} ({dc.discountType === 'percent' ? `${dc.discountValue}%` : `${dc.discountValue} EGP`}
-                    {dc.isActive ? '' : ' — Paused'})
-                  </option>
-                ))}
-              </select>
-            )}
-            {!hasMatchingDiscountCode && (
-              <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                Note: Code <span className="font-mono font-semibold">{normalizeDiscountCode(promoCode)}</span> is not an active code under Pricing &amp; Codes yet.
-              </p>
-            )}
-          </div>
-
           <div className="md:col-span-4">
             <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
               Target Audience
@@ -722,12 +652,6 @@ export function AdminNewsTab({
                       {item.showToGuests && (
                         <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-200/70 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                           Guests Visible
-                        </span>
-                      )}
-                      {item.promoCode && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                          <Tag className="h-3 w-3" />
-                          {item.promoCode}
                         </span>
                       )}
                     </div>

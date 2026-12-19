@@ -3,11 +3,8 @@ import { EscapeToClose } from '../hooks/useEscapeToClose.ts';
 import {
   AlertCircle,
   ArrowRight,
-  Check,
-  Copy,
   Megaphone,
   Sparkles,
-  Tag,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -15,7 +12,6 @@ import type { NewsAnnouncementDTO } from '../lib/newsTypes.ts';
 import { isUpgradePromoAnnouncement } from '../lib/targeting.ts';
 import type { NavRoute } from './SidebarLayout.tsx';
 
-export const PENDING_PROMO_STORAGE_KEY = 'satly_pending_promo_code';
 const DISMISSED_NEWS_STORAGE_KEY = 'satly_dismissed_news_ids';
 
 function readDismissedNewsIds(): number[] {
@@ -53,7 +49,6 @@ export function NewsPopupModal({
   const [activeItem, setActiveItem] = useState<NewsAnnouncementDTO | null>(null);
   const [isPreview, setIsPreview] = useState(false);
   const [sessionDismissedIds, setSessionDismissedIds] = useState<number[]>([]);
-  const [copiedCode, setCopiedCode] = useState(false);
 
   const isPreviewRef = useRef(isPreview);
   isPreviewRef.current = isPreview;
@@ -97,7 +92,6 @@ export function NewsPopupModal({
     const onPreview = (e: Event) => {
       const detail = (e as CustomEvent<{ item?: NewsAnnouncementDTO }>).detail;
       if (detail?.item) {
-        setCopiedCode(false);
         setIsPreview(true);
         setActiveItem(detail.item);
       }
@@ -118,7 +112,6 @@ export function NewsPopupModal({
 
   const dismissCurrent = async (item: NewsAnnouncementDTO) => {
     setActiveItem(null);
-    setCopiedCode(false);
     if (isPreview) {
       setIsPreview(false);
       return;
@@ -137,30 +130,8 @@ export function NewsPopupModal({
     }
   };
 
-  const handleCopyCode = async () => {
-    if (!activeItem.promoCode) return;
-    try {
-      await navigator.clipboard.writeText(activeItem.promoCode);
-      setCopiedCode(true);
-      window.setTimeout(() => setCopiedCode(false), 2000);
-    } catch {
-      // Ignore clipboard failure in restricted contexts
-    }
-  };
-
   const handleCtaClick = async () => {
     const item = activeItem;
-    if (
-      item.promoCode &&
-      (item.ctaRoute === 'subscribe' || item.ctaRoute === 'settings') &&
-      typeof window !== 'undefined'
-    ) {
-      try {
-        window.localStorage.setItem(PENDING_PROMO_STORAGE_KEY, item.promoCode);
-      } catch {
-        // Ignore storage errors
-      }
-    }
     await dismissCurrent(item);
     if (item.ctaRoute && item.ctaRoute !== 'none') {
       onNavigate(item.ctaRoute);
@@ -243,37 +214,6 @@ export function NewsPopupModal({
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
               {activeItem.body}
             </p>
-          )}
-
-          {activeItem.promoCode && (
-            <div className="rounded-xl border border-dashed border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/25 px-4 py-3 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-                  <Tag className="h-3.5 w-3.5" />
-                  <span>Promo Code</span>
-                </div>
-                <div className="text-base font-mono font-bold tracking-wider text-slate-900 dark:text-white mt-0.5">
-                  {activeItem.promoCode}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleCopyCode}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-amber-100/60 dark:hover:bg-slate-800 shrink-0 transition-colors"
-              >
-                {copiedCode ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-emerald-600" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" />
-                    <span>Copy Code</span>
-                  </>
-                )}
-              </button>
-            </div>
           )}
 
           <div className="flex flex-wrap items-center gap-2 pt-1">
