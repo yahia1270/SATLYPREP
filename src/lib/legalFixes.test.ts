@@ -80,7 +80,9 @@ test('the checkout page shows an unticked box and blocks payment until it is tic
 // ---------------- Legal text ----------------
 
 test('the legal documents version was bumped so everyone accepts the new text', () => {
-  assert.equal(LEGAL_DOCUMENTS_VERSION, '2026-12-16');
+  assert.equal(LEGAL_DOCUMENTS_VERSION, '2026-12-19');
+  // Discount codes were replaced by an automatic sale (December 19, 2026).
+  assert.doesNotMatch(read('src/pages/LegalDocumentPage.tsx'), /Discount codes/);
 });
 
 test('seller details stay unshown placeholders until filled in', () => {
