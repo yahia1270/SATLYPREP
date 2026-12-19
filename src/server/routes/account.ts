@@ -1015,6 +1015,10 @@ const NEW_USER_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 router.get('/active-promo', optionalAuth, async (req: AuthRequest, res) => {
   try {
+    // With checkout off there's nothing to buy, so don't advertise a sale.
+    if (!getPaddleConfig().enabled) {
+      return res.json({ promo: null });
+    }
     await ensureSeeded();
     const currentUser = req.dbUser;
     let isPremiumUser = false;
@@ -1110,7 +1114,6 @@ router.get('/news', optionalAuth, async (req: AuthRequest, res) => {
       body: row.body,
       badgeLabel: row.badgeLabel,
       category: row.category as NewsAnnouncementDTO['category'],
-      promoCode: row.promoCode ?? null,
       ctaLabel: row.ctaLabel ?? null,
       ctaRoute: (row.ctaRoute || 'none') as NewsAnnouncementDTO['ctaRoute'],
       targetAudience: (row.targetAudience || 'all') as NewsAnnouncementDTO['targetAudience'],

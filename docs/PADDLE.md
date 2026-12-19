@@ -123,15 +123,17 @@ transaction, and customer rows are upserted by customer id.
 | anything else | 200, nothing changes |
 
 **Sales (no codes).** Nobody types a discount code: checkout hides Paddle's discount field. A sale
-is the active *percentage* promo an admin sets up in the admin dashboard (a discount code kept
-active, with an end date, optionally paired with a news announcement). While it runs:
+is set in Admin → Pricing → Sale: on/off, a whole percent from 1 to 90, a banner title, who gets
+it (everyone who hasn't paid yet, or only accounts from the last 7 days) and optional start and end
+times. It's stored in `app_settings` under `sale.settings` and only shows while Paddle checkout is
+on. While it runs:
 
 - `GET /api/account/pricing` also returns `sale` (percent, Paddle discount id, end time). The
   server creates one Paddle discount per percent and end time (percentage, first payment only,
   not enabled for checkout) and remembers it for 10 minutes.
 - The plans page and the landing page show the normal price struck through, the sale price next to
-  it (both read from `Paddle.PricePreview`, the second with the discount id), "50% off" and a
-  countdown to the real end time. A promo with no end date shows no countdown.
+  it (both read from `Paddle.PricePreview`, the second with the discount id), "N% off" and a
+  countdown to the real end time. A sale with no end date shows no countdown.
 - `POST /api/payments/create` attaches that discount to the transaction and writes its id to
   `custom_data.satlyprep_discount_id`. Renewals are charged at the normal price.
 - A completed checkout whose discount is anything other than that id is still not activated

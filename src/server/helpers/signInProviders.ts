@@ -9,9 +9,19 @@ import { DISPOSABLE_EMAIL_MESSAGE, isDisposableEmailDomain } from '../../lib/ema
  * these. If someone turns on another Firebase method (anonymous, phone, a custom token…) or it is
  * on by accident, a token from it can't quietly create accounts that skip sign-up checks.
  */
-export const ALLOWED_SIGN_IN_PROVIDERS: ReadonlySet<string> = new Set(['password', 'google.com']);
+export const ALLOWED_SIGN_IN_PROVIDERS: ReadonlySet<string> = new Set(['password', 'google.com', 'apple.com']);
+
+/**
+ * Sign in with Apple is offered only when APPLE_SIGN_IN_ENABLED=true (it needs a paid Apple
+ * Developer account and the Apple provider set up in Firebase). While it is off, the button is
+ * hidden and the server refuses new Apple accounts like any other method the app doesn't offer.
+ */
+export function isAppleSignInEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return String(env.APPLE_SIGN_IN_ENABLED || '').trim().toLowerCase() === 'true';
+}
 
 export function isAllowedSignInProvider(provider: unknown): boolean {
+  if (provider === 'apple.com' && !isAppleSignInEnabled()) return false;
   return typeof provider === 'string' && ALLOWED_SIGN_IN_PROVIDERS.has(provider);
 }
 
@@ -20,7 +30,7 @@ export type NewAccountRefusal =
   | { code: 'DISPOSABLE_EMAIL_NOT_ALLOWED'; status: 403; error: string };
 
 export const SIGN_IN_METHOD_MESSAGE =
-  'This sign-in method is not supported. Please sign in with email and password or Google.';
+  'This sign-in method is not supported. Please use one of the options on the SatlyPrep sign-in page.';
 
 /**
  * Checks for a non-password sign-in (password accounts already need a register ticket).

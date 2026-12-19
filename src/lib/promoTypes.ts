@@ -1,12 +1,9 @@
+/** The automatic sale as the site shows it (top banner, dashboard card). No code is involved. */
 export interface ActivePromoDTO {
   id: number;
-  code: string;
   title: string;
   badgeLabel: string;
-  discountType: 'percent' | 'fixed';
-  discountValue: number;
   discountPercent: number;
-  savedAmountEgp: number;
   formattedDiscount: string; // e.g. "50% Off"
   expiresAt: string | null;
   startsAt: string | null;

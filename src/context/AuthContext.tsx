@@ -8,10 +8,11 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  type AuthProvider,
   signOut as fbSignOut,
   updateProfile,
 } from 'firebase/auth';
-import { auth, googleAuthProvider } from '../lib/firebase.ts';
+import { appleAuthProvider, auth, googleAuthProvider } from '../lib/firebase.ts';
 import { validateStrongPassword } from '../lib/passwordPolicy.ts';
 import { getDeviceFingerprintHash } from '../lib/deviceFingerprint.ts';
 import { parsePaddlePublicConfig, parsePublicSale, type PaddlePublicConfig, type PublicSale } from '../lib/paddlePublicConfig.ts';
@@ -34,6 +35,7 @@ export type AuthModalMode = 'signin' | 'signup' | 'reset';
 export interface SecurityConfig {
   turnstileEnabled: boolean;
   turnstileSiteKey: string;
+  appleSignInEnabled: boolean;
 }
 
 export interface AccountProfile {
@@ -138,7 +140,7 @@ function mapFirebaseAuthError(err: unknown): string {
     case 'auth/user-disabled':
       return 'This account has been disabled. Please contact satlysupport@gmail.com.';
     case 'auth/operation-not-allowed':
-      return 'Email/Password sign-in is not enabled in your Firebase project console. Please open your Firebase Console > Authentication > Sign-in method and enable Email/Password, or use "Continue with Google".';
+      return 'This sign-in method is not turned on yet. Please sign in another way, or contact satlysupport@gmail.com.';
     case 'auth/unauthorized-domain':
       return 'This website address is not authorized for sign-in in your Firebase console. Please add this domain in Firebase Console > Authentication > Settings > Authorized domains.';
     case 'auth/account-exists-with-different-credential':
@@ -146,7 +148,7 @@ function mapFirebaseAuthError(err: unknown): string {
     case 'auth/requires-recent-login':
       return 'For your security, please sign in again and retry.';
     case 'auth/internal-error':
-      return 'Firebase Authentication internal error (auth/internal-error). Please verify in your Firebase Console (Authentication > Sign-in method) that Google and Email/Password providers are enabled and this domain is added to Authorized domains.';
+      return 'Firebase Authentication internal error (auth/internal-error). Please verify in your Firebase Console (Authentication > Sign-in method) that the Google, Apple and Email/Password providers are enabled and this domain is added to Authorized domains.';
     default:
       // Strip Firebase's technical prefix, e.g. "Firebase: Error (auth/xyz)."
       return err instanceof Error && err.message && !/^Firebase: /i.test(err.message)
@@ -189,6 +191,7 @@ interface AuthContextValue {
   dismissUpgradePrompt: () => void;
   clearPendingReferralCode: () => void;
   signInWithGoogle: () => Promise<void>;
+  signInWithApple: () => Promise<void>;
   emailSignIn: (email: string, password: string, turnstileToken?: string | null) => Promise<void>;
   emailSignUp: (params: {
     displayName: string;
@@ -303,6 +306,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return {
       turnstileEnabled: Boolean(envSiteKey),
       turnstileSiteKey: envSiteKey,
+      appleSignInEnabled: false,
     };
   });
   const [subscription, setSubscription] = useState<AccountSubscription | null>(null);
@@ -490,6 +494,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSecurityConfig({
         turnstileEnabled: Boolean(data.turnstileEnabled),
         turnstileSiteKey: typeof data.turnstileSiteKey === 'string' ? data.turnstileSiteKey : '',
+        appleSignInEnabled: data.appleSignInEnabled === true,
       });
     } catch {
       // Non-blocking fallback to build-time site key
@@ -915,11 +920,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearSignedInState();
   };
 
-  const signInWithGoogle = async () => {
+  const signInWithOAuthPopup = async (provider: AuthProvider, label: string) => {
     setAuthError(null);
     suppressAutoMintRef.current = true;
     try {
-      const cred = await signInWithPopup(auth, googleAuthProvider);
+      const cred = await signInWithPopup(auth, provider);
       try {
         sessionMintedUidRef.current = null;
         await mintServerSession(cred.user, { forceNew: true });
@@ -930,7 +935,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await refreshAccount();
       setAuthModalOpen(false);
     } catch (err) {
-      console.error('Google sign-in failed:', err);
+      console.error(`${label} sign-in failed:`, err);
       const friendly = mapFirebaseAuthError(err);
       setAuthError(friendly);
       throw new Error(friendly);
@@ -939,6 +944,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
     }
   };
+
+  const signInWithGoogle = () => signInWithOAuthPopup(googleAuthProvider, 'Google');
+  const signInWithApple = () => signInWithOAuthPopup(appleAuthProvider, 'Apple');
 
   const emailSignIn = async (email: string, password: string, turnstileToken?: string | null) => {
     setAuthError(null);
@@ -1528,6 +1536,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         dismissUpgradePrompt,
         clearPendingReferralCode,
         signInWithGoogle,
+        signInWithApple,
         emailSignIn,
         emailSignUp,
         requestPasswordReset,

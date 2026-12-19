@@ -7,18 +7,15 @@ export interface ActiveSale {
   title: string;
 }
 
-/**
- * The automatic sale this visitor sees: the admin's active percentage promo, if any. Fixed-amount
- * promos are in Egyptian pounds and don't apply to the dollar checkout, so they're ignored here.
- */
+/** The automatic sale this visitor gets at checkout (Admin → Pricing → Sale), if any. */
 export async function getActiveSaleForUser(params: {
   user: { id: number; email: string; role: string; createdAt: Date | string } | null;
   isPremium: boolean;
   isNewUser: boolean;
 }): Promise<ActiveSale | null> {
   const promo = await getActivePromoForUser(params);
-  if (!promo || promo.discountType !== 'percent' || !isSalePercent(promo.discountValue)) return null;
+  if (!promo || !isSalePercent(promo.discountPercent)) return null;
   const endsAt = promo.expiresAt ? new Date(promo.expiresAt) : null;
   if (endsAt && (!Number.isFinite(endsAt.getTime()) || endsAt.getTime() <= Date.now())) return null;
-  return { percent: promo.discountValue, endsAt, title: promo.title };
+  return { percent: promo.discountPercent, endsAt, title: promo.title };
 }

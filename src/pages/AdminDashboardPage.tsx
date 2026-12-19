@@ -32,7 +32,6 @@ import {
   Search,
   Settings,
   ShieldCheck,
-  Shuffle,
   SlidersHorizontal,
   Sparkles,
   Tag,
@@ -62,18 +61,7 @@ import {
   type EditableAdminQuestion,
 } from '../components/AdminQuestionEditModal.tsx';
 import { invalidateDesmosGuideCache } from '../components/DesmosGuideModal.tsx';
-import {
-  formatDiscountScopeLabel,
-  formatDiscountSummary,
-  normalizeDiscountCode,
-  type DiscountScope,
-  type DiscountType,
-} from '../lib/discountCodes.ts';
-import {
-  getApprovedExamDatePlans,
-  getDurationPlans,
-  normalizeMonthlyPriceEgp,
-} from '../lib/subscriptionPlans.ts';
+import { AdminSaleCard } from '../components/AdminSaleCard.tsx';
 import { HIDEABLE_TABS, type HideableTabId } from '../lib/uiSettings.ts';
 import {
   DEFAULT_VOCAB_SRS_INTERVALS,
@@ -284,56 +272,6 @@ interface AdminReport {
   } | null;
 }
 
-interface AdminDiscountCode {
-  id: number;
-  code: string;
-  description: string;
-  discountType: DiscountType;
-  discountValue: number;
-  maxDiscountEgp: number | null;
-  minOrderEgp: number | null;
-  applicableScope: DiscountScope;
-  applicablePlanKeysJson: string[];
-  maxUses: number | null;
-  usedCount: number;
-  maxUsesPerUser: number | null;
-  firstPurchaseOnly: boolean;
-  startsAt: string | null;
-  expiresAt: string | null;
-  isActive: boolean;
-  createdAt: string;
-}
-
-function toDatetimeLocalInput(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
-    d.getHours()
-  )}:${pad(d.getMinutes())}`;
-}
-
-function getDiscountCodeStatusLabel(dc: AdminDiscountCode): {
-  label: string;
-  toneClass: string;
-} {
-  if (!dc.isActive) {
-    return { label: 'Paused', toneClass: 'text-slate-500 dark:text-slate-400' };
-  }
-  const now = Date.now();
-  if (dc.startsAt && new Date(dc.startsAt).getTime() > now) {
-    return { label: 'Scheduled', toneClass: 'text-amber-600 dark:text-amber-400' };
-  }
-  if (dc.expiresAt && new Date(dc.expiresAt).getTime() < now) {
-    return { label: 'Expired', toneClass: 'text-rose-600 dark:text-rose-400' };
-  }
-  if (dc.maxUses !== null && dc.maxUses !== undefined && dc.usedCount >= dc.maxUses) {
-    return { label: 'Limit Reached', toneClass: 'text-rose-600 dark:text-rose-400' };
-  }
-  return { label: 'Active', toneClass: 'text-emerald-600 dark:text-emerald-400' };
-}
-
 export function AdminDashboardPage({
   onNavigate,
 }: { onNavigate?: (route: NavRoute) => void } = {}) {
@@ -345,6 +283,7 @@ export function AdminDashboardPage({
     hiddenTabs,
     refreshUiSettings,
     lockAdminSession,
+    openAuthModal,
   } = useAuth();
   const [adminHiddenTabs, setAdminHiddenTabs] = useState<HideableTabId[]>(() => hiddenTabs);
   const [peerComparisonEnabled, setPeerComparisonEnabled] = useState(false);
@@ -481,26 +420,6 @@ export function AdminDashboardPage({
   const [referralDaysInput, setReferralDaysInput] = useState<string>('3');
   const [referralQuestionsInput, setReferralQuestionsInput] = useState<string>('25');
   const [referralSaving, setReferralSaving] = useState(false);
-
-  // Discount Codes state
-  const [discountCodesList, setDiscountCodesList] = useState<AdminDiscountCode[]>([]);
-  const [editingDiscountId, setEditingDiscountId] = useState<number | null>(null);
-  const [dcCode, setDcCode] = useState('');
-  const [dcDescription, setDcDescription] = useState('');
-  const [dcType, setDcType] = useState<DiscountType>('percent');
-  const [dcValue, setDcValue] = useState('20');
-  const [dcMaxDiscountEgp, setDcMaxDiscountEgp] = useState('');
-  const [dcMinOrderEgp, setDcMinOrderEgp] = useState('');
-  const [dcScope, setDcScope] = useState<DiscountScope>('all');
-  const [dcPlanKeys, setDcPlanKeys] = useState<string[]>([]);
-  const [dcMaxUses, setDcMaxUses] = useState('');
-  const [dcMaxUsesPerUser, setDcMaxUsesPerUser] = useState('1');
-  const [dcFirstPurchaseOnly, setDcFirstPurchaseOnly] = useState(false);
-  const [dcStartsAt, setDcStartsAt] = useState('');
-  const [dcExpiresAt, setDcExpiresAt] = useState('');
-  const [dcIsActive, setDcIsActive] = useState(true);
-  const [dcSaving, setDcSaving] = useState(false);
-  const [confirmDeleteDiscountId, setConfirmDeleteDiscountId] = useState<number | null>(null);
 
   const [usersList, setUsersList] = useState<AdminUser[]>([]);
   const [bannedList, setBannedList] = useState<BannedAccount[]>([]);
@@ -802,7 +721,7 @@ export function AdminDashboardPage({
           return null;
         });
 
-      const [ov, cur, qs, ex, rs, us, rp, dc, sec, pay, ags, uiCfg, srsCfg] = await Promise.all([
+      const [ov, cur, qs, ex, rs, us, rp, sec, pay, ags, uiCfg, srsCfg] = await Promise.all([
         apiFetch<OverviewStats>('/api/admin/overview'),
         apiFetch<CurriculumData>('/api/admin/curriculum'),
         apiFetch<{
@@ -822,10 +741,6 @@ export function AdminDashboardPage({
           apiFetch<{ users: AdminUser[]; bannedAccounts?: BannedAccount[] }>('/api/admin/users')
         ),
         soft('reports', apiFetch<{ reports: AdminReport[] }>('/api/admin/reports')),
-        soft(
-          'discount codes',
-          apiFetch<{ discountCodes: AdminDiscountCode[] }>('/api/admin/discounts')
-        ),
         apiFetch<{
           logs: Array<{
             id: number;
@@ -904,7 +819,6 @@ export function AdminDashboardPage({
         setBannedList(us.bannedAccounts || []);
       }
       if (rp) setReports(rp.reports);
-      if (dc) setDiscountCodesList(dc.discountCodes || []);
       setSecurityLogs(sec.logs || []);
       setAdminPayments(pay.payments || []);
       if (ags) {
@@ -974,8 +888,19 @@ export function AdminDashboardPage({
           Administrator Access Required
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
-          Your account does not have admin privileges.
+          {profile
+            ? 'Your account does not have admin privileges.'
+            : 'Sign in with an administrator account to open this page.'}
         </p>
+        {!profile && (
+          <button
+            type="button"
+            onClick={() => openAuthModal('signin')}
+            className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"
+          >
+            Sign in
+          </button>
+        )}
       </div>
     );
   }
@@ -2464,184 +2389,6 @@ export function AdminDashboardPage({
     }
   };
 
-  const resetDiscountForm = () => {
-    setEditingDiscountId(null);
-    setDcCode('');
-    setDcDescription('');
-    setDcType('percent');
-    setDcValue('20');
-    setDcMaxDiscountEgp('');
-    setDcMinOrderEgp('');
-    setDcScope('all');
-    setDcPlanKeys([]);
-    setDcMaxUses('');
-    setDcMaxUsesPerUser('1');
-    setDcFirstPurchaseOnly(false);
-    setDcStartsAt('');
-    setDcExpiresAt('');
-    setDcIsActive(true);
-  };
-
-  const generateRandomDiscountCode = () => {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let suffix = '';
-    for (let i = 0; i < 6; i++) {
-      suffix += chars[Math.floor(Math.random() * chars.length)];
-    }
-    setDcCode(`SATLY-${suffix}`);
-  };
-
-  const startEditDiscount = (dc: AdminDiscountCode) => {
-    setEditingDiscountId(dc.id);
-    setDcCode(dc.code);
-    setDcDescription(dc.description || '');
-    setDcType(dc.discountType === 'fixed' ? 'fixed' : 'percent');
-    setDcValue(String(dc.discountValue));
-    setDcMaxDiscountEgp(
-      dc.maxDiscountEgp !== null && dc.maxDiscountEgp !== undefined
-        ? String(dc.maxDiscountEgp)
-        : ''
-    );
-    setDcMinOrderEgp(
-      dc.minOrderEgp !== null && dc.minOrderEgp !== undefined ? String(dc.minOrderEgp) : ''
-    );
-    setDcScope(dc.applicableScope || 'all');
-    setDcPlanKeys(Array.isArray(dc.applicablePlanKeysJson) ? dc.applicablePlanKeysJson : []);
-    setDcMaxUses(dc.maxUses !== null && dc.maxUses !== undefined ? String(dc.maxUses) : '');
-    setDcMaxUsesPerUser(
-      dc.maxUsesPerUser !== null && dc.maxUsesPerUser !== undefined
-        ? String(dc.maxUsesPerUser)
-        : '0'
-    );
-    setDcFirstPurchaseOnly(Boolean(dc.firstPurchaseOnly));
-    setDcStartsAt(toDatetimeLocalInput(dc.startsAt));
-    setDcExpiresAt(toDatetimeLocalInput(dc.expiresAt));
-    setDcIsActive(Boolean(dc.isActive));
-  };
-
-  const toggleDiscountPlanKey = (key: string) => {
-    setDcPlanKeys((prev) =>
-      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
-    );
-  };
-
-  const saveDiscountCode = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanCode = normalizeDiscountCode(dcCode);
-    if (cleanCode.length < 2) {
-      setError('Discount code must be at least 2 alphanumeric characters.');
-      return;
-    }
-    const numValue = Math.round(Number(dcValue));
-    if (!Number.isFinite(numValue) || numValue < 1) {
-      setError('Discount value must be at least 1.');
-      return;
-    }
-    if (dcType === 'percent' && numValue > 100) {
-      setError('Percentage discount cannot exceed 100%.');
-      return;
-    }
-    if (dcScope === 'specific' && dcPlanKeys.length === 0) {
-      setError('Select at least one eligible pack or SAT exam pass for specific-plan codes.');
-      return;
-    }
-
-    const maxDiscount =
-      dcType === 'percent' && dcMaxDiscountEgp.trim()
-        ? Math.round(Number(dcMaxDiscountEgp))
-        : null;
-    const minOrder = dcMinOrderEgp.trim() ? Math.round(Number(dcMinOrderEgp)) : null;
-    const maxUses = dcMaxUses.trim() ? Math.round(Number(dcMaxUses)) : null;
-    const maxUsesPerUser = dcMaxUsesPerUser.trim()
-      ? Math.max(0, Math.round(Number(dcMaxUsesPerUser)))
-      : 0;
-
-    setDcSaving(true);
-    setError(null);
-    try {
-      const payload = {
-        code: cleanCode,
-        description: dcDescription.trim(),
-        discountType: dcType,
-        discountValue: numValue,
-        maxDiscountEgp: maxDiscount,
-        minOrderEgp: minOrder,
-        applicableScope: dcScope,
-        applicablePlanKeysJson: dcScope === 'specific' ? dcPlanKeys : [],
-        maxUses,
-        maxUsesPerUser,
-        firstPurchaseOnly: dcFirstPurchaseOnly,
-        startsAt: dcStartsAt.trim() ? new Date(dcStartsAt).toISOString() : null,
-        expiresAt: dcExpiresAt.trim() ? new Date(dcExpiresAt).toISOString() : null,
-        isActive: dcIsActive,
-      };
-
-      if (editingDiscountId) {
-        const res = await apiFetch<{ discountCode: AdminDiscountCode }>(
-          `/api/admin/discounts/${editingDiscountId}`,
-          {
-            method: 'PATCH',
-            body: JSON.stringify(payload),
-          }
-        );
-        setDiscountCodesList((prev) =>
-          prev.map((item) => (item.id === editingDiscountId ? res.discountCode : item))
-        );
-        showNotice(`Updated discount code ${res.discountCode.code}.`);
-      } else {
-        const res = await apiFetch<{ discountCode: AdminDiscountCode }>('/api/admin/discounts', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        });
-        setDiscountCodesList((prev) => [res.discountCode, ...prev]);
-        showNotice(`Created discount code ${res.discountCode.code}.`);
-      }
-      resetDiscountForm();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save discount code.');
-    } finally {
-      setDcSaving(false);
-    }
-  };
-
-  const toggleDiscountActive = async (dc: AdminDiscountCode) => {
-    setError(null);
-    try {
-      const res = await apiFetch<{ discountCode: AdminDiscountCode }>(
-        `/api/admin/discounts/${dc.id}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({ isActive: !dc.isActive }),
-        }
-      );
-      setDiscountCodesList((prev) =>
-        prev.map((item) => (item.id === dc.id ? res.discountCode : item))
-      );
-      showNotice(
-        res.discountCode.isActive
-          ? `Activated ${res.discountCode.code}.`
-          : `Paused ${res.discountCode.code}.`
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update discount status.');
-    }
-  };
-
-  const deleteDiscountCode = async (dc: AdminDiscountCode) => {
-    setError(null);
-    try {
-      await apiFetch(`/api/admin/discounts/${dc.id}`, { method: 'DELETE' });
-      setDiscountCodesList((prev) => prev.filter((item) => item.id !== dc.id));
-      if (editingDiscountId === dc.id) {
-        resetDiscountForm();
-      }
-      setConfirmDeleteDiscountId(null);
-      showNotice(`Deleted discount code ${dc.code}.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete discount code.');
-    }
-  };
-
   const saveUserQuota = async (resetToGlobal = false) => {
     if (!commandUser) return;
     setCmdBusy(true);
@@ -3068,7 +2815,7 @@ export function AdminDashboardPage({
             {
               label: 'Business',
               items: [
-                { id: 'pricing', label: `Pricing & Codes (${discountCodesList.length})` },
+                { id: 'pricing', label: 'Pricing & Sale' },
                 { id: 'news', label: 'News & Promos' },
               ],
             },
@@ -3238,7 +2985,7 @@ export function AdminDashboardPage({
           { id: 'questions', label: 'Questions', hint: 'Search and edit the bank', icon: ListChecks },
           { id: 'vocab', label: 'Vocab Bank', hint: 'Words, questions and review timing', icon: BookOpen },
           { id: 'users', label: 'Users & Reports', hint: 'Accounts, plans and reports', icon: Users },
-          { id: 'pricing', label: 'Pricing & Codes', hint: 'Plans and discount codes', icon: CreditCard },
+          { id: 'pricing', label: 'Pricing & Sale', hint: 'Plans and the sale', icon: CreditCard },
           { id: 'news', label: 'News & Promos', hint: 'Announcements and banners', icon: Megaphone },
           { id: 'settings', label: 'Security & Settings', hint: 'Access code, tabs, timeouts', icon: Settings },
         ];
@@ -3327,14 +3074,14 @@ export function AdminDashboardPage({
                 className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-blue-400 dark:hover:border-blue-600 transition-colors"
               >
                 <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                  <span>Monthly base price</span>
-                  <span className="font-semibold text-blue-600 dark:text-blue-400">Edit</span>
+                  <span>Pricing &amp; sale</span>
+                  <span className="font-semibold text-blue-600 dark:text-blue-400">Open</span>
                 </div>
-                <div className="text-2xl font-display font-bold tabular-nums mt-1.5 text-slate-900 dark:text-white">
-                  {normalizeMonthlyPriceEgp(rushCfg?.monthlyPriceEgp)} EGP
+                <div className="text-2xl font-display font-bold mt-1.5 text-slate-900 dark:text-white">
+                  Paddle
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                  {discountCodesList.length} discount code{discountCodesList.length === 1 ? '' : 's'}
+                  Plan prices and the site-wide sale
                 </div>
               </button>
             </div>
@@ -4024,11 +3771,6 @@ export function AdminDashboardPage({
 
       {/* TAB: PRICING */}
       {tab === 'pricing' && (() => {
-        // Plan keys for the "specific plans" picker in the discount form.
-        const planPriceEgp = normalizeMonthlyPriceEgp(rushCfg?.monthlyPriceEgp);
-        const previewDurationPlans = getDurationPlans(planPriceEgp);
-        const previewExamPlans = getApprovedExamDatePlans(new Date(), planPriceEgp);
-
         return (
           <div className="space-y-6">
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
@@ -4042,420 +3784,13 @@ export function AdminDashboardPage({
                 the Paddle dashboard, not here. The old EGP monthly price is no longer used for checkout.
               </p>
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                Sales run from here: a <strong>percentage</strong> code that is paired with an active
-                announcement (News tab) becomes an automatic sale on the first payment. Students see the
-                normal price struck through and the sale price next to it. Renewals are charged at the normal
-                price. Fixed-amount (EGP) codes don&apos;t apply to Paddle checkout.
+                Sales are set below. A live sale takes its percent off the first payment on its own, with no
+                code: students see the normal price struck through and the sale price next to it. Renewals
+                are charged at the normal price.
               </p>
             </div>
 
-            {/* Discount Codes Creator / Editor */}
-            <form
-              onSubmit={saveDiscountCode}
-              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Tag className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                    <span>
-                      {editingDiscountId ? 'Edit Discount Code' : 'Create Discount Code'}
-                    </span>
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Use a percentage code and pair it with an active announcement in the News tab to run it as the sale. Students don’t type codes at Paddle checkout. Fixed (EGP) codes only apply to old EGP orders.
-                  </p>
-                </div>
-                {editingDiscountId && (
-                  <button
-                    type="button"
-                    onClick={resetDiscountForm}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    Cancel Edit
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-                <div className="md:col-span-4">
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Promo Code
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      required
-                      maxLength={32}
-                      value={dcCode}
-                      onChange={(e) => setDcCode(e.target.value.toUpperCase())}
-                      placeholder="e.g. SAT25"
-                      className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-sm font-bold uppercase text-slate-900 dark:text-white"
-                    />
-                    <button
-                      type="button"
-                      onClick={generateRandomDiscountCode}
-                      title="Generate random code"
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
-                    >
-                      <Shuffle className="h-3.5 w-3.5" />
-                      <span>Random</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="md:col-span-4">
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Discount Type &amp; Value
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={dcType}
-                      onChange={(e) => setDcType(e.target.value as DiscountType)}
-                      className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-900 dark:text-white"
-                    >
-                      <option value="percent">Percent (%)</option>
-                      <option value="fixed">Fixed (EGP)</option>
-                    </select>
-                    <input
-                      type="number"
-                      required
-                      min={1}
-                      max={dcType === 'percent' ? 100 : 100000}
-                      value={dcValue}
-                      onChange={(e) => setDcValue(e.target.value)}
-                      className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-white"
-                    />
-                  </div>
-                </div>
-
-                <div className="md:col-span-4">
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Internal Note / Label (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={250}
-                    value={dcDescription}
-                    onChange={(e) => setDcDescription(e.target.value)}
-                    placeholder="e.g. Early bird December campaign"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                <div className="md:col-span-3">
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Max Discount Cap (EGP)
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={100000}
-                    disabled={dcType !== 'percent'}
-                    value={dcType === 'percent' ? dcMaxDiscountEgp : ''}
-                    onChange={(e) => setDcMaxDiscountEgp(e.target.value)}
-                    placeholder={dcType === 'percent' ? 'No cap' : 'N/A for fixed'}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 disabled:opacity-50 font-mono text-xs tabular-nums text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                <div className="md:col-span-3">
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Min Plan Price (EGP)
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={100000}
-                    value={dcMinOrderEgp}
-                    onChange={(e) => setDcMinOrderEgp(e.target.value)}
-                    placeholder="No minimum"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs tabular-nums text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                <div className="md:col-span-3">
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Max Total Redemptions
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={1000000}
-                    value={dcMaxUses}
-                    onChange={(e) => setDcMaxUses(e.target.value)}
-                    placeholder="Unlimited"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs tabular-nums text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                <div className="md:col-span-3">
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Max Uses Per User (0 = unlimited)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={1000}
-                    value={dcMaxUsesPerUser}
-                    onChange={(e) => setDcMaxUsesPerUser(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs tabular-nums text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                <div className="md:col-span-4">
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Eligible Plans Scope
-                  </label>
-                  <select
-                    value={dcScope}
-                    onChange={(e) => setDcScope(e.target.value as DiscountScope)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium text-slate-900 dark:text-white"
-                  >
-                    <option value="all">All packs &amp; exam passes</option>
-                    <option value="duration_only">Duration packs only (1m, 3m, 6m, 12m)</option>
-                    <option value="exam_only">Approved SAT exam passes only</option>
-                    <option value="specific">Specific packs / exam dates</option>
-                  </select>
-                </div>
-
-                <div className="md:col-span-4">
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Starts At (Optional)
-                  </label>
-                  <input
-                    type="datetime-local"
-                    value={dcStartsAt}
-                    onChange={(e) => setDcStartsAt(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                <div className="md:col-span-4">
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Expires At (Optional)
-                  </label>
-                  <input
-                    type="datetime-local"
-                    value={dcExpiresAt}
-                    onChange={(e) => setDcExpiresAt(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs text-slate-900 dark:text-white"
-                  />
-                </div>
-              </div>
-
-              {dcScope === 'specific' && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-2.5">
-                  <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    Select Eligible Packs &amp; Exam Passes ({dcPlanKeys.length} selected)
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                    {[
-                      ...previewDurationPlans.map((p) => ({
-                        key: p.key,
-                        label: `${p.title} (${p.priceEgp} EGP)`,
-                      })),
-                      ...previewExamPlans.map((ex) => ({
-                        key: ex.key,
-                        label: `${ex.label} (${ex.priceEgp} EGP)`,
-                      })),
-                    ].map((opt) => (
-                      <label
-                        key={opt.key}
-                        className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer py-1"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={dcPlanKeys.includes(opt.key)}
-                          onChange={() => toggleDiscountPlanKey(opt.key)}
-                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                        />
-                        <span>{opt.label}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-                <div className="flex flex-wrap items-center gap-5">
-                  <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={dcFirstPurchaseOnly}
-                      onChange={(e) => setDcFirstPurchaseOnly(e.target.checked)}
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span>First-time subscribers only</span>
-                  </label>
-                  <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={dcIsActive}
-                      onChange={(e) => setDcIsActive(e.target.checked)}
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span>Active</span>
-                  </label>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={dcSaving}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>
-                    {dcSaving
-                      ? 'Saving Code...'
-                      : editingDiscountId
-                      ? 'Save Discount Changes'
-                      : 'Create Discount Code'}
-                  </span>
-                </button>
-              </div>
-            </form>
-
-            {/* Discount Codes List */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-display font-bold text-slate-900 dark:text-white">
-                  Configured Discount Codes ({discountCodesList.length})
-                </h3>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  Not used by Paddle checkout
-                </span>
-              </div>
-
-              {discountCodesList.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-slate-400 py-6 text-center">
-                  No discount codes created yet. Use the form above to add your first promo code.
-                </p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                        <th className="py-2.5 text-left font-medium">Code</th>
-                        <th className="py-2.5 text-left font-medium">Offer</th>
-                        <th className="py-2.5 text-left font-medium">Eligibility &amp; Rules</th>
-                        <th className="py-2.5 text-right font-medium">Uses</th>
-                        <th className="py-2.5 text-left font-medium pl-4">Status &amp; Window</th>
-                        <th className="py-2.5 text-right font-medium">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                      {discountCodesList.map((dc) => {
-                        const statusInfo = getDiscountCodeStatusLabel(dc);
-                        const rules: string[] = [
-                          formatDiscountScopeLabel(dc.applicableScope, dc.applicablePlanKeysJson),
-                        ];
-                        if (dc.minOrderEgp) {
-                          rules.push(`Min ${dc.minOrderEgp.toLocaleString()} EGP`);
-                        }
-                        if (dc.maxUsesPerUser && dc.maxUsesPerUser > 0) {
-                          rules.push(`${dc.maxUsesPerUser}/user`);
-                        }
-                        if (dc.firstPurchaseOnly) {
-                          rules.push('New subscribers');
-                        }
-
-                        return (
-                          <tr key={dc.id}>
-                            <td className="py-3 pr-3 align-top">
-                              <div className="font-mono font-bold text-slate-900 dark:text-white">
-                                {dc.code}
-                              </div>
-                              {dc.description && (
-                                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 max-w-[180px]">
-                                  {dc.description}
-                                </div>
-                              )}
-                            </td>
-                            <td className="py-3 pr-3 align-top font-medium tabular-nums text-blue-600 dark:text-blue-400">
-                              {formatDiscountSummary({
-                                discountType: dc.discountType,
-                                discountValue: dc.discountValue,
-                                maxDiscountEgp: dc.maxDiscountEgp,
-                              })}
-                            </td>
-                            <td className="py-3 pr-3 align-top text-slate-600 dark:text-slate-300">
-                              {rules.join(' · ')}
-                            </td>
-                            <td className="py-3 align-top text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
-                              {dc.usedCount}
-                              {dc.maxUses ? ` / ${dc.maxUses}` : ' / ∞'}
-                            </td>
-                            <td className="py-3 pl-4 pr-3 align-top">
-                              <div className={`font-semibold ${statusInfo.toneClass}`}>
-                                {statusInfo.label}
-                              </div>
-                              {(dc.startsAt || dc.expiresAt) && (
-                                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                                  {dc.startsAt
-                                    ? `From ${new Date(dc.startsAt).toLocaleDateString()}`
-                                    : 'Immediate'}
-                                  {' → '}
-                                  {dc.expiresAt
-                                    ? new Date(dc.expiresAt).toLocaleDateString()
-                                    : 'No expiry'}
-                                </div>
-                              )}
-                            </td>
-                            <td className="py-3 align-top text-right">
-                              <div className="inline-flex items-center justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => toggleDiscountActive(dc)}
-                                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                                >
-                                  {dc.isActive ? 'Pause' : 'Activate'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => startEditDiscount(dc)}
-                                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                                  title="Edit discount code"
-                                >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </button>
-                                {confirmDeleteDiscountId === dc.id ? (
-                                  <div className="inline-flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => deleteDiscountCode(dc)}
-                                      className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold"
-                                    >
-                                      Confirm
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeleteDiscountId(null)}
-                                      className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300"
-                                    >
-                                      Cancel
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteDiscountId(dc.id)}
-                                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                                    title="Delete discount code"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
+            <AdminSaleCard apiFetch={apiFetch} onNotice={showNotice} onError={setError} />
           </div>
         );
       })()}
@@ -4464,7 +3799,6 @@ export function AdminDashboardPage({
       {tab === 'news' && (
         <AdminNewsTab
           apiFetch={apiFetch}
-          discountCodes={discountCodesList}
           onNotice={showNotice}
           onError={setError}
         />
@@ -7131,7 +6465,7 @@ export function AdminDashboardPage({
                                 }
                                 className="px-2.5 py-1 rounded border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 font-semibold disabled:opacity-50"
                               >
-                                {refundingPaymentId === p.id ? 'Refunding...' : 'Refund & Revoke'}
+                                {refundingPaymentId === p.id ? 'Saving...' : 'Mark Refunded'}
                               </button>
                             ) : (
                               <span className="text-[11px] text-slate-400">—</span>
@@ -7531,8 +6865,9 @@ export function AdminDashboardPage({
                 </span>
                 <button
                   type="button"
-                  disabled={cmdBusy || !commandUser.trialUsed}
+                  disabled={cmdBusy}
                   onClick={resetUserTrial}
+                  title="Clear this user's trial record, any trial claim on their email, and end a running self-serve trial"
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 font-semibold disabled:opacity-40"
                 >
                   <RotateCcw className="h-3 w-3" />
@@ -7758,7 +7093,7 @@ export function AdminDashboardPage({
             <div className="flex items-center justify-between">
               <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <RotateCcw className="h-4 w-4 text-amber-600" />
-                <span>Confirm Refund & Return Funds</span>
+                <span>Mark Payment as Refunded</span>
               </h2>
               <button
                 type="button"
@@ -7771,8 +7106,8 @@ export function AdminDashboardPage({
 
             <div className="text-xs text-slate-600 dark:text-slate-300 space-y-1.5">
               <p>
-                Are you sure you want to refund payment <span className="font-mono font-bold">#{refundTargetPayment.id}</span> for{' '}
-                <span className="font-semibold">{refundTargetPayment.userDisplayName}</span> ({refundTargetPayment.email})?
+                Mark payment <span className="font-mono font-bold">#{refundTargetPayment.id}</span> for{' '}
+                <span className="font-semibold">{refundTargetPayment.userDisplayName}</span> ({refundTargetPayment.email}) as refunded?
               </p>
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 space-y-1">
                 <div className="flex justify-between">
@@ -7780,7 +7115,7 @@ export function AdminDashboardPage({
                   <span className="font-semibold text-slate-900 dark:text-white">{refundTargetPayment.description}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">Amount to Return:</span>
+                  <span className="text-slate-500 dark:text-slate-400">Amount paid:</span>
                   <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
                     {refundTargetPayment.currency === 'USD'
                       ? `$${(refundTargetPayment.amountCents / 100).toFixed(2)}`
@@ -7789,7 +7124,7 @@ export function AdminDashboardPage({
                 </div>
               </div>
               <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium pt-1">
-                This records the refund and instantly revokes Pro access. It does not send money: refund the payment in the Paddle dashboard (or the Paymob dashboard for an old payment).
+                This records the refund, revokes Pro access right away and stops the student's auto-renewing plan. It does not send money back: refund the payment in the Paddle dashboard (or the Paymob dashboard for an old payment).
               </p>
             </div>
 
@@ -7811,7 +7146,7 @@ export function AdminDashboardPage({
                 }}
                 className="px-5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-50"
               >
-                {refundingPaymentId === refundTargetPayment.id ? 'Processing Refund...' : 'Confirm Refund & Return Funds'}
+                {refundingPaymentId === refundTargetPayment.id ? 'Saving...' : 'Mark as Refunded'}
               </button>
             </div>
           </div>

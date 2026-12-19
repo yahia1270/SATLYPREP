@@ -1403,7 +1403,10 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
         </div>
       </div>
 
-      {/* Filter Bar: Status filters on left, Category filters on right */}
+      {/* Filter Bar: Status filters on left, Category filters on right. Hidden while there are
+          no tests at all: filters with nothing to filter only look broken. */}
+      {(loading || examsList.length > 0) && (
+      <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter tests by status">
           {statusTabs.map((tab) => {
@@ -1474,6 +1477,8 @@ export function FullLengthTestsPage({ onNavigate }: { onNavigate: (route: NavRou
             );
           })}
         </div>
+      )}
+      </>
       )}
 
       {error && (

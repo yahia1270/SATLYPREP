@@ -37,7 +37,8 @@ import { scheduleAdminClaimSync, syncAdminClaim } from '../helpers/adminClaims.t
 import { createAdminDesmosMediaRouter } from './adminDesmosMedia.ts';
 import { configuredMediaBucketName, getMediaStorage } from '../services/mediaStorage.ts';
 import { parseMediaRef, toInternalRef } from '../helpers/desmosMediaRefs.ts';
-import { isValidDiscountCodeFormat, normalizeDiscountCode } from '../../lib/discountCodes.ts';
+import { getSaleSettings, setSaleSettings } from '../helpers/saleSettings.ts';
+import { SALE_MAX_PERCENT, SALE_MIN_PERCENT } from '../../lib/saleSettings.ts';
 import { stripNoOpExplanationSteps } from '../../lib/explanationSteps.ts';
 import {
   QUESTION_APPROVAL_APPROVED,
@@ -66,6 +67,7 @@ import {
 } from '../helpers/referralRewards.ts';
 import { logSecurityEvent } from '../helpers/securityAudit.ts';
 import { loadTrialAbuseSummary } from '../helpers/trialAbuseSummary.ts';
+import { canonicalizeEmail } from '../../lib/emailCanonical.ts';
 import { adminActionAudit } from '../helpers/securityMonitor.ts';
 import {
   getRequire2faForSensitiveActions,
@@ -113,6 +115,7 @@ import {
 } from '../helpers/examBuilder.ts';
 import { recordSubscriptionHistoryEntry, wasActivationRejected } from '../services/paymentActivation.ts';
 import { isPaddlePayment } from '../services/paddle.ts';
+import { cancelPaddleSubscriptionImmediately } from '../services/paddleSubscriptions.ts';
 import adminSurveysRouter from './adminSurveys.ts';
 import adminNewsRouter from './adminNews.ts';
 import { adminStudentGradesRouter, parseAndValidateImageDataUrl } from './studentGrades.ts';
@@ -121,7 +124,7 @@ import { isSafeDesmosMediaUrl, resolveDesmosMediaKind } from '../../lib/desmosGu
 import { sanitizeAccountUser } from './auth.ts';
 import { getQuestionStats } from '../helpers/questionStats.ts';
 import { applySkillTagImport, expectedTimeField, skillTagField } from '../helpers/skillTagImport.ts';
-import { deleteAccountWithCleanup } from '../helpers/dataRetention.ts';
+import { deleteAccountWithCleanup, emailLookupKeys } from '../helpers/dataRetention.ts';
 
 const router = Router();
 
@@ -3923,8 +3926,36 @@ router.patch('/users/:id/profile', async (req: AuthRequest, res) => {
 
     const [updated] = await db.transaction(async (tx) => {
       if (parsed.data.resetTrial) {
-        await tx.delete(trialClaims).where(eq(trialClaims.userId, id));
+        // Trial claims are keyed by canonical email, not by user id: a claim left by an earlier
+        // (deleted) account, an alias of the same inbox, or an erased-email hash still blocks the
+        // trial and is synced back onto the user at the next sign-in. Remove all of them.
+        const canonical = targetUser.canonicalEmail || canonicalizeEmail(targetUser.email);
+        const emailKeys = emailLookupKeys(canonical, targetUser.email);
+        await tx
+          .delete(trialClaims)
+          .where(
+            emailKeys.length
+              ? or(eq(trialClaims.userId, id), inArray(trialClaims.canonicalEmail, emailKeys))
+              : eq(trialClaims.userId, id)
+          );
         await tx.delete(trialPhoneClaims).where(eq(trialPhoneClaims.userId, id));
+        // End a self-serve trial that is still running, otherwise the user reads as Pro and the
+        // reset trial cannot be activated again.
+        await tx
+          .update(subscriptions)
+          .set({
+            plan: 'free',
+            status: 'expired',
+            currentPeriodEnd: new Date(),
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(subscriptions.userId, id),
+              eq(subscriptions.provider, 'trial'),
+              eq(subscriptions.status, 'trialing')
+            )
+          );
       }
       return tx
         .update(users)
@@ -4131,7 +4162,7 @@ router.delete('/users/:id', async (req: AuthRequest, res) => {
       req.query.blockResignup === 'true' || Boolean(req.body?.blockResignup);
     const reason =
       typeof req.body?.reason === 'string' && req.body.reason.trim()
-        ? req.body.reason.trim()
+        ? req.body.reason.trim().slice(0, 300)
         : 'Account deleted and blocked by administrator';
 
     const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
@@ -4520,243 +4551,57 @@ router.patch('/reports/:id', async (req: AuthRequest, res) => {
   }
 });
 
-// Discount Codes Management
-const discountCodeSchema = z.object({
-  code: z.string().trim().min(2).max(40),
-  description: z.string().trim().max(300).optional().default(''),
-  discountType: z.enum(['percent', 'fixed']),
-  discountValue: z.number().int().min(1).max(100000),
-  maxDiscountEgp: z.number().int().min(1).max(100000).nullable().optional(),
-  minOrderEgp: z.number().int().min(1).max(100000).nullable().optional(),
-  applicableScope: z.enum(['all', 'duration_only', 'exam_only', 'specific']).default('all'),
-  applicablePlanKeysJson: z.array(z.string().trim().min(1).max(40)).max(50).optional().default([]),
-  maxUses: z.number().int().min(1).max(1000000).nullable().optional(),
-  maxUsesPerUser: z.number().int().min(0).max(1000).nullable().optional(),
-  firstPurchaseOnly: z.boolean().optional().default(false),
-  startsAt: z.string().nullable().optional(),
-  expiresAt: z.string().nullable().optional(),
-  isActive: z.boolean().optional().default(true),
-});
-
-function parseOptionalTimestamp(val: string | null | undefined): Date | null | 'invalid' {
-  if (val === null || val === undefined) return null;
-  const trimmed = val.trim();
-  if (!trimmed) return null;
-  const d = new Date(trimmed);
-  if (Number.isNaN(d.getTime())) return 'invalid';
-  return d;
-}
-
-router.get('/discounts', async (_req: AuthRequest, res) => {
+// Site-wide sale (replaces discount codes): one percent off the first
+// payment, applied automatically at checkout.
+router.get('/sale', async (_req: AuthRequest, res) => {
   try {
-    const rows = await db
-      .select()
-      .from(discountCodes)
-      .orderBy(desc(discountCodes.id));
-    res.json({ discountCodes: rows });
+    res.json({ settings: await getSaleSettings() });
   } catch (error) {
-    console.error('Error in GET /api/admin/discounts:', error);
-    res.status(500).json({ error: 'Failed to load discount codes.' });
+    console.error('Error in GET /api/admin/sale:', error);
+    res.status(500).json({ error: 'Failed to load sale settings.' });
   }
 });
 
-router.post('/discounts', async (req: AuthRequest, res) => {
+const isoOrNull = z
+  .string()
+  .max(40)
+  .refine((v) => !Number.isNaN(Date.parse(v)), 'Invalid date.')
+  .nullable();
+
+router.put('/sale', async (req: AuthRequest, res) => {
   try {
-    const parsed = discountCodeSchema.safeParse(req.body);
+    const parsed = z
+      .object({
+        enabled: z.boolean(),
+        percent: z.number().int().min(SALE_MIN_PERCENT).max(SALE_MAX_PERCENT),
+        title: z.string().trim().max(60),
+        audience: z.enum(['everyone', 'new_users']),
+        startsAt: isoOrNull,
+        endsAt: isoOrNull,
+      })
+      .strict()
+      .refine(
+        (v) => !v.startsAt || !v.endsAt || Date.parse(v.endsAt) > Date.parse(v.startsAt),
+        'The sale must end after it starts.'
+      )
+      .safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Invalid discount code fields.',
+        error: parsed.error.issues[0]?.message || 'Invalid sale settings.',
       });
     }
-
-    const d = parsed.data;
-    const cleanCode = normalizeDiscountCode(d.code);
-    if (!isValidDiscountCodeFormat(cleanCode)) {
-      return res.status(400).json({
-        error: 'Discount code must be 2–32 characters using A–Z, 0–9, _ or -.',
-      });
-    }
-
-    if (d.discountType === 'percent' && d.discountValue > 100) {
-      return res.status(400).json({ error: 'Percentage discount cannot exceed 100%.' });
-    }
-
-    const scopePlanKeys = Array.from(new Set(d.applicablePlanKeysJson || []));
-    if (d.applicableScope === 'specific' && scopePlanKeys.length === 0) {
-      return res.status(400).json({
-        error: 'Select at least one pack or approved exam pass when targeting specific plans.',
-      });
-    }
-
-    const startsAtDate = parseOptionalTimestamp(d.startsAt);
-    const expiresAtDate = parseOptionalTimestamp(d.expiresAt);
-    if (startsAtDate === 'invalid' || expiresAtDate === 'invalid') {
-      return res.status(400).json({ error: 'Invalid start or expiration date format.' });
-    }
-    if (startsAtDate && expiresAtDate && expiresAtDate.getTime() <= startsAtDate.getTime()) {
-      return res.status(400).json({ error: 'Expiration date must be after start date.' });
-    }
-
-    const [existing] = await db
-      .select({ id: discountCodes.id })
-      .from(discountCodes)
-      .where(eq(discountCodes.code, cleanCode))
-      .limit(1);
-    if (existing) {
-      return res.status(409).json({ error: `Discount code "${cleanCode}" already exists.` });
-    }
-
-    const [created] = await db
-      .insert(discountCodes)
-      .values({
-        code: cleanCode,
-        description: d.description,
-        discountType: d.discountType,
-        discountValue: d.discountValue,
-        maxDiscountEgp: d.discountType === 'percent' ? (d.maxDiscountEgp ?? null) : null,
-        minOrderEgp: d.minOrderEgp ?? null,
-        applicableScope: d.applicableScope,
-        applicablePlanKeysJson: d.applicableScope === 'specific' ? scopePlanKeys : [],
-        maxUses: d.maxUses ?? null,
-        maxUsesPerUser: d.maxUsesPerUser === undefined ? 1 : d.maxUsesPerUser,
-        firstPurchaseOnly: d.firstPurchaseOnly,
-        startsAt: startsAtDate,
-        expiresAt: expiresAtDate,
-        isActive: d.isActive,
-        createdByUserId: req.dbUser?.id ?? null,
-      })
-      .returning();
-
-    res.status(201).json({ discountCode: created });
+    const settings = await setSaleSettings(parsed.data, req.dbUser!.email);
+    await logSecurityEvent({
+      req,
+      eventType: 'ADMIN_SALE_UPDATED',
+      severity: 'info',
+      endpoint: req.originalUrl,
+      details: { ...settings },
+    });
+    res.json({ settings });
   } catch (error) {
-    console.error('Error in POST /api/admin/discounts:', error);
-    res.status(500).json({ error: 'Failed to create discount code.' });
-  }
-});
-
-router.patch('/discounts/:id', async (req: AuthRequest, res) => {
-  try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ error: 'Invalid discount code ID.' });
-    }
-
-    const [existing] = await db
-      .select()
-      .from(discountCodes)
-      .where(eq(discountCodes.id, id))
-      .limit(1);
-    if (!existing) {
-      return res.status(404).json({ error: 'Discount code not found.' });
-    }
-
-    const parsed = discountCodeSchema.partial().safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Invalid discount code update.',
-      });
-    }
-
-    const d = parsed.data;
-    const nextCode = d.code !== undefined ? normalizeDiscountCode(d.code) : existing.code;
-    if (!isValidDiscountCodeFormat(nextCode)) {
-      return res.status(400).json({
-        error: 'Discount code must be 2–32 characters using A–Z, 0–9, _ or -.',
-      });
-    }
-
-    if (nextCode !== existing.code) {
-      const [duplicate] = await db
-        .select({ id: discountCodes.id })
-        .from(discountCodes)
-        .where(and(eq(discountCodes.code, nextCode), ne(discountCodes.id, id)))
-        .limit(1);
-      if (duplicate) {
-        return res.status(409).json({ error: `Discount code "${nextCode}" already exists.` });
-      }
-    }
-
-    const nextType = d.discountType ?? existing.discountType;
-    const nextValue = d.discountValue ?? existing.discountValue;
-    if (nextType === 'percent' && nextValue > 100) {
-      return res.status(400).json({ error: 'Percentage discount cannot exceed 100%.' });
-    }
-
-    const nextScope = d.applicableScope ?? existing.applicableScope;
-    const nextPlanKeys =
-      d.applicablePlanKeysJson !== undefined
-        ? Array.from(new Set(d.applicablePlanKeysJson))
-        : existing.applicablePlanKeysJson;
-    if (nextScope === 'specific' && (!Array.isArray(nextPlanKeys) || nextPlanKeys.length === 0)) {
-      return res.status(400).json({
-        error: 'Select at least one pack or approved exam pass when targeting specific plans.',
-      });
-    }
-
-    const startsAtDate =
-      d.startsAt !== undefined ? parseOptionalTimestamp(d.startsAt) : existing.startsAt;
-    const expiresAtDate =
-      d.expiresAt !== undefined ? parseOptionalTimestamp(d.expiresAt) : existing.expiresAt;
-    if (startsAtDate === 'invalid' || expiresAtDate === 'invalid') {
-      return res.status(400).json({ error: 'Invalid start or expiration date format.' });
-    }
-    if (startsAtDate && expiresAtDate && expiresAtDate.getTime() <= startsAtDate.getTime()) {
-      return res.status(400).json({ error: 'Expiration date must be after start date.' });
-    }
-
-    const [updated] = await db
-      .update(discountCodes)
-      .set({
-        code: nextCode,
-        description: d.description ?? existing.description,
-        discountType: nextType,
-        discountValue: nextValue,
-        maxDiscountEgp:
-          nextType === 'percent'
-            ? d.maxDiscountEgp !== undefined
-              ? d.maxDiscountEgp
-              : existing.maxDiscountEgp
-            : null,
-        minOrderEgp: d.minOrderEgp !== undefined ? d.minOrderEgp : existing.minOrderEgp,
-        applicableScope: nextScope,
-        applicablePlanKeysJson: nextScope === 'specific' ? nextPlanKeys : [],
-        maxUses: d.maxUses !== undefined ? d.maxUses : existing.maxUses,
-        maxUsesPerUser:
-          d.maxUsesPerUser !== undefined ? d.maxUsesPerUser : existing.maxUsesPerUser,
-        firstPurchaseOnly:
-          d.firstPurchaseOnly !== undefined ? d.firstPurchaseOnly : existing.firstPurchaseOnly,
-        startsAt: startsAtDate,
-        expiresAt: expiresAtDate,
-        isActive: d.isActive !== undefined ? d.isActive : existing.isActive,
-        updatedAt: new Date(),
-      })
-      .where(eq(discountCodes.id, id))
-      .returning();
-
-    res.json({ discountCode: updated });
-  } catch (error) {
-    console.error('Error in PATCH /api/admin/discounts/:id:', error);
-    res.status(500).json({ error: 'Failed to update discount code.' });
-  }
-});
-
-router.delete('/discounts/:id', async (req: AuthRequest, res) => {
-  try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ error: 'Invalid discount code ID.' });
-    }
-    const [removed] = await db
-      .delete(discountCodes)
-      .where(eq(discountCodes.id, id))
-      .returning({ id: discountCodes.id });
-    if (!removed) {
-      return res.status(404).json({ error: 'Discount code not found.' });
-    }
-    res.json({ deleted: true });
-  } catch (error) {
-    console.error('Error in DELETE /api/admin/discounts/:id:', error);
-    res.status(500).json({ error: 'Failed to delete discount code.' });
+    console.error('Error in PUT /api/admin/sale:', error);
+    res.status(500).json({ error: 'Failed to save sale settings.' });
   }
 });
 
@@ -4867,8 +4712,14 @@ router.post('/payments/:id/refund', requireAdmin2faForSensitive('issue refunds')
 
     // This records the refund and removes Pro here. The money itself goes back from the payment
     // provider's dashboard: Paddle for current payments, Paymob for payments made before Paddle.
+    // A refunded student must not be charged again: stop their auto-renewing Paddle plan now,
+    // otherwise the next renewal would charge them and switch Pro back on.
+    let renewalStopped = false;
+    if (payment.userId !== null && isPaddlePayment(payment)) {
+      renewalStopped = await cancelPaddleSubscriptionImmediately(payment.userId);
+    }
     const providerNote = isPaddlePayment(payment)
-      ? 'Recorded here. Send the money back from the Paddle dashboard (Transactions, Refund).'
+      ? `Recorded here${renewalStopped ? ' and the auto-renewing plan was stopped in Paddle' : ''}. Send the money back from the Paddle dashboard (Transactions, Refund).`
       : 'Recorded here. This is an older Paymob payment: send the money back from the Paymob dashboard.';
 
     const now = new Date();
@@ -4983,10 +4834,11 @@ router.post('/payments/:id/refund', requireAdmin2faForSensitive('issue refunds')
         amountCents: payment.amountCents,
         externalInvoiceId: payment.externalInvoiceId,
         actorAdminId: req.dbUser?.id,
+        renewalStopped,
       },
     });
 
-    res.json({ payment: updatedPayment, subscriptionRevoked: true, providerNote });
+    res.json({ payment: updatedPayment, subscriptionRevoked: true, renewalStopped, providerNote });
   } catch (error) {
     console.error('Error refunding payment:', error);
     res.status(500).json({ error: 'Failed to refund payment.' });
