@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Fingerprint, Plus, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { FRAMED_PASSKEY_MESSAGE, describePasskeyError, isFramedPage } from '../lib/passkeyErrors.ts';
 
 interface PasskeyItem {
   id: number;
@@ -25,6 +26,7 @@ export function AdminPasskeysPanel() {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const supported = typeof window !== 'undefined' && typeof window.PublicKeyCredential === 'function';
+  const framed = isFramedPage();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -61,14 +63,7 @@ export function AdminPasskeysPanel() {
       setFeedback('Passkey added. You can now use it at the 2FA step when you sign in.');
       await Promise.all([load(), refreshAccount()]);
     } catch (err) {
-      const errName = err instanceof Error ? err.name : '';
-      if (errName === 'InvalidStateError') {
-        setError('This device already has a passkey for your account.');
-      } else if (errName === 'NotAllowedError' || errName === 'AbortError') {
-        setError('Passkey setup was cancelled or timed out.');
-      } else {
-        setError(err instanceof Error ? err.message : 'Could not add passkey.');
-      }
+      setError(describePasskeyError(err, 'setup'));
     } finally {
       setBusy(false);
     }
@@ -143,7 +138,19 @@ export function AdminPasskeysPanel() {
         <div className="text-[11px] text-slate-500 dark:text-slate-400">No passkeys yet.</div>
       )}
 
-      {supported ? (
+      {framed ? (
+        <div className="rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300 space-y-1">
+          <p>{FRAMED_PASSKEY_MESSAGE}</p>
+          <a
+            href={window.location.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold underline"
+          >
+            Open in a new tab
+          </a>
+        </div>
+      ) : supported ? (
         <div className="flex flex-wrap items-center gap-2">
           <input
             aria-label="Passkey name"
