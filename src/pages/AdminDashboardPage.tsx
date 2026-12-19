@@ -7307,7 +7307,7 @@ export function AdminDashboardPage({
                                 }
                                 className="px-2.5 py-1 rounded border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 font-semibold disabled:opacity-50"
                               >
-                                {refundingPaymentId === p.id ? 'Refunding...' : 'Refund & Revoke'}
+                                {refundingPaymentId === p.id ? 'Saving...' : 'Mark Refunded'}
                               </button>
                             ) : (
                               <span className="text-[11px] text-slate-400">—</span>
@@ -7934,7 +7934,7 @@ export function AdminDashboardPage({
             <div className="flex items-center justify-between">
               <h2 className="text-base font-display font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <RotateCcw className="h-4 w-4 text-amber-600" />
-                <span>Confirm Refund & Return Funds</span>
+                <span>Mark Payment as Refunded</span>
               </h2>
               <button
                 type="button"
@@ -7947,8 +7947,8 @@ export function AdminDashboardPage({
 
             <div className="text-xs text-slate-600 dark:text-slate-300 space-y-1.5">
               <p>
-                Are you sure you want to refund payment <span className="font-mono font-bold">#{refundTargetPayment.id}</span> for{' '}
-                <span className="font-semibold">{refundTargetPayment.userDisplayName}</span> ({refundTargetPayment.email})?
+                Mark payment <span className="font-mono font-bold">#{refundTargetPayment.id}</span> for{' '}
+                <span className="font-semibold">{refundTargetPayment.userDisplayName}</span> ({refundTargetPayment.email}) as refunded?
               </p>
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 space-y-1">
                 <div className="flex justify-between">
@@ -7956,7 +7956,7 @@ export function AdminDashboardPage({
                   <span className="font-semibold text-slate-900 dark:text-white">{refundTargetPayment.description}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">Amount to Return:</span>
+                  <span className="text-slate-500 dark:text-slate-400">Amount paid:</span>
                   <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
                     {refundTargetPayment.currency === 'USD'
                       ? `$${(refundTargetPayment.amountCents / 100).toFixed(2)}`
@@ -7965,7 +7965,7 @@ export function AdminDashboardPage({
                 </div>
               </div>
               <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium pt-1">
-                This records the refund and instantly revokes Pro access. It does not send money: refund the payment in the Paddle dashboard (or the Paymob dashboard for an old payment).
+                This records the refund, revokes Pro access right away and stops the student's auto-renewing plan. It does not send money back: refund the payment in the Paddle dashboard (or the Paymob dashboard for an old payment).
               </p>
             </div>
 
@@ -7987,7 +7987,7 @@ export function AdminDashboardPage({
                 }}
                 className="px-5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-50"
               >
-                {refundingPaymentId === refundTargetPayment.id ? 'Processing Refund...' : 'Confirm Refund & Return Funds'}
+                {refundingPaymentId === refundTargetPayment.id ? 'Saving...' : 'Mark as Refunded'}
               </button>
             </div>
           </div>
