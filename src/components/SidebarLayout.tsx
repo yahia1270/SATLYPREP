@@ -470,28 +470,28 @@ export function SidebarLayout({
               </p>
               <div className="flex flex-wrap items-center gap-3 self-start sm:self-center shrink-0">
               <a
-                href="#terms"
+                href="/terms"
                 onClick={(e) => navLinkClick(e, () => onNavigate('terms'))}
                 className="font-semibold text-slate-700 dark:text-slate-200 hover:underline"
               >
                 Terms
               </a>
               <a
-                href="#privacy"
+                href="/privacy"
                 onClick={(e) => navLinkClick(e, () => onNavigate('privacy'))}
                 className="font-semibold text-slate-700 dark:text-slate-200 hover:underline"
               >
                 Privacy
               </a>
               <a
-                href="#refund-policy"
+                href="/refund-policy"
                 onClick={(e) => navLinkClick(e, () => onNavigate('refund-policy'))}
                 className="font-semibold text-slate-700 dark:text-slate-200 hover:underline"
               >
                 Refunds
               </a>
               <a
-                href="#contact"
+                href="/contact"
                 onClick={(e) => navLinkClick(e, () => onNavigate('contact'))}
                 className="font-semibold text-slate-700 dark:text-slate-200 hover:underline"
               >

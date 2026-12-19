@@ -3,6 +3,7 @@ import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { hashRouteForPath, isKnownPagePath } from '../lib/siteRoutes.ts';
 import { MAINTENANCE_PAGE_HTML, MAINTENANCE_RETRY_SECONDS } from './maintenancePage.ts';
+import { legalDocForPath, renderLegalPageHtml } from './legalPages.tsx';
 
 export type ServerMode = 'development' | 'production';
 
@@ -182,8 +183,20 @@ export function mountProductionFrontend(app: Express, distPath: string): { built
     })
   );
   app.use(express.static(distPath, { maxAge: '1h', index: false, dotfiles: 'deny' }));
+  // /terms, /privacy, /refund-policy and /contact: the app with the document's full text already
+  // in the HTML, so reviews and crawlers that do not run JavaScript can read it (legalPages.tsx).
+  const legalPageCache = new Map<string, string>();
   app.get('*', (req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
+    const legalDoc = legalDocForPath(req.path);
+    if (legalDoc) {
+      let html = legalPageCache.get(legalDoc);
+      if (!html) {
+        html = renderLegalPageHtml(fs.readFileSync(indexHtml, 'utf8'), legalDoc);
+        legalPageCache.set(legalDoc, html);
+      }
+      return res.status(200).type('html').send(html);
+    }
     if (isKnownPagePath(req.path)) return res.sendFile(indexHtml);
     // A screen name typed as a path (/subscribe) goes to that screen (/#subscribe).
     const typedRoute = hashRouteForPath(req.path);

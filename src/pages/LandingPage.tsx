@@ -232,7 +232,7 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
         <>
           See the{' '}
           <a
-            href="#refund-policy"
+            href="/refund-policy"
             onClick={(e) => navLinkClick(e, () => onNavigate('refund-policy'))}
             className="font-semibold text-blue-700 dark:text-blue-300 underline-offset-2 hover:underline"
           >
@@ -622,7 +622,7 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
                 {footerLinks.map((link) => (
                   <li key={link.route}>
                     <a
-                      href={`#${link.route}`}
+                      href={`/${link.route}`}
                       onClick={(e) => navLinkClick(e, () => onNavigate(link.route))}
                       className="text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:underline underline-offset-2"
                     >

@@ -29,7 +29,7 @@ test('Refund Policy and Contact are real screens, reachable by hash and by typed
   }
   const footer = read('src/components/SidebarLayout.tsx');
   for (const r of ['terms', 'privacy', 'refund-policy', 'contact']) {
-    assert.match(footer, new RegExp(`href="#${r}"`), `footer links #${r}`);
+    assert.match(footer, new RegExp(`href="/${r}"`), `footer links /${r}`);
   }
   const app = read('src/App.tsx');
   assert.match(app, /<LegalDocumentPage doc="refund-policy"/);
