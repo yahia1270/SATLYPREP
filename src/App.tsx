@@ -13,6 +13,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { ThemeProvider } from './context/ThemeContext.tsx';
+import { describePasskeyError } from './lib/passkeyErrors.ts';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { NavRoute, SidebarLayout } from './components/SidebarLayout.tsx';
 import { isRouteHidden } from './lib/uiSettings.ts';
@@ -515,14 +516,7 @@ function SatlyShell() {
       await verifyAdminPasskey();
       setTwoFactorCode('');
     } catch (err) {
-      const name = err instanceof Error ? err.name : '';
-      setTwoFactorError(
-        name === 'NotAllowedError' || name === 'AbortError'
-          ? 'Passkey prompt was cancelled or timed out. Try again or use your authenticator code.'
-          : err instanceof Error
-            ? err.message
-            : 'Passkey verification failed.'
-      );
+      setTwoFactorError(describePasskeyError(err, 'verify'));
     } finally {
       setTwoFactorBusy(false);
     }
