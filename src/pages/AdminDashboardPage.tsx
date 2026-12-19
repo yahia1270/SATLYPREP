@@ -7531,8 +7531,9 @@ export function AdminDashboardPage({
                 </span>
                 <button
                   type="button"
-                  disabled={cmdBusy || !commandUser.trialUsed}
+                  disabled={cmdBusy}
                   onClick={resetUserTrial}
+                  title="Clear this user's trial record, any trial claim on their email, and end a running self-serve trial"
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 font-semibold disabled:opacity-40"
                 >
                   <RotateCcw className="h-3 w-3" />
