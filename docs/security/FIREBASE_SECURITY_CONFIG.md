@@ -60,7 +60,9 @@ Authentication → Sign-in method:
      Apple: `https://<project-id>.firebaseapp.com/__/auth/handler`.
   3. A **Key** with Sign in with Apple enabled: note its Key ID and download the `.p8` file.
   Then in Firebase → Authentication → Sign-in method → Apple, enter the Services ID, Apple Team ID,
-  Key ID and the private key. Until this is done the button shows a "not enabled" error.
+  Key ID and the private key. Then set `APPLE_SIGN_IN_ENABLED=true` on the server (Cloud Run
+  environment variable) and restart it: until then the button is hidden and the server refuses
+  Apple sign-ins.
 - Apple's "Hide my email" gives the account a `@privaterelay.appleid.com` address. Apple forwards
   mail to it only from senders registered in the Apple Developer account (Services → Sign in with
   Apple for Email Communication): register the domain and sender address in `EMAIL_FROM`, or

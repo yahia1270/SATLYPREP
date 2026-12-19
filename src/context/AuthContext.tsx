@@ -35,6 +35,7 @@ export type AuthModalMode = 'signin' | 'signup' | 'reset';
 export interface SecurityConfig {
   turnstileEnabled: boolean;
   turnstileSiteKey: string;
+  appleSignInEnabled: boolean;
 }
 
 export interface AccountProfile {
@@ -305,6 +306,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return {
       turnstileEnabled: Boolean(envSiteKey),
       turnstileSiteKey: envSiteKey,
+      appleSignInEnabled: false,
     };
   });
   const [subscription, setSubscription] = useState<AccountSubscription | null>(null);
@@ -492,6 +494,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSecurityConfig({
         turnstileEnabled: Boolean(data.turnstileEnabled),
         turnstileSiteKey: typeof data.turnstileSiteKey === 'string' ? data.turnstileSiteKey : '',
+        appleSignInEnabled: data.appleSignInEnabled === true,
       });
     } catch {
       // Non-blocking fallback to build-time site key
